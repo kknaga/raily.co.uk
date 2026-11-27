@@ -38,6 +38,22 @@ export function resolveStation(tiploc: string): ResolvedStation {
   };
 }
 
+/**
+ * Prefers the authoritative static station name whenever known so already-stored
+ * database rows containing raw TIPLOC strings render with human-readable names.
+ */
+export function displayStationName(
+  tiploc: string,
+  storedName?: unknown,
+): string {
+  const resolved = resolveStation(tiploc);
+  if (resolved.known) return resolved.name;
+  if (typeof storedName === "string" && storedName.trim()) {
+    return storedName.trim();
+  }
+  return resolved.name;
+}
+
 export function slugifyStation(text: string): string {
   return text
     .toLowerCase()

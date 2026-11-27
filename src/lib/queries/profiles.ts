@@ -4,6 +4,7 @@ import { consistAllocations, routes, serviceRuns, serviceStops } from "@/db/sche
 import { resolveOperator, type RailOperator } from "@/lib/rail/operators";
 import { resolveReason } from "@/lib/rail/reasons";
 import {
+  displayStationName,
   getTiplocsForStationCode,
   resolveStation,
   resolveStationByCode,
@@ -79,11 +80,20 @@ export async function getRouteProfile(
   window: TimeWindow,
 ): Promise<RouteProfileData | null> {
   try {
-    const routeRows = await db
+    let routeRows = await db
       .select()
       .from(routes)
       .where(eq(routes.slug, slug))
       .limit(1);
+    if (!routeRows[0]) {
+      routeRows = await db
+        .select()
+        .from(routes)
+        .where(
+          sql`LOWER(${routes.originTiploc}) || '-to-' || LOWER(${routes.destTiploc}) = ${slug.toLowerCase()}`,
+        )
+        .limit(1);
+    }
     const route = routeRows[0];
     if (!route) return null;
 
@@ -160,12 +170,38 @@ export async function getRouteProfile(
     const nonCancelled = Math.max(totalRuns - cancelledRuns, 1);
     const drEligibleRuns = Number(agg?.dr_eligible_runs ?? 0);
 
-    const reasonRows = reasonRes.rows as Array<{
-      code: number;
-      kind: "cancel" | "late";
-      cnt: number;
-    }>;
-    const reasonTotal = reasonRows.reduce((acc, r) => acc + Number(r.cnt), 0) || 1;
+    const reasonRows = (
+      reasonRes.rows as Array<{
+        code: number;
+        kind: "cancel" | "late";
+        cnt: number;
+      }>
+    )
+      .map((r) => {
+        const description = resolveReason(Number(r.code));
+        return description
+          ? {
+              code: Number(r.code),
+              description,
+              kind: r.kind,
+              occurrences: Number(r.cnt),
+            }
+          : null;
+      })
+      .filter(
+        (
+          r,
+        ): r is {
+          code: number;
+          description: string;
+          kind: "cancel" | "late";
+          occurrences: number;
+        } => r !== null,
+      );
+    const reasonTotal =
+      reasonRows.reduce((acc, r) => acc + r.occurrences, 0) || 1;
+    const originResolved = resolveStation(route.originTiploc);
+    const destResolved = resolveStation(route.destTiploc);
 
     return {
       route: {
@@ -173,10 +209,10 @@ export async function getRouteProfile(
         slug: route.slug,
         originTiploc: route.originTiploc,
         destTiploc: route.destTiploc,
-        originName: route.originName,
-        destName: route.destName,
-        originCrs: route.originCrs,
-        destCrs: route.destCrs,
+        originName: displayStationName(route.originTiploc, route.originName),
+        destName: displayStationName(route.destTiploc, route.destName),
+        originCrs: originResolved.crs ?? route.originCrs,
+        destCrs: destResolved.crs ?? route.destCrs,
       },
       reverseRouteSlug: reverseRes[0]?.slug ?? null,
       primaryOperator: resolveOperator(tocCode),
@@ -226,11 +262,11 @@ export async function getRouteProfile(
         ),
       },
       topReasons: reasonRows.map((r) => ({
-        code: Number(r.code),
-        description: resolveReason(Number(r.code)) ?? `Reason code ${r.code}`,
+        code: r.code,
+        description: r.description,
         kind: r.kind,
-        occurrences: Number(r.cnt),
-        sharePct: Number(((Number(r.cnt) / reasonTotal) * 100).toFixed(1)),
+        occurrences: r.occurrences,
+        sharePct: Number(((r.occurrences / reasonTotal) * 100).toFixed(1)),
       })),
       recentRuns: runsRes.map((run) => {
         const op = resolveOperator(run.tocCode);
@@ -426,12 +462,12 @@ export async function getTrainProfile(
       headcode: targetRun.headcode,
       operator: resolveOperator(targetRun.tocCode),
       routeSlug: route?.slug ?? null,
-      originName: route?.originName ?? origin.name,
-      destName: route?.destName ?? dest.name,
+      originName: displayStationName(targetRun.originTiploc, route?.originName),
+      destName: displayStationName(targetRun.destTiploc, route?.destName),
       originTiploc: targetRun.originTiploc,
       destTiploc: targetRun.destTiploc,
-      originCrs: route?.originCrs ?? origin.crs,
-      destCrs: route?.destCrs ?? dest.crs,
+      originCrs: origin.crs ?? route?.originCrs ?? null,
+      destCrs: dest.crs ?? route?.destCrs ?? null,
       latestRun: {
         rid: targetRun.rid,
         serviceDate: targetRun.serviceDate,
@@ -565,7 +601,7 @@ export async function getOperatorProfile(
       `),
       db.execute(sql`
         SELECT
-          r.id AS route_id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs,
+          r.id AS route_id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs,
           ${code} AS toc_code,
           SUM(d.total_runs)::int AS total_runs,
           SUM(d.delayed_runs)::int AS delayed_runs,
@@ -584,13 +620,13 @@ export async function getOperatorProfile(
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
         WHERE d.toc_code = ${code} AND d.stat_date >= ${cutoff}
-        GROUP BY r.id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
+        GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
         ORDER BY SUM(d.delayed_runs) DESC, SUM(d.total_delay_min) DESC
         LIMIT 15
       `),
       db.execute(sql`
         SELECT
-          r.id AS route_id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs,
+          r.id AS route_id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs,
           ${code} AS toc_code,
           SUM(d.total_runs)::int AS total_runs,
           SUM(d.delayed_runs)::int AS delayed_runs,
@@ -609,7 +645,7 @@ export async function getOperatorProfile(
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
         WHERE d.toc_code = ${code} AND d.stat_date >= ${cutoff}
-        GROUP BY r.id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
+        GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
         ORDER BY (SUM(d.on_time_3m_runs)::float / GREATEST(SUM(d.total_runs), 1)) DESC
         LIMIT 15
       `),
@@ -637,6 +673,10 @@ export async function getOperatorProfile(
     const nonCancelled = Math.max(totalRuns - cancelledRuns, 1);
 
     const mapRoute = (row: Record<string, unknown>): RouteLeaderboardRow => {
+      const originTiploc = String(row.origin_tiploc ?? "");
+      const destTiploc = String(row.dest_tiploc ?? "");
+      const origin = resolveStation(originTiploc);
+      const dest = resolveStation(destTiploc);
       const tr = Number(row.total_runs ?? 0);
       const cr = Number(row.cancelled_runs ?? 0);
       const nc = Math.max(tr - cr, 1);
@@ -644,10 +684,10 @@ export async function getOperatorProfile(
       return {
         routeId: Number(row.route_id),
         slug: String(row.slug),
-        originName: String(row.origin_name),
-        destName: String(row.dest_name),
-        originCrs: row.origin_crs ? String(row.origin_crs) : null,
-        destCrs: row.dest_crs ? String(row.dest_crs) : null,
+        originName: displayStationName(originTiploc, row.origin_name),
+        destName: displayStationName(destTiploc, row.dest_name),
+        originCrs: origin.crs ?? (row.origin_crs ? String(row.origin_crs) : null),
+        destCrs: dest.crs ?? (row.dest_crs ? String(row.dest_crs) : null),
         tocCode: code,
         operatorName: operator.name,
         operatorShortName: operator.shortName,
@@ -671,12 +711,36 @@ export async function getOperatorProfile(
       };
     };
 
-    const reasonRows = reasonsRes.rows as Array<{
-      code: number;
-      kind: "cancel" | "late";
-      cnt: number;
-    }>;
-    const reasonTotal = reasonRows.reduce((a, r) => a + Number(r.cnt), 0) || 1;
+    const reasonRows = (
+      reasonsRes.rows as Array<{
+        code: number;
+        kind: "cancel" | "late";
+        cnt: number;
+      }>
+    )
+      .map((r) => {
+        const description = resolveReason(Number(r.code));
+        return description
+          ? {
+              code: Number(r.code),
+              description,
+              kind: r.kind,
+              occurrences: Number(r.cnt),
+            }
+          : null;
+      })
+      .filter(
+        (
+          r,
+        ): r is {
+          code: number;
+          description: string;
+          kind: "cancel" | "late";
+          occurrences: number;
+        } => r !== null,
+      );
+    const reasonTotal =
+      reasonRows.reduce((a, r) => a + r.occurrences, 0) || 1;
 
     return {
       operator,
@@ -709,11 +773,11 @@ export async function getOperatorProfile(
       topDelayedRoutes: (delayedRes.rows as Array<Record<string, unknown>>).map(mapRoute),
       topPunctualRoutes: (punctualRes.rows as Array<Record<string, unknown>>).map(mapRoute),
       reasons: reasonRows.map((r) => ({
-        code: Number(r.code),
-        description: resolveReason(Number(r.code)) ?? `Reason code ${r.code}`,
+        code: r.code,
+        description: r.description,
         kind: r.kind,
-        occurrences: Number(r.cnt),
-        sharePct: Number(((Number(r.cnt) / reasonTotal) * 100).toFixed(1)),
+        occurrences: r.occurrences,
+        sharePct: Number(((r.occurrences / reasonTotal) * 100).toFixed(1)),
       })),
     };
   } catch {
@@ -787,7 +851,7 @@ export async function getStationProfile(
       `),
       db.execute(sql`
         SELECT
-          r.id AS route_id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs,
+          r.id AS route_id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs,
           MAX(d.toc_code) AS toc_code,
           SUM(d.total_runs)::int AS total_runs,
           SUM(d.delayed_runs)::int AS delayed_runs,
@@ -810,7 +874,7 @@ export async function getStationProfile(
           OR r.dest_tiploc IN (${sql.join(tiplocs.map((t) => sql`${t}`), sql`, `)})
         )
           AND d.stat_date >= ${cutoff}
-        GROUP BY r.id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
+        GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 25
       `),
@@ -859,6 +923,10 @@ export async function getStationProfile(
     ).map((row) => {
       const tocCode = String(row.toc_code ?? "UNK");
       const op = resolveOperator(tocCode);
+      const originTiploc = String(row.origin_tiploc ?? "");
+      const destTiploc = String(row.dest_tiploc ?? "");
+      const origin = resolveStation(originTiploc);
+      const dest = resolveStation(destTiploc);
       const tr = Number(row.total_runs ?? 0);
       const cr = Number(row.cancelled_runs ?? 0);
       const nc = Math.max(tr - cr, 1);
@@ -867,10 +935,10 @@ export async function getStationProfile(
       return {
         routeId: Number(row.route_id),
         slug: String(row.slug),
-        originName: String(row.origin_name),
-        destName: String(row.dest_name),
-        originCrs: row.origin_crs ? String(row.origin_crs) : null,
-        destCrs: row.dest_crs ? String(row.dest_crs) : null,
+        originName: displayStationName(originTiploc, row.origin_name),
+        destName: displayStationName(destTiploc, row.dest_name),
+        originCrs: origin.crs ?? (row.origin_crs ? String(row.origin_crs) : null),
+        destCrs: dest.crs ?? (row.dest_crs ? String(row.dest_crs) : null),
         tocCode,
         operatorName: op.name,
         operatorShortName: op.shortName,
@@ -905,8 +973,6 @@ export async function getStationProfile(
     ).map((row) => {
       const tocCode = String(row.toc_code ?? "UNK");
       const op = resolveOperator(tocCode);
-      const origin = resolveStation(String(row.origin_tiploc));
-      const dest = resolveStation(String(row.dest_tiploc));
       const sched = row.scheduled_dep ?? row.scheduled_arr;
       const actual = row.actual_dep ?? row.actual_arr;
       const delay =
@@ -924,8 +990,8 @@ export async function getStationProfile(
         tocCode,
         operatorShortName: op.shortName,
         routeSlug: row.route_slug ? String(row.route_slug) : null,
-        originName: row.origin_name ? String(row.origin_name) : origin.name,
-        destName: row.dest_name ? String(row.dest_name) : dest.name,
+        originName: displayStationName(String(row.origin_tiploc), row.origin_name),
+        destName: displayStationName(String(row.dest_tiploc), row.dest_name),
         stopType: String(row.stop_type),
         platform: row.platform ? String(row.platform) : null,
         scheduledTime: sched ? new Date(String(sched)).toISOString() : null,
@@ -941,8 +1007,12 @@ export async function getStationProfile(
         code: resolved.crs ?? resolved.tiploc,
         tiploc: resolved.tiploc,
         tiplocs,
-        name: agg?.station_name ? String(agg.station_name) : resolved.name,
-        crs: agg?.crs ? String(agg.crs) : resolved.crs,
+        name: resolved.known
+          ? resolved.name
+          : agg?.station_name
+            ? String(agg.station_name)
+            : resolved.name,
+        crs: resolved.crs ?? (agg?.crs ? String(agg.crs) : null),
       },
       summary: {
         totalCalls,
@@ -1069,7 +1139,7 @@ export async function getTrainClassProfile(
       `),
       db.execute(sql`
         SELECT
-          r.id AS route_id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs,
+          r.id AS route_id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs,
           MAX(sr.toc_code) AS toc_code,
           COUNT(*)::int AS total_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min > 0)::int AS delayed_runs,
@@ -1089,7 +1159,7 @@ export async function getTrainClassProfile(
         INNER JOIN routes r ON r.id = sr.route_id
         WHERE sr.train_class = ${matchedClass}
           AND sr.service_date >= ${cutoff}
-        GROUP BY r.id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
+        GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
         ORDER BY COUNT(*) DESC
         LIMIT 20
       `),
@@ -1168,13 +1238,17 @@ export async function getTrainClassProfile(
         const cr = Number(row.cancelled_runs ?? 0);
         const nc = Math.max(tr - cr, 1);
         const td = Number(row.total_delay_min ?? 0);
+        const originTiploc = String(row.origin_tiploc ?? "");
+        const destTiploc = String(row.dest_tiploc ?? "");
+        const origin = resolveStation(originTiploc);
+        const dest = resolveStation(destTiploc);
         return {
           routeId: Number(row.route_id),
           slug: String(row.slug),
-          originName: String(row.origin_name),
-          destName: String(row.dest_name),
-          originCrs: row.origin_crs ? String(row.origin_crs) : null,
-          destCrs: row.dest_crs ? String(row.dest_crs) : null,
+          originName: displayStationName(originTiploc, row.origin_name),
+          destName: displayStationName(destTiploc, row.dest_name),
+          originCrs: origin.crs ?? (row.origin_crs ? String(row.origin_crs) : null),
+          destCrs: dest.crs ?? (row.dest_crs ? String(row.dest_crs) : null),
           tocCode,
           operatorName: op.name,
           operatorShortName: op.shortName,
@@ -1200,8 +1274,6 @@ export async function getTrainClassProfile(
       recentRuns: (runsRes.rows as Array<Record<string, unknown>>).map((row) => {
         const tocCode = String(row.toc_code ?? "UNK");
         const op = resolveOperator(tocCode);
-        const origin = resolveStation(String(row.origin_tiploc));
-        const dest = resolveStation(String(row.dest_tiploc));
         return {
           rid: String(row.rid),
           uid: String(row.uid),
@@ -1210,8 +1282,8 @@ export async function getTrainClassProfile(
           tocCode,
           operatorShortName: op.shortName,
           routeSlug: row.route_slug ? String(row.route_slug) : null,
-          originName: row.origin_name ? String(row.origin_name) : origin.name,
-          destName: row.dest_name ? String(row.dest_name) : dest.name,
+          originName: displayStationName(String(row.origin_tiploc), row.origin_name),
+          destName: displayStationName(String(row.dest_tiploc), row.dest_name),
           delayMin: row.delay_min != null ? Number(row.delay_min) : null,
           isCancelled: Boolean(row.is_cancelled),
           carriageCount: row.carriage_count != null ? Number(row.carriage_count) : null,

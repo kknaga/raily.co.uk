@@ -122,5 +122,5 @@ export function resolveReason(
   if (code == null || !Number.isFinite(code)) {
     return null;
   }
-  return DARWIN_REASON_CODES[code] ?? `Operational reason code ${code}`;
+  return DARWIN_REASON_CODES[code] ?? null;
 }

@@ -2,7 +2,11 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { trainClassToSlug } from "@/lib/format";
 import { getAllOperators } from "@/lib/rail/operators";
-import { searchStations } from "@/lib/rail/stations";
+import {
+  displayStationName,
+  resolveStation,
+  searchStations,
+} from "@/lib/rail/stations";
 
 export interface SearchResultItem {
   kind: "route" | "operator" | "train" | "station" | "fleet";
@@ -42,12 +46,14 @@ export async function searchRailEntities(
     const pattern = `%${q}%`;
     const [routeRes, trainRes, classRes] = await Promise.all([
       db.execute(sql`
-        SELECT slug, origin_name, dest_name, origin_crs, dest_crs
+        SELECT slug, origin_tiploc, dest_tiploc, origin_name, dest_name, origin_crs, dest_crs
         FROM routes
         WHERE origin_name ILIKE ${pattern}
            OR dest_name ILIKE ${pattern}
            OR origin_crs ILIKE ${pattern}
            OR dest_crs ILIKE ${pattern}
+           OR origin_tiploc ILIKE ${pattern}
+           OR dest_tiploc ILIKE ${pattern}
            OR slug ILIKE ${pattern}
         ORDER BY id ASC
         LIMIT 5
@@ -72,13 +78,25 @@ export async function searchRailEntities(
     ]);
 
     for (const row of routeRes.rows as Array<Record<string, unknown>>) {
+      const originTiploc = String(row.origin_tiploc ?? "");
+      const destTiploc = String(row.dest_tiploc ?? "");
+      const originName = originTiploc
+        ? displayStationName(originTiploc, row.origin_name)
+        : String(row.origin_name);
+      const destName = destTiploc
+        ? displayStationName(destTiploc, row.dest_name)
+        : String(row.dest_name);
+      const originCrs =
+        (originTiploc ? resolveStation(originTiploc).crs : null) ??
+        (row.origin_crs ? String(row.origin_crs) : null);
+      const destCrs =
+        (destTiploc ? resolveStation(destTiploc).crs : null) ??
+        (row.dest_crs ? String(row.dest_crs) : null);
       const codePair =
-        row.origin_crs && row.dest_crs
-          ? `${row.origin_crs} to ${row.dest_crs}`
-          : "Route profile";
+        originCrs && destCrs ? `${originCrs} to ${destCrs}` : "Route profile";
       results.push({
         kind: "route",
-        title: `${row.origin_name} to ${row.dest_name}`,
+        title: `${originName} to ${destName}`,
         subtitle: `Route · ${codePair}`,
         href: `/route/${row.slug}`,
       });

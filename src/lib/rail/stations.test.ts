@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { computeDelayRepay, resolveOperator } from "./operators";
+import { resolveReason } from "./reasons";
 import { buildRouteSlug, resolveStation, searchStations } from "./stations";
 
 test("resolveStation resolves key UK TIPLOCs and falls back gracefully", () => {
@@ -14,8 +15,22 @@ test("resolveStation resolves key UK TIPLOCs and falls back gracefully", () => {
   assert.equal(did.crs, "DID");
 
   const ach = resolveStation("ACHILCK");
-  assert.equal(ach.name, "Achnashellach");
-  assert.equal(ach.crs, "ACH");
+  assert.equal(ach.name, "Auchinleck");
+  assert.equal(ach.crs, "AUK");
+
+  const mnc = resolveStation("MNCRPIC");
+  assert.equal(mnc.name, "Manchester Piccadilly");
+  assert.equal(mnc.crs, "MAN");
+
+  const nwm = resolveStation("NWMILSC");
+  assert.equal(nwm.name, "New Mills Central");
+  assert.equal(nwm.crs, "NMC");
+
+  const chn = resolveStation("CHNLY");
+  assert.equal(chn.name, "Chinley");
+  assert.equal(chn.crs, "CLY");
+
+  assert.equal(resolveReason(999999), null);
 
   const unknown = resolveStation("XYZJN99");
   assert.equal(unknown.known, false);

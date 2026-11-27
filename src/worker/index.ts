@@ -8,7 +8,11 @@ import {
   pruneOldStopsAndConsists,
   refreshDailyRollups,
 } from "./aggregator";
-import { flushBatchToDb, updateHeartbeat } from "./flusher";
+import {
+  backfillStoredStationNames,
+  flushBatchToDb,
+  updateHeartbeat,
+} from "./flusher";
 import { TrainStateStore } from "./state-store";
 
 const FLUSH_INTERVAL_MS = Number.parseInt(
@@ -238,7 +242,18 @@ async function run(): Promise<void> {
   );
   const pruneTimer = setInterval(() => void doPrune(), PRUNE_INTERVAL_MS);
 
-  // Run initial aggregate & prune checks shortly after boot
+  // Run initial backfill, aggregate & prune checks shortly after boot
+  void backfillStoredStationNames()
+    .then((res) => {
+      if (res.routesUpdated > 0 || res.stationsUpdated > 0) {
+        console.log(
+          `[worker] Backfilled station names: ${res.routesUpdated} routes, ${res.stationsUpdated} stations.`,
+        );
+      }
+    })
+    .catch((err) => {
+      console.error("[worker] Station backfill error:", err);
+    });
   setTimeout(() => void doAggregate(), 20_000);
   setTimeout(() => void doPrune(), 30_000);
 

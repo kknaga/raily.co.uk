@@ -255,6 +255,12 @@ export default async function TrainProfilePage({
           { label: "Headcode", value: profile.headcode ?? "-", mono: true },
           { label: "Timetable UID", value: profile.uid, mono: true },
           { label: "Run ID (RID)", value: latestRun.rid, mono: true },
+          {
+            label: "Darwin Reason Code",
+            value:
+              latestRun.reasonCode != null ? String(latestRun.reasonCode) : "-",
+            mono: true,
+          },
           { label: "Fleet ID", value: latestRun.fleetId ?? "-", mono: true },
           {
             label: "Unit Number(s)",

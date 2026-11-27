@@ -429,3 +429,93 @@ export async function getAllHeartbeats() {
     .from(workerHeartbeats)
     .orderBy(eq(workerHeartbeats.feedName, "darwin"));
 }
+
+/**
+ * Updates already-stored routes and daily_station_stats rows whenever the
+ * local CORPUS station lookup resolves a more readable name, CRS, or slug.
+ */
+export async function backfillStoredStationNames(): Promise<{
+  routesUpdated: number;
+  stationsUpdated: number;
+}> {
+  let routesUpdated = 0;
+  let stationsUpdated = 0;
+
+  const existingRoutes = await db
+    .select({
+      id: routes.id,
+      originTiploc: routes.originTiploc,
+      destTiploc: routes.destTiploc,
+      slug: routes.slug,
+      originName: routes.originName,
+      destName: routes.destName,
+      originCrs: routes.originCrs,
+      destCrs: routes.destCrs,
+    })
+    .from(routes);
+
+  const usedSlugs = new Set(existingRoutes.map((r) => r.slug));
+
+  for (const r of existingRoutes) {
+    const origin = resolveStation(r.originTiploc);
+    const dest = resolveStation(r.destTiploc);
+    if (!origin.known && !dest.known) continue;
+
+    let nextSlug = r.slug;
+    const candidateSlug = buildRouteSlug(r.originTiploc, r.destTiploc);
+    if (
+      candidateSlug !== r.slug &&
+      !usedSlugs.has(candidateSlug)
+    ) {
+      usedSlugs.delete(r.slug);
+      usedSlugs.add(candidateSlug);
+      nextSlug = candidateSlug;
+    }
+
+    const needsUpdate =
+      origin.name !== r.originName ||
+      dest.name !== r.destName ||
+      origin.crs !== r.originCrs ||
+      dest.crs !== r.destCrs ||
+      nextSlug !== r.slug;
+
+    if (needsUpdate) {
+      await db
+        .update(routes)
+        .set({
+          slug: nextSlug,
+          originName: origin.name,
+          destName: dest.name,
+          originCrs: origin.crs,
+          destCrs: dest.crs,
+        })
+        .where(eq(routes.id, r.id));
+      routesUpdated += 1;
+    }
+  }
+
+  const stationRows = await db.execute(sql`
+    SELECT DISTINCT tiploc, station_name, crs
+    FROM daily_station_stats
+  `);
+
+  for (const row of stationRows.rows as Array<{
+    tiploc: string;
+    station_name: string;
+    crs: string | null;
+  }>) {
+    const resolved = resolveStation(row.tiploc);
+    if (!resolved.known) continue;
+    if (resolved.name !== row.station_name || resolved.crs !== row.crs) {
+      await db.execute(sql`
+        UPDATE daily_station_stats
+        SET station_name = ${resolved.name},
+            crs = ${resolved.crs}
+        WHERE tiploc = ${row.tiploc}
+      `);
+      stationsUpdated += 1;
+    }
+  }
+
+  return { routesUpdated, stationsUpdated };
+}

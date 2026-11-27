@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { workerHeartbeats } from "@/db/schema";
 import { resolveOperator } from "@/lib/rail/operators";
 import { resolveReason } from "@/lib/rail/reasons";
-import { resolveStation } from "@/lib/rail/stations";
+import { displayStationName, resolveStation } from "@/lib/rail/stations";
 
 export type TimeWindow = "24h" | "7d" | "30d" | "90d";
 
@@ -351,6 +351,8 @@ export async function getRouteLeaderboard(
       SELECT
         r.id AS route_id,
         r.slug,
+        r.origin_tiploc,
+        r.dest_tiploc,
         r.origin_name,
         r.dest_name,
         r.origin_crs,
@@ -373,7 +375,7 @@ export async function getRouteLeaderboard(
       FROM daily_route_stats d
       INNER JOIN routes r ON r.id = d.route_id
       WHERE d.stat_date >= ${cutoff}
-      GROUP BY r.id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
+      GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
       HAVING SUM(d.total_runs) >= ${minRuns}
       ${orderSql}
       LIMIT ${limit}
@@ -382,6 +384,10 @@ export async function getRouteLeaderboard(
     return (res.rows as Array<Record<string, unknown>>).map((row) => {
       const tocCode = String(row.toc_code ?? "UNK");
       const op = resolveOperator(tocCode);
+      const originTiploc = String(row.origin_tiploc ?? "");
+      const destTiploc = String(row.dest_tiploc ?? "");
+      const origin = resolveStation(originTiploc);
+      const dest = resolveStation(destTiploc);
       const totalRuns = Number(row.total_runs ?? 0);
       const cancelledRuns = Number(row.cancelled_runs ?? 0);
       const nonCancelled = Math.max(totalRuns - cancelledRuns, 1);
@@ -390,10 +396,10 @@ export async function getRouteLeaderboard(
       return {
         routeId: Number(row.route_id),
         slug: String(row.slug),
-        originName: String(row.origin_name),
-        destName: String(row.dest_name),
-        originCrs: row.origin_crs ? String(row.origin_crs) : null,
-        destCrs: row.dest_crs ? String(row.dest_crs) : null,
+        originName: displayStationName(originTiploc, row.origin_name),
+        destName: displayStationName(destTiploc, row.dest_name),
+        originCrs: origin.crs ?? (row.origin_crs ? String(row.origin_crs) : null),
+        destCrs: dest.crs ?? (row.dest_crs ? String(row.dest_crs) : null),
         tocCode,
         operatorName: op.name,
         operatorShortName: op.shortName,
@@ -537,8 +543,6 @@ export async function getMostDelayedServices(
     return (res.rows as Array<Record<string, unknown>>).map((row) => {
       const tocCode = String(row.toc_code ?? "UNK");
       const op = resolveOperator(tocCode);
-      const origin = resolveStation(String(row.origin_tiploc));
-      const dest = resolveStation(String(row.dest_tiploc));
       const reasonCode =
         row.late_reason_code != null
           ? Number(row.late_reason_code)
@@ -554,8 +558,8 @@ export async function getMostDelayedServices(
         tocCode,
         operatorShortName: op.shortName,
         routeSlug: row.route_slug ? String(row.route_slug) : null,
-        originName: row.origin_name ? String(row.origin_name) : origin.name,
-        destName: row.dest_name ? String(row.dest_name) : dest.name,
+        originName: displayStationName(String(row.origin_tiploc), row.origin_name),
+        destName: displayStationName(String(row.dest_tiploc), row.dest_name),
         scheduledDeparture: row.scheduled_departure
           ? new Date(String(row.scheduled_departure)).toISOString()
           : null,
@@ -604,14 +608,28 @@ export async function getReasonBreakdown(
             LIMIT ${limit}
           `);
 
-    const rows = res.rows as Array<{ code: number; cnt: number }>;
-    const total = rows.reduce((acc, r) => acc + Number(r.cnt), 0) || 1;
+    const rows = (res.rows as Array<{ code: number; cnt: number }>)
+      .map((r) => {
+        const description = resolveReason(Number(r.code));
+        return description
+          ? {
+              code: Number(r.code),
+              description,
+              occurrences: Number(r.cnt),
+            }
+          : null;
+      })
+      .filter(
+        (r): r is { code: number; description: string; occurrences: number } =>
+          r !== null,
+      );
+    const total = rows.reduce((acc, r) => acc + r.occurrences, 0) || 1;
     return rows.map((r) => ({
-      code: Number(r.code),
-      description: resolveReason(Number(r.code)) ?? `Reason code ${r.code}`,
+      code: r.code,
+      description: r.description,
       kind,
-      occurrences: Number(r.cnt),
-      sharePct: Number(((Number(r.cnt) / total) * 100).toFixed(1)),
+      occurrences: r.occurrences,
+      sharePct: Number(((r.occurrences / total) * 100).toFixed(1)),
     }));
   } catch {
     return [];
@@ -635,6 +653,8 @@ export async function getJourneyDurationLeaderboard(
       SELECT
         r.id AS route_id,
         r.slug,
+        r.origin_tiploc,
+        r.dest_tiploc,
         r.origin_name,
         r.dest_name,
         r.origin_crs,
@@ -649,7 +669,7 @@ export async function getJourneyDurationLeaderboard(
       WHERE d.stat_date >= ${cutoff}
         AND d.avg_duration_min IS NOT NULL
         AND d.avg_duration_min > 0
-      GROUP BY r.id, r.slug, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
+      GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
       HAVING SUM(d.total_runs) >= ${minRuns}
       ${orderSql}
       LIMIT ${limit}
@@ -658,13 +678,17 @@ export async function getJourneyDurationLeaderboard(
     return (res.rows as Array<Record<string, unknown>>).map((row) => {
       const tocCode = String(row.toc_code ?? "UNK");
       const op = resolveOperator(tocCode);
+      const originTiploc = String(row.origin_tiploc ?? "");
+      const destTiploc = String(row.dest_tiploc ?? "");
+      const origin = resolveStation(originTiploc);
+      const dest = resolveStation(destTiploc);
       return {
         routeId: Number(row.route_id),
         slug: String(row.slug),
-        originName: String(row.origin_name),
-        destName: String(row.dest_name),
-        originCrs: row.origin_crs ? String(row.origin_crs) : null,
-        destCrs: row.dest_crs ? String(row.dest_crs) : null,
+        originName: displayStationName(originTiploc, row.origin_name),
+        destName: displayStationName(destTiploc, row.dest_name),
+        originCrs: origin.crs ?? (row.origin_crs ? String(row.origin_crs) : null),
+        destCrs: dest.crs ?? (row.dest_crs ? String(row.dest_crs) : null),
         tocCode,
         operatorShortName: op.shortName,
         totalRuns: Number(row.total_runs ?? 0),
@@ -718,8 +742,8 @@ export async function getTrainSizeLeaderboard(
     const rows = (res.rows as Array<Record<string, unknown>>).map((row) => {
       const tocCode = String(row.toc_code ?? "UNK");
       const op = resolveOperator(tocCode);
-      const origin = resolveStation(String(row.origin_tiploc));
-      const dest = resolveStation(String(row.dest_tiploc));
+      const originTiploc = String(row.origin_tiploc ?? "");
+      const destTiploc = String(row.dest_tiploc ?? "");
       return {
         rid: String(row.rid),
         uid: String(row.uid),
@@ -728,8 +752,8 @@ export async function getTrainSizeLeaderboard(
         tocCode,
         operatorShortName: op.shortName,
         routeSlug: row.route_slug ? String(row.route_slug) : null,
-        originName: row.origin_name ? String(row.origin_name) : origin.name,
-        destName: row.dest_name ? String(row.dest_name) : dest.name,
+        originName: displayStationName(originTiploc, row.origin_name),
+        destName: displayStationName(destTiploc, row.dest_name),
         carriageCount: Number(row.carriage_count),
         totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
         totalLengthMm:
@@ -860,8 +884,6 @@ export async function getLiveLoadingServices(
     return (res.rows as Array<Record<string, unknown>>).map((row) => {
       const tocCode = String(row.toc_code ?? "UNK");
       const op = resolveOperator(tocCode);
-      const origin = resolveStation(String(row.origin_tiploc));
-      const dest = resolveStation(String(row.dest_tiploc));
       const locTiploc = row.live_loading_tiploc
         ? String(row.live_loading_tiploc)
         : null;
@@ -876,8 +898,8 @@ export async function getLiveLoadingServices(
         operatorName: op.name,
         operatorShortName: op.shortName,
         routeSlug: row.route_slug ? String(row.route_slug) : null,
-        originName: row.origin_name ? String(row.origin_name) : origin.name,
-        destName: row.dest_name ? String(row.dest_name) : dest.name,
+        originName: displayStationName(String(row.origin_tiploc), row.origin_name),
+        destName: displayStationName(String(row.dest_tiploc), row.dest_name),
         liveLoadingPct: Number(row.live_loading_pct ?? 0),
         liveLoadingLocation: locName,
         liveLoadingUpdatedAt: row.live_loading_updated_at
@@ -934,13 +956,15 @@ export async function getStationFrequencyLeaderboard(
     `);
 
     return (res.rows as Array<Record<string, unknown>>).map((row) => {
+      const tiploc = String(row.tiploc);
+      const resolved = resolveStation(tiploc);
       const totalCalls = Number(row.total_calls ?? 0);
       const activeDays = Math.max(Number(row.active_days ?? 1), 1);
       const divisor = Math.min(days, activeDays);
       return {
-        tiploc: String(row.tiploc),
-        stationName: String(row.station_name),
-        crs: row.crs ? String(row.crs) : null,
+        tiploc,
+        stationName: displayStationName(tiploc, row.station_name),
+        crs: resolved.crs ?? (row.crs ? String(row.crs) : null),
         totalCalls,
         avgCallsPerDay: Math.round(totalCalls / divisor),
         originCount: Number(row.origin_count ?? 0),
@@ -1014,8 +1038,6 @@ export async function getLatestDisruptions(
     return (res.rows as Array<Record<string, unknown>>).map((row) => {
       const tocCode = String(row.toc_code ?? "UNK");
       const op = resolveOperator(tocCode);
-      const origin = resolveStation(String(row.origin_tiploc));
-      const dest = resolveStation(String(row.dest_tiploc));
       const isCancelled = Boolean(row.is_cancelled);
       const reasonCode = isCancelled
         ? row.cancel_reason_code != null
@@ -1036,8 +1058,8 @@ export async function getLatestDisruptions(
         operatorShortName: op.shortName,
         claimUrl: op.claimUrl,
         routeSlug: row.route_slug ? String(row.route_slug) : null,
-        originName: row.origin_name ? String(row.origin_name) : origin.name,
-        destName: row.dest_name ? String(row.dest_name) : dest.name,
+        originName: displayStationName(String(row.origin_tiploc), row.origin_name),
+        destName: displayStationName(String(row.dest_tiploc), row.dest_name),
         scheduledDeparture: row.scheduled_departure
           ? new Date(String(row.scheduled_departure)).toISOString()
           : null,
@@ -1182,10 +1204,10 @@ export async function getPopularQuickLinks(): Promise<
   try {
     const [topRoutes, topStations] = await Promise.all([
       db.execute(sql`
-        SELECT r.slug, r.origin_name, r.dest_name
+        SELECT r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
-        GROUP BY r.id, r.slug, r.origin_name, r.dest_name
+        GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 3
       `),
@@ -1200,15 +1222,26 @@ export async function getPopularQuickLinks(): Promise<
     ]);
 
     for (const r of topRoutes.rows as Array<Record<string, unknown>>) {
+      const originName = displayStationName(
+        String(r.origin_tiploc ?? ""),
+        r.origin_name,
+      );
+      const destName = displayStationName(
+        String(r.dest_tiploc ?? ""),
+        r.dest_name,
+      );
       links.push({
-        label: `${r.origin_name} to ${r.dest_name}`,
+        label: `${originName} to ${destName}`,
         href: `/route/${r.slug}`,
       });
     }
     for (const s of topStations.rows as Array<Record<string, unknown>>) {
-      const code = s.crs ? String(s.crs) : String(s.tiploc);
+      const tiploc = String(s.tiploc ?? "");
+      const resolved = resolveStation(tiploc);
+      const code = resolved.crs ?? (s.crs ? String(s.crs) : tiploc);
+      const name = displayStationName(tiploc, s.station_name);
       links.push({
-        label: `${s.station_name} (${code})`,
+        label: `${name} (${code})`,
         href: `/station/${code}`,
       });
     }
