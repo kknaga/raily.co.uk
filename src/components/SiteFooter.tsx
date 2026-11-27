@@ -37,6 +37,9 @@ export function SiteFooter() {
             <Link href="/about" className="hover:text-[var(--text-primary)]">
               Methodology &amp; Licences
             </Link>
+            <Link href="/privacy" className="hover:text-[var(--text-primary)]">
+              Privacy Policy
+            </Link>
           </nav>
         </div>
 

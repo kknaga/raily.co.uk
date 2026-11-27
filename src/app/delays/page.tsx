@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AdSlot } from "@/components/AdSlot";
 import {
   DelayedServicesTable,
   RouteLeaderboardTable,
@@ -56,6 +57,8 @@ export default async function DelaysPage({
           mode="delays"
         />
       </section>
+
+      <AdSlot id="delays-mid" placement="mid" />
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold tracking-tight">

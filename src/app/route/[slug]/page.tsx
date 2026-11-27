@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
+import { AdSlot } from "@/components/AdSlot";
 import { MetricCard } from "@/components/MetricCard";
 import { RouteRunsExplorer } from "@/components/RouteRunsExplorer";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
@@ -255,6 +256,8 @@ export default async function RouteProfilePage({
         </h2>
         <RouteRunsExplorer runs={recentRuns} />
       </section>
+
+      <AdSlot id="route-mid" placement="mid" />
 
       {/* Top delay/cancel reasons */}
       {topReasons.length > 0 ? (

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AdSlot } from "@/components/AdSlot";
 import { TocBadge } from "@/components/Badges";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
@@ -102,6 +103,8 @@ export default async function OperatorProfilePage({
           mode="delays"
         />
       </section>
+
+      <AdSlot id="operator-mid" placement="mid" />
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold tracking-tight">

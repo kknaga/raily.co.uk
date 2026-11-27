@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AdSlot } from "@/components/AdSlot";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
 import { StationCallsTable } from "@/components/ProfileTables";
@@ -109,6 +110,8 @@ export default async function StationProfilePage({
           mode="delays"
         />
       </section>
+
+      <AdSlot id="station-mid" placement="mid" />
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold tracking-tight">

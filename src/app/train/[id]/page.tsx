@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AdSlot } from "@/components/AdSlot";
 import {
   DelayRepayBadge,
   LoadingBar,
@@ -203,6 +204,8 @@ export default async function TrainProfilePage({
         </h2>
         <TrainStopsTable stops={stops} />
       </section>
+
+      <AdSlot id="train-mid" placement="mid" />
 
       {/* Multi-day history */}
       <section className="space-y-4">

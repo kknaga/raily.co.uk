@@ -21,6 +21,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/crowding",
     "/stations",
     "/about",
+    "/privacy",
   ];
 
   const entries: MetadataRoute.Sitemap = staticPaths.map((p) => ({

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { AdSlot } from "@/components/AdSlot";
 import { DelayRepayBadge, LoadingBar, StatusBadge } from "@/components/Badges";
 import { MetricCard } from "@/components/MetricCard";
 import { SearchBar } from "@/components/SearchBar";
@@ -573,6 +574,8 @@ export default async function HomePage({
           </div>
         </div>
       </section>
+
+      <AdSlot id="home-mid" placement="mid" />
 
       {/* Explore More Grid (only renders populated sections cleanly) */}
       <section className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">

@@ -137,3 +137,29 @@ body {
 .raily-table th[aria-sort="descending"] .sort-indicator {
   transform: rotate(180deg);
 }
+
+/* Centered, zero-CLS responsive AdSense containers */
+[id^="raily-ad-"] {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-align: center;
+}
+
+[id^="raily-ad-"][data-ad-variant="horizontal"] {
+  min-height: 100px;
+}
+
+[id^="raily-ad-"][data-ad-variant="rectangle"] {
+  min-height: 250px;
+}
+
+@media (min-width: 768px) {
+  [id^="raily-ad-"][data-ad-variant="horizontal"] {
+    min-height: 90px;
+  }
+
+  [id^="raily-ad-"][data-ad-variant="rectangle"] {
+    min-height: 280px;
+  }
+}
