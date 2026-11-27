@@ -238,7 +238,8 @@ async function run(): Promise<void> {
   );
   const pruneTimer = setInterval(() => void doPrune(), PRUNE_INTERVAL_MS);
 
-  // Run initial prune check shortly after boot
+  // Run initial aggregate & prune checks shortly after boot
+  setTimeout(() => void doAggregate(), 20_000);
   setTimeout(() => void doPrune(), 30_000);
 
   const shutdown = async (signal: string) => {

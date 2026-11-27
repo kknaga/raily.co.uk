@@ -222,25 +222,48 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
       });
   }
 
-  const stopValues = batch.services.flatMap((svc) =>
-    Array.from(svc.stops.values()).map((stop) => ({
-      rid: svc.rid,
-      stopSeq: stop.stopSeq,
-      serviceDate: svc.serviceDate,
-      tiploc: stop.tiploc,
-      stopType: stop.stopType,
-      scheduledArr: stop.scheduledArr,
-      scheduledDep: stop.scheduledDep,
-      actualArr: stop.actualArr,
-      actualDep: stop.actualDep,
-      delayArrMin: stop.delayArrMin,
-      delayDepMin: stop.delayDepMin,
-      platform: stop.platform,
-      isCancelled: stop.isCancelled,
-      loadingPct: stop.loadingPct,
-      updatedAt: now,
-    })),
-  );
+  const stopByKey = new Map<
+    string,
+    {
+      rid: string;
+      stopSeq: number;
+      serviceDate: string;
+      tiploc: string;
+      stopType: string;
+      scheduledArr: Date | null;
+      scheduledDep: Date | null;
+      actualArr: Date | null;
+      actualDep: Date | null;
+      delayArrMin: number | null;
+      delayDepMin: number | null;
+      platform: string | null;
+      isCancelled: boolean;
+      loadingPct: number | null;
+      updatedAt: Date;
+    }
+  >();
+  for (const svc of batch.services) {
+    for (const stop of svc.stops.values()) {
+      stopByKey.set(`${svc.rid}|${stop.stopSeq}`, {
+        rid: svc.rid,
+        stopSeq: stop.stopSeq,
+        serviceDate: svc.serviceDate,
+        tiploc: stop.tiploc,
+        stopType: stop.stopType,
+        scheduledArr: stop.scheduledArr,
+        scheduledDep: stop.scheduledDep,
+        actualArr: stop.actualArr,
+        actualDep: stop.actualDep,
+        delayArrMin: stop.delayArrMin,
+        delayDepMin: stop.delayDepMin,
+        platform: stop.platform,
+        isCancelled: stop.isCancelled,
+        loadingPct: stop.loadingPct,
+        updatedAt: now,
+      });
+    }
+  }
+  const stopValues = Array.from(stopByKey.values());
 
   for (const chunk of chunkArray(stopValues, 200)) {
     await db
