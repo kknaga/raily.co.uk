@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: raily-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-raily}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-raily_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-raily}
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - raily_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-raily} -d ${POSTGRES_DB:-raily}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  raily_pgdata:

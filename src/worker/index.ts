@@ -1,0 +1,273 @@
+import "dotenv/config";
+import { Kafka, logLevel, type Consumer } from "kafkajs";
+import { closeDb } from "@/db";
+import { parseConsistXml } from "@/lib/feeds/consist-parser";
+import { parseDarwinMessage } from "@/lib/feeds/darwin-parser";
+import {
+  getRecentDates,
+  pruneOldStopsAndConsists,
+  refreshDailyRollups,
+} from "./aggregator";
+import { flushBatchToDb, updateHeartbeat } from "./flusher";
+import { TrainStateStore } from "./state-store";
+
+const FLUSH_INTERVAL_MS = Number.parseInt(
+  process.env.WORKER_FLUSH_INTERVAL_MS ?? "15000",
+  10,
+);
+const AGGREGATE_INTERVAL_MS = Number.parseInt(
+  process.env.WORKER_AGGREGATE_INTERVAL_MS ?? "300000",
+  10,
+);
+const STOP_RETENTION_DAYS = Number.parseInt(
+  process.env.STOP_RETENTION_DAYS ?? "90",
+  10,
+);
+const PRUNE_INTERVAL_MS = 6 * 3600 * 1000;
+
+let shuttingDown = false;
+
+function requireEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+async function run(): Promise<void> {
+  const brokers = requireEnv("KAFKA_BOOTSTRAP_SERVERS")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const username = requireEnv("KAFKA_SASL_USERNAME");
+  const password = requireEnv("KAFKA_SASL_PASSWORD");
+  const darwinTopic = requireEnv("DARWIN_KAFKA_TOPIC");
+  const darwinGroup = requireEnv("DARWIN_KAFKA_GROUP_ID");
+  const consistTopic = requireEnv("CONSIST_KAFKA_TOPIC");
+  const consistGroup = requireEnv("CONSIST_KAFKA_GROUP_ID");
+
+  console.log("[worker] Starting raily.co.uk Kafka consumer worker...");
+  console.log(`[worker] Darwin topic: ${darwinTopic} (group: ${darwinGroup})`);
+  console.log(
+    `[worker] Consist topic: ${consistTopic} (group: ${consistGroup})`,
+  );
+
+  const kafka = new Kafka({
+    clientId: "raily-worker",
+    brokers,
+    ssl: true,
+    sasl: {
+      mechanism: "plain",
+      username,
+      password,
+    },
+    logLevel: logLevel.WARN,
+  });
+
+  const store = new TrainStateStore();
+  let darwinMessages = 0;
+  let consistMessages = 0;
+  let lastDarwinAt: Date | null = null;
+  let lastConsistAt: Date | null = null;
+  let lastDarwinErr: string | null = null;
+  let lastConsistErr: string | null = null;
+
+  const darwinConsumer: Consumer = kafka.consumer({
+    groupId: darwinGroup,
+    sessionTimeout: 30_000,
+    heartbeatInterval: 3_000,
+  });
+
+  const consistConsumer: Consumer = kafka.consumer({
+    groupId: consistGroup,
+    sessionTimeout: 30_000,
+    heartbeatInterval: 3_000,
+  });
+
+  await darwinConsumer.connect();
+  await darwinConsumer.subscribe({ topic: darwinTopic, fromBeginning: false });
+
+  await consistConsumer.connect();
+  await consistConsumer.subscribe({
+    topic: consistTopic,
+    fromBeginning: false,
+  });
+
+  await updateHeartbeat("darwin", {
+    status: "connected",
+    lastMessageAt: null,
+    messagesProcessed: 0,
+    activeInMemory: 0,
+    lastError: null,
+  });
+  await updateHeartbeat("consist", {
+    status: "connected",
+    lastMessageAt: null,
+    messagesProcessed: 0,
+    activeInMemory: 0,
+    lastError: null,
+  });
+
+  void darwinConsumer
+    .run({
+      eachMessage: async ({ message }) => {
+        if (!message.value) return;
+        try {
+          const parsed = parseDarwinMessage(message.value);
+          if (parsed) {
+            store.applyDarwinEvents(parsed);
+            darwinMessages += 1;
+            lastDarwinAt = new Date();
+            lastDarwinErr = null;
+          }
+        } catch (err) {
+          lastDarwinErr =
+            err instanceof Error ? err.message.slice(0, 300) : "Parse error";
+          console.error("[worker:darwin] Message error:", err);
+        }
+      },
+    })
+    .catch((err) => {
+      lastDarwinErr =
+        err instanceof Error ? err.message.slice(0, 300) : "Consumer error";
+      console.error("[worker:darwin] Fatal consumer error:", err);
+    });
+
+  void consistConsumer
+    .run({
+      eachMessage: async ({ message }) => {
+        if (!message.value) return;
+        try {
+          const allocations = parseConsistXml(message.value);
+          if (allocations.length > 0) {
+            store.applyConsistAllocations(allocations);
+          }
+          consistMessages += 1;
+          lastConsistAt = new Date();
+          lastConsistErr = null;
+        } catch (err) {
+          lastConsistErr =
+            err instanceof Error ? err.message.slice(0, 300) : "XML parse error";
+          console.error("[worker:consist] Message error:", err);
+        }
+      },
+    })
+    .catch((err) => {
+      lastConsistErr =
+        err instanceof Error ? err.message.slice(0, 300) : "Consumer error";
+      console.error("[worker:consist] Fatal consumer error:", err);
+    });
+
+  let flushing = false;
+  const doFlush = async () => {
+    if (flushing) return;
+    flushing = true;
+    try {
+      const batch = store.drainDirtyBatch();
+      const res = await flushBatchToDb(batch);
+      const evicted = store.evictStale();
+      const flushTime = new Date();
+
+      await Promise.all([
+        updateHeartbeat("darwin", {
+          status: lastDarwinErr ? "degraded" : "healthy",
+          lastMessageAt: lastDarwinAt,
+          lastFlushAt: flushTime,
+          messagesProcessed: darwinMessages,
+          activeInMemory: store.activeCount,
+          lastError: lastDarwinErr,
+        }),
+        updateHeartbeat("consist", {
+          status: lastConsistErr ? "degraded" : "healthy",
+          lastMessageAt: lastConsistAt,
+          lastFlushAt: flushTime,
+          messagesProcessed: consistMessages,
+          activeInMemory: store.activeCount,
+          lastError: lastConsistErr,
+        }),
+      ]);
+
+      if (
+        res.runsFlushed > 0 ||
+        res.consistsFlushed > 0 ||
+        evicted > 0
+      ) {
+        console.log(
+          `[worker] Flushed ${res.runsFlushed} runs, ${res.stopsFlushed} stops, ${res.consistsFlushed} consists (active=${store.activeCount}, evicted=${evicted}).`,
+        );
+      }
+    } catch (err) {
+      console.error("[worker] Flush error:", err);
+    } finally {
+      flushing = false;
+    }
+  };
+
+  let aggregating = false;
+  const doAggregate = async () => {
+    if (aggregating) return;
+    aggregating = true;
+    try {
+      await refreshDailyRollups(getRecentDates(2));
+      console.log("[worker] Refreshed daily rollup statistics.");
+    } catch (err) {
+      console.error("[worker] Aggregation error:", err);
+    } finally {
+      aggregating = false;
+    }
+  };
+
+  const doPrune = async () => {
+    try {
+      const pruned = await pruneOldStopsAndConsists(STOP_RETENTION_DAYS);
+      if (pruned.deletedStops > 0 || pruned.deletedConsists > 0) {
+        console.log(
+          `[worker] Pruned >${STOP_RETENTION_DAYS}d rows: ${pruned.deletedStops} stops, ${pruned.deletedConsists} consists.`,
+        );
+      }
+    } catch (err) {
+      console.error("[worker] Retention prune error:", err);
+    }
+  };
+
+  const flushTimer = setInterval(() => void doFlush(), FLUSH_INTERVAL_MS);
+  const aggregateTimer = setInterval(
+    () => void doAggregate(),
+    AGGREGATE_INTERVAL_MS,
+  );
+  const pruneTimer = setInterval(() => void doPrune(), PRUNE_INTERVAL_MS);
+
+  // Run initial prune check shortly after boot
+  setTimeout(() => void doPrune(), 30_000);
+
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[worker] Received ${signal}, shutting down cleanly...`);
+
+    clearInterval(flushTimer);
+    clearInterval(aggregateTimer);
+    clearInterval(pruneTimer);
+
+    await Promise.allSettled([
+      darwinConsumer.disconnect(),
+      consistConsumer.disconnect(),
+    ]);
+
+    await doFlush();
+    await doAggregate();
+    await closeDb();
+    console.log("[worker] Stopped cleanly.");
+    process.exit(0);
+  };
+
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+}
+
+run().catch(async (err) => {
+  console.error("[worker] Fatal startup error:", err);
+  await closeDb();
+  process.exit(1);
+});

@@ -1,0 +1,70 @@
+import type { Metadata, Viewport } from "next";
+import { Space_Grotesk } from "next/font/google";
+import { SiteFooter } from "@/components/SiteFooter";
+import { SiteHeader } from "@/components/SiteHeader";
+import { SITE_URL } from "@/lib/seo";
+import "./globals.css";
+
+const brandFont = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  variable: "--font-brand",
+  display: "swap",
+});
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F8F9FB" },
+    { media: "(prefers-color-scheme: dark)", color: "#0A0D12" },
+  ],
+};
+
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  applicationName: "raily.co.uk",
+  title: {
+    default: "raily.co.uk | UK Rail Delays, Punctuality & Train Statistics",
+    template: "%s | raily.co.uk",
+  },
+  description:
+    "Public UK rail statistics from live National Rail Darwin and Network Rail Consist feeds: delays, cancellations, Delay Repay routes, journey times, train sizes, and passenger loading.",
+  icons: {
+    icon: [{ url: "/logo.svg", type: "image/svg+xml" }],
+  },
+  openGraph: {
+    type: "website",
+    siteName: "raily.co.uk",
+    title: "raily.co.uk | UK Rail Delays, Punctuality & Train Statistics",
+    description:
+      "Live UK railway punctuality, Delay Repay leaderboards, fleet reliability, and route statistics.",
+    url: "/",
+  },
+};
+
+const FOUC_SCRIPT = `try{var s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch(e){}`;
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html
+      lang="en-GB"
+      className={brandFont.variable}
+      suppressHydrationWarning
+    >
+      <head>
+        <meta name="color-scheme" content="light dark" />
+        <script dangerouslySetInnerHTML={{ __html: FOUC_SCRIPT }} />
+      </head>
+      <body className="flex min-h-screen flex-col">
+        <SiteHeader />
+        <main className="flex-1">{children}</main>
+        <SiteFooter />
+      </body>
+    </html>
+  );
+}

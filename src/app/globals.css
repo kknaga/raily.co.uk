@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+@custom-variant dark {
+  &:where(:root:has(> head > meta[name="color-scheme"][content="dark"]), :root:has(> head > meta[name="color-scheme"][content="dark"]) *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not(:has(> head > meta[name="color-scheme"][content="light"])), :root:not(:has(> head > meta[name="color-scheme"][content="light"])) *) {
+      @slot;
+    }
+  }
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Apple-esque high-whitespace neutrals + British Rail Blue & Signal Crimson */
+  --bg-page-light: #f8f9fb;
+  --bg-page-dark: #0a0d12;
+  --bg-surface-light: #ffffff;
+  --bg-surface-dark: #121720;
+  --bg-subtle-light: #f1f4f8;
+  --bg-subtle-dark: #1a2230;
+  --text-primary-light: #0f172a;
+  --text-primary-dark: #f1f5f9;
+  --text-muted-light: #526072;
+  --text-muted-dark: #94a3b8;
+  --border-subtle-light: #e5e9f0;
+  --border-subtle-dark: #232d3f;
+  --rail-blue-light: #003875;
+  --rail-blue-dark: #60a5fa;
+  --signal-crimson-light: #c8102e;
+  --signal-crimson-dark: #f87171;
+
+  --bg-page: var(--bg-page-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-subtle: var(--bg-subtle-light);
+  --text-primary: var(--text-primary-light);
+  --text-muted: var(--text-muted-light);
+  --border-subtle: var(--border-subtle-light);
+  --rail-blue: var(--rail-blue-light);
+  --signal-crimson: var(--signal-crimson-light);
+  --scrollbar-track: #f1f4f8;
+  --scrollbar-thumb: #cbd5e1;
+
+  @media (prefers-color-scheme: dark) {
+    --bg-page: var(--bg-page-dark);
+    --bg-surface: var(--bg-surface-dark);
+    --bg-subtle: var(--bg-subtle-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-muted: var(--text-muted-dark);
+    --border-subtle: var(--border-subtle-dark);
+    --rail-blue: var(--rail-blue-dark);
+    --signal-crimson: var(--signal-crimson-dark);
+    --scrollbar-track: #121720;
+    --scrollbar-thumb: #334155;
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --bg-page: light-dark(var(--bg-page-light), var(--bg-page-dark));
+    --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
+    --bg-subtle: light-dark(var(--bg-subtle-light), var(--bg-subtle-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --border-subtle: light-dark(var(--border-subtle-light), var(--border-subtle-dark));
+    --rail-blue: light-dark(var(--rail-blue-light), var(--rail-blue-dark));
+    --signal-crimson: light-dark(var(--signal-crimson-light), var(--signal-crimson-dark));
+    --scrollbar-track: light-dark(#f1f4f8, #121720);
+    --scrollbar-thumb: light-dark(#cbd5e1, #334155);
+  }
+
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-brand {
+  font-family: var(--font-brand), ui-sans-serif, system-ui, sans-serif;
+}
+
+.sr-only-status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.table-wrapper {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.raily-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+.raily-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.raily-table th[scope="col"] .sort-indicator {
+  opacity: 0.28;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.raily-table th[aria-sort] .sort-indicator {
+  opacity: 1;
+  color: var(--rail-blue);
+}
+
+.raily-table th[aria-sort="descending"] .sort-indicator {
+  transform: rotate(180deg);
+}

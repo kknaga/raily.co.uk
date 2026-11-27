@@ -1,0 +1,131 @@
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import Link from "next/link";
+import { Search } from "lucide-react";
+import type { SearchResultItem } from "@/lib/queries/search";
+
+export function SearchBar({
+  placeholder = "Search UK routes, stations (e.g. PAD), operators, or headcodes...",
+}: {
+  placeholder?: string;
+}) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<SearchResultItem[]>([]);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const listId = useId();
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(trimmed)}`,
+          { signal: controller.signal },
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { results?: SearchResultItem[] };
+          setResults(data.results ?? []);
+          setOpen(true);
+        }
+      } catch {
+        // Ignore aborts
+      } finally {
+        setLoading(false);
+      }
+    }, 180);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
+
+  return (
+    <div className="relative w-full max-w-2xl">
+      <div className="relative flex items-center">
+        <Search
+          className="pointer-events-none absolute left-4 h-4 w-4 text-[var(--text-muted)]"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          role="combobox"
+          aria-autocomplete="list"
+          value={query}
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            setQuery(nextVal);
+            if (nextVal.trim().length < 2) {
+              setResults([]);
+              setLoading(false);
+              setOpen(false);
+            } else if (!open) {
+              setOpen(true);
+            }
+          }}
+          onFocus={() => {
+            if (results.length > 0) setOpen(true);
+          }}
+          onBlur={() => {
+            setTimeout(() => setOpen(false), 160);
+          }}
+          aria-label="Search routes, stations, operators, and trains"
+          aria-controls={listId}
+          aria-expanded={open && results.length > 0}
+          placeholder={placeholder}
+          className="h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-11 pr-4 text-sm text-[var(--text-primary)] shadow-xs placeholder:text-[var(--text-muted)] focus:border-[#003875] focus:outline-none dark:focus:border-[#60A5FA]"
+        />
+      </div>
+
+      {open && query.trim().length >= 2 && (
+        <div
+          id={listId}
+          role="region"
+          aria-label="Search results"
+          className="absolute left-0 right-0 top-14 z-40 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl"
+        >
+          {loading && results.length === 0 ? (
+            <div className="px-4 py-3 text-xs text-[var(--text-muted)]">
+              Searching UK rail index...
+            </div>
+          ) : results.length === 0 ? (
+            <div className="px-4 py-3 text-xs text-[var(--text-muted)]">
+              No matching routes, stations, operators, or services found.
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {results.map((item, idx) => (
+                <li key={`${item.href}-${idx}`}>
+                  <Link
+                    href={item.href}
+                    className="flex items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-[var(--bg-subtle)]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                        {item.title}
+                      </p>
+                      <p className="truncate text-xs text-[var(--text-muted)]">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                      {item.kind}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
