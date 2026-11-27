@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { trainClassToSlug } from "@/lib/format";
 import { getAllOperators } from "@/lib/rail/operators";
 import { searchStations } from "@/lib/rail/stations";
 
 export interface SearchResultItem {
-  kind: "route" | "operator" | "train" | "station";
+  kind: "route" | "operator" | "train" | "station" | "fleet";
   title: string;
   subtitle: string;
   href: string;
@@ -29,58 +30,76 @@ export async function searchRailEntities(
       results.push({
         kind: "operator",
         title: op.name,
-        subtitle: `TOC ${op.code} • Delay Repay ${op.delayRepayMin}+ min`,
+        subtitle: `Operator · Delay Repay ${op.delayRepayMin}+ min`,
         href: `/operator/${op.code}`,
       });
     }
-    if (results.length >= 4) break;
+    if (results.length >= 3) break;
   }
 
-  // 2. Routes from DB
+  // 2. Routes, trains, and rolling stock classes from DB
   try {
     const pattern = `%${q}%`;
-    const routeRes = await db.execute(sql`
-      SELECT slug, origin_name, dest_name, origin_crs, dest_crs
-      FROM routes
-      WHERE origin_name ILIKE ${pattern}
-         OR dest_name ILIKE ${pattern}
-         OR origin_crs ILIKE ${pattern}
-         OR dest_crs ILIKE ${pattern}
-         OR slug ILIKE ${pattern}
-      ORDER BY id ASC
-      LIMIT 6
-    `);
+    const [routeRes, trainRes, classRes] = await Promise.all([
+      db.execute(sql`
+        SELECT slug, origin_name, dest_name, origin_crs, dest_crs
+        FROM routes
+        WHERE origin_name ILIKE ${pattern}
+           OR dest_name ILIKE ${pattern}
+           OR origin_crs ILIKE ${pattern}
+           OR dest_crs ILIKE ${pattern}
+           OR slug ILIKE ${pattern}
+        ORDER BY id ASC
+        LIMIT 5
+      `),
+      db.execute(sql`
+        SELECT DISTINCT ON (uid)
+          rid, uid, headcode, toc_code, service_date
+        FROM service_runs
+        WHERE headcode ILIKE ${pattern}
+           OR uid ILIKE ${pattern}
+           OR rid = ${q}
+        ORDER BY uid, service_date DESC
+        LIMIT 3
+      `),
+      db.execute(sql`
+        SELECT DISTINCT train_class
+        FROM daily_fleet_stats
+        WHERE train_class ILIKE ${pattern}
+        ORDER BY train_class ASC
+        LIMIT 3
+      `),
+    ]);
 
     for (const row of routeRes.rows as Array<Record<string, unknown>>) {
-      const originCrs = row.origin_crs ? ` (${row.origin_crs})` : "";
-      const destCrs = row.dest_crs ? ` (${row.dest_crs})` : "";
+      const codePair =
+        row.origin_crs && row.dest_crs
+          ? `${row.origin_crs} to ${row.dest_crs}`
+          : "Route profile";
       results.push({
         kind: "route",
-        title: `${row.origin_name} → ${row.dest_name}`,
-        subtitle: `Route profile${originCrs}${destCrs}`,
+        title: `${row.origin_name} to ${row.dest_name}`,
+        subtitle: `Route · ${codePair}`,
         href: `/route/${row.slug}`,
       });
     }
 
-    // 3. Trains by headcode, UID, or RID
-    const trainRes = await db.execute(sql`
-      SELECT DISTINCT ON (uid)
-        rid, uid, headcode, toc_code, service_date
-      FROM service_runs
-      WHERE headcode ILIKE ${pattern}
-         OR uid ILIKE ${pattern}
-         OR rid = ${q}
-      ORDER BY uid, service_date DESC
-      LIMIT 4
-    `);
+    for (const row of classRes.rows as Array<{ train_class: string }>) {
+      results.push({
+        kind: "fleet",
+        title: row.train_class,
+        subtitle: "Rolling stock reliability & routes",
+        href: `/train-class/${trainClassToSlug(row.train_class)}`,
+      });
+    }
 
     for (const row of trainRes.rows as Array<Record<string, unknown>>) {
       results.push({
         kind: "train",
         title: row.headcode
-          ? `Service ${row.headcode} (${row.uid})`
+          ? `Service ${row.headcode}`
           : `Service ${row.uid}`,
-        subtitle: `${row.toc_code} • Latest ${row.service_date}`,
+        subtitle: `Train history · Latest ${row.service_date}`,
         href: `/train/${encodeURIComponent(String(row.uid))}`,
       });
     }
@@ -88,14 +107,15 @@ export async function searchRailEntities(
     // DB unavailable during static/offline build; fall back gracefully
   }
 
-  // 4. Static stations fallback (links to stations directory filter)
+  // 3. Direct station profile links
   const matchedStations = searchStations(q, 4);
   for (const st of matchedStations) {
+    const code = st.crs ?? st.tiploc;
     results.push({
       kind: "station",
       title: st.crs ? `${st.name} (${st.crs})` : st.name,
-      subtitle: `TIPLOC ${st.tiploc} • Station directory`,
-      href: `/stations?q=${encodeURIComponent(st.name)}`,
+      subtitle: "Station timetable & reliability",
+      href: `/station/${encodeURIComponent(code)}`,
     });
   }
 

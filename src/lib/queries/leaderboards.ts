@@ -957,3 +957,263 @@ export async function getStationFrequencyLeaderboard(
     return [];
   }
 }
+
+export interface LatestDisruptionRow {
+  rid: string;
+  uid: string;
+  headcode: string | null;
+  serviceDate: string;
+  tocCode: string;
+  operatorShortName: string;
+  claimUrl: string;
+  routeSlug: string | null;
+  originName: string;
+  destName: string;
+  scheduledDeparture: string | null;
+  delayMin: number | null;
+  isCancelled: boolean;
+  isPartCancelled: boolean;
+  reasonText: string | null;
+  delayRepayTier: string;
+  delayRepayEligible: boolean;
+  trainClass: string | null;
+}
+
+export async function getLatestDisruptions(
+  limit = 8,
+): Promise<LatestDisruptionRow[]> {
+  try {
+    const res = await db.execute(sql`
+      SELECT
+        sr.rid,
+        sr.uid,
+        sr.headcode,
+        sr.service_date,
+        sr.toc_code,
+        sr.origin_tiploc,
+        sr.dest_tiploc,
+        sr.scheduled_departure,
+        sr.delay_min,
+        sr.is_cancelled,
+        sr.is_part_cancelled,
+        sr.cancel_reason_code,
+        sr.late_reason_code,
+        sr.delay_repay_tier,
+        sr.delay_repay_eligible,
+        sr.train_class,
+        r.slug AS route_slug,
+        r.origin_name,
+        r.dest_name
+      FROM service_runs sr
+      LEFT JOIN routes r ON r.id = sr.route_id
+      WHERE (sr.is_cancelled OR sr.is_part_cancelled OR COALESCE(sr.delay_min, 0) >= 15)
+      ORDER BY sr.service_date DESC, sr.scheduled_departure DESC NULLS LAST
+      LIMIT ${limit}
+    `);
+
+    return (res.rows as Array<Record<string, unknown>>).map((row) => {
+      const tocCode = String(row.toc_code ?? "UNK");
+      const op = resolveOperator(tocCode);
+      const origin = resolveStation(String(row.origin_tiploc));
+      const dest = resolveStation(String(row.dest_tiploc));
+      const isCancelled = Boolean(row.is_cancelled);
+      const reasonCode = isCancelled
+        ? row.cancel_reason_code != null
+          ? Number(row.cancel_reason_code)
+          : null
+        : row.late_reason_code != null
+          ? Number(row.late_reason_code)
+          : row.cancel_reason_code != null
+            ? Number(row.cancel_reason_code)
+            : null;
+
+      return {
+        rid: String(row.rid),
+        uid: String(row.uid),
+        headcode: row.headcode ? String(row.headcode) : null,
+        serviceDate: String(row.service_date),
+        tocCode,
+        operatorShortName: op.shortName,
+        claimUrl: op.claimUrl,
+        routeSlug: row.route_slug ? String(row.route_slug) : null,
+        originName: row.origin_name ? String(row.origin_name) : origin.name,
+        destName: row.dest_name ? String(row.dest_name) : dest.name,
+        scheduledDeparture: row.scheduled_departure
+          ? new Date(String(row.scheduled_departure)).toISOString()
+          : null,
+        delayMin: row.delay_min != null ? Number(row.delay_min) : null,
+        isCancelled,
+        isPartCancelled: Boolean(row.is_part_cancelled),
+        reasonText: resolveReason(reasonCode),
+        delayRepayTier: String(row.delay_repay_tier ?? "none"),
+        delayRepayEligible: Boolean(row.delay_repay_eligible),
+        trainClass: row.train_class ? String(row.train_class) : null,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export interface NetworkRecords {
+  worstDelay: {
+    rid: string;
+    originName: string;
+    destName: string;
+    delayMin: number;
+    operatorShortName: string;
+    serviceDate: string;
+  } | null;
+  mostClaimableRoute: {
+    slug: string;
+    originName: string;
+    destName: string;
+    drEligibleRuns: number;
+    drEligiblePct: number;
+  } | null;
+  longestJourney: {
+    slug: string;
+    originName: string;
+    destName: string;
+    avgDurationMin: number;
+  } | null;
+  biggestTrain: {
+    rid: string;
+    originName: string;
+    destName: string;
+    carriageCount: number;
+    totalSeats: number | null;
+    trainClass: string | null;
+  } | null;
+  busiestStation: {
+    code: string;
+    stationName: string;
+    avgCallsPerDay: number;
+  } | null;
+}
+
+export async function getNetworkRecords(
+  window: TimeWindow,
+): Promise<NetworkRecords> {
+  const [delayedServices, drRoutes, longestJourneys, biggestTrains, stations] =
+    await Promise.all([
+      getMostDelayedServices(window, 1),
+      getRouteLeaderboard(window, "delay_repay", 1),
+      getJourneyDurationLeaderboard(window, "longest", 1),
+      getTrainSizeLeaderboard(window, "biggest", 1),
+      getStationFrequencyLeaderboard(window, "busiest", 1),
+    ]);
+
+  const topDelay = delayedServices[0];
+  const topDr = drRoutes[0];
+  const topLong = longestJourneys[0];
+  const topBig = biggestTrains[0];
+  const topStation = stations[0];
+
+  return {
+    worstDelay: topDelay
+      ? {
+          rid: topDelay.rid,
+          originName: topDelay.originName,
+          destName: topDelay.destName,
+          delayMin: topDelay.delayMin,
+          operatorShortName: topDelay.operatorShortName,
+          serviceDate: topDelay.serviceDate,
+        }
+      : null,
+    mostClaimableRoute:
+      topDr && topDr.drEligibleRuns > 0
+        ? {
+            slug: topDr.slug,
+            originName: topDr.originName,
+            destName: topDr.destName,
+            drEligibleRuns: topDr.drEligibleRuns,
+            drEligiblePct: Number(
+              ((topDr.drEligibleRuns / Math.max(topDr.totalRuns, 1)) * 100).toFixed(1),
+            ),
+          }
+        : null,
+    longestJourney: topLong
+      ? {
+          slug: topLong.slug,
+          originName: topLong.originName,
+          destName: topLong.destName,
+          avgDurationMin: topLong.avgDurationMin,
+        }
+      : null,
+    biggestTrain: topBig
+      ? {
+          rid: topBig.rid,
+          originName: topBig.originName,
+          destName: topBig.destName,
+          carriageCount: topBig.carriageCount,
+          totalSeats: topBig.totalSeats,
+          trainClass: topBig.trainClass,
+        }
+      : null,
+    busiestStation: topStation
+      ? {
+          code: topStation.crs ?? topStation.tiploc,
+          stationName: topStation.stationName,
+          avgCallsPerDay: topStation.avgCallsPerDay,
+        }
+      : null,
+  };
+}
+
+export async function getLastDataUpdatedAt(): Promise<string | null> {
+  try {
+    const res = await db.execute(sql`
+      SELECT MAX(updated_at) AS latest_update
+      FROM service_runs
+    `);
+    const val = (res.rows[0] as { latest_update?: unknown } | undefined)
+      ?.latest_update;
+    return val ? new Date(String(val)).toISOString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getPopularQuickLinks(): Promise<
+  Array<{ label: string; href: string }>
+> {
+  const links: Array<{ label: string; href: string }> = [];
+  try {
+    const [topRoutes, topStations] = await Promise.all([
+      db.execute(sql`
+        SELECT r.slug, r.origin_name, r.dest_name
+        FROM daily_route_stats d
+        INNER JOIN routes r ON r.id = d.route_id
+        GROUP BY r.id, r.slug, r.origin_name, r.dest_name
+        ORDER BY SUM(d.total_runs) DESC
+        LIMIT 3
+      `),
+      db.execute(sql`
+        SELECT tiploc, MAX(station_name) AS station_name, MAX(crs) AS crs
+        FROM daily_station_stats
+        WHERE crs IS NOT NULL
+        GROUP BY tiploc
+        ORDER BY SUM(total_calls) DESC
+        LIMIT 3
+      `),
+    ]);
+
+    for (const r of topRoutes.rows as Array<Record<string, unknown>>) {
+      links.push({
+        label: `${r.origin_name} to ${r.dest_name}`,
+        href: `/route/${r.slug}`,
+      });
+    }
+    for (const s of topStations.rows as Array<Record<string, unknown>>) {
+      const code = s.crs ? String(s.crs) : String(s.tiploc);
+      links.push({
+        label: `${s.station_name} (${code})`,
+        href: `/station/${code}`,
+      });
+    }
+  } catch {
+    // Ignore when DB is empty
+  }
+  return links;
+}

@@ -104,3 +104,61 @@ export function searchStations(
 export function getKnownStationCount(): number {
   return Object.keys(STATION_MAP).length;
 }
+
+export function resolveStationByCode(code: string): ResolvedStation | null {
+  const clean = decodeURIComponent(code).trim().toUpperCase();
+  if (!clean) return null;
+
+  if (STATION_MAP[clean]) {
+    return {
+      tiploc: clean,
+      name: STATION_MAP[clean].name,
+      crs: STATION_MAP[clean].crs,
+      known: true,
+    };
+  }
+
+  for (const [tiploc, entry] of Object.entries(STATION_MAP)) {
+    if (entry.crs && entry.crs.toUpperCase() === clean) {
+      return {
+        tiploc,
+        name: entry.name,
+        crs: entry.crs,
+        known: true,
+      };
+    }
+  }
+
+  // Allow direct TIPLOC lookup for operational/unlisted stations
+  return {
+    tiploc: clean,
+    name: clean,
+    crs: clean.length === 3 ? clean : null,
+    known: false,
+  };
+}
+
+export function getTiplocsForStationCode(code: string): string[] {
+  const clean = decodeURIComponent(code).trim().toUpperCase();
+  if (!clean) return [];
+
+  const matched = new Set<string>();
+  if (STATION_MAP[clean]) {
+    matched.add(clean);
+    const crs = STATION_MAP[clean].crs;
+    if (crs) {
+      for (const [tpl, entry] of Object.entries(STATION_MAP)) {
+        if (entry.crs === crs) matched.add(tpl);
+      }
+    }
+    return Array.from(matched);
+  }
+
+  for (const [tpl, entry] of Object.entries(STATION_MAP)) {
+    if (entry.crs && entry.crs.toUpperCase() === clean) {
+      matched.add(tpl);
+    }
+  }
+
+  return matched.size > 0 ? Array.from(matched) : [clean];
+}

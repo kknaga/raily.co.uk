@@ -39,8 +39,8 @@ export default async function DelaysPage({
             Most Delayed Routes &amp; Services
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-            Routes ranked by delayed train count and cumulative minutes late,
-            measured at final destination from Darwin actual arrival times.
+            Routes ranked by delayed train count and total minutes late,
+            measured at final destination.
           </p>
         </div>
         <WindowTabs basePath="/delays" current={window} />

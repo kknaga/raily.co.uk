@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { LiveLoadingTable } from "@/components/LeaderboardTables";
 import { getLiveLoadingServices } from "@/lib/queries/leaderboards";
 import { getAllOperators } from "@/lib/rail/operators";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Live Passenger Loading & Train Crowding",
   description:
-    "Live UK train passenger loading percentages and carriage-by-carriage crowding reports where published by train operators in Darwin PushPort.",
+    "Live UK train passenger loading percentages and carriage-by-carriage crowding reports where published by train operators.",
 };
 
 export default async function CrowdingPage() {
@@ -22,29 +23,28 @@ export default async function CrowdingPage() {
           Live Passenger Loading %
         </h1>
         <p className="max-w-3xl text-sm leading-relaxed text-[var(--text-muted)]">
-          Passenger loading percentages come directly from Darwin PushPort
-          formation loading messages. Only a subset of UK train operators
-          currently publish real-time carriage loading telemetry to Darwin, so
-          services from non-reporting operators are intentionally omitted rather
-          than estimated.
+          Carriage crowding figures are shown directly as published by train
+          operators. Operators that do not publish live loading figures are
+          never estimated.
         </p>
         <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
           <span className="font-medium text-[var(--text-primary)]">
-            Operators known to publish Darwin loading data:
+            Operators publishing live loading:
           </span>
           {loadingOperators.map((op) => (
-            <span
+            <Link
               key={op.code}
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5"
+              href={`/operator/${op.code}`}
+              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
             >
-              {op.shortName} ({op.code})
-            </span>
+              {op.shortName}
+            </Link>
           ))}
         </div>
       </div>
 
       <LiveLoadingTable
-        caption="Live passenger loading percentages reported via Darwin"
+        caption="Live passenger loading percentages"
         rows={rows}
       />
     </div>

@@ -4,8 +4,8 @@ import { ThemeToggle } from "./ThemeToggle";
 const NAV_ITEMS = [
   { href: "/delays", label: "Delays" },
   { href: "/cancellations", label: "Cancellations" },
-  { href: "/punctuality", label: "Punctuality" },
   { href: "/delay-repay", label: "Delay Repay" },
+  { href: "/operators", label: "Operators" },
   { href: "/journeys", label: "Journeys" },
   { href: "/trains", label: "Trains" },
   { href: "/crowding", label: "Crowding" },
@@ -52,12 +52,6 @@ export function SiteHeader() {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Link
-            href="/about"
-            className="hidden rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:inline-flex"
-          >
-            Methodology
-          </Link>
           <ThemeToggle />
         </div>
       </div>

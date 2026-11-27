@@ -51,8 +51,7 @@ export default async function OperatorProfilePage({
             {operator.name}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Operator performance metrics from Darwin PushPort &amp; Consist
-            feeds.{" "}
+            Punctuality, cancellation rates, and route performance.{" "}
             <a
               href={operator.claimUrl}
               target="_blank"
@@ -76,11 +75,14 @@ export default async function OperatorProfilePage({
         <MetricCard
           label="On Time (≤3m)"
           value={`${summary.onTime3mPct.toFixed(1)}%`}
-          subtext={`Within 5m (PPM): ${summary.onTime5mPct.toFixed(1)}%`}
+          tone={summary.onTime3mPct >= 80 ? "good" : "default"}
+          barPct={summary.onTime3mPct}
+          subtext={`Within 5m: ${summary.onTime5mPct.toFixed(1)}%`}
         />
         <MetricCard
           label="Avg Delay & Cancellations"
           value={`${summary.avgDelayMin.toFixed(1)} min`}
+          tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
           subtext={`Cancelled: ${summary.cancelRatePct.toFixed(1)}% (${summary.cancelledRuns})`}
         />
         <MetricCard
@@ -115,7 +117,7 @@ export default async function OperatorProfilePage({
       {reasons.length > 0 ? (
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
           <h2 className="text-base font-semibold">
-            Reported Delay &amp; Cancellation Reasons
+            Top Delay &amp; Cancellation Causes
           </h2>
           <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
             {reasons.map((r) => (
@@ -123,13 +125,20 @@ export default async function OperatorProfilePage({
                 key={`${r.kind}-${r.code}`}
                 className="flex items-center justify-between gap-4 py-2.5"
               >
-                <span>
-                  {r.description}{" "}
-                  <span className="font-mono text-xs text-[var(--text-muted)]">
-                    #{r.code} ({r.kind})
-                  </span>
-                </span>
-                <span className="font-semibold tabular-nums">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <span className="block truncate">{r.description}</span>
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                    <div
+                      className={`h-full rounded-full ${
+                        r.kind === "cancel"
+                          ? "bg-[#C8102E] dark:bg-[#F87171]"
+                          : "bg-amber-500"
+                      }`}
+                      style={{ width: `${Math.min(100, r.sharePct)}%` }}
+                    />
+                  </div>
+                </div>
+                <span className="shrink-0 font-semibold tabular-nums">
                   {r.occurrences} ({r.sharePct}%)
                 </span>
               </li>

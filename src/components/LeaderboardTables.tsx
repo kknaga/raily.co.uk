@@ -11,7 +11,12 @@ import type {
   StationFrequencyRow,
   TrainSizeRow,
 } from "@/lib/queries/leaderboards";
-import { formatDuration, formatLengthMeters, formatTimeHm } from "@/lib/format";
+import {
+  formatDuration,
+  formatLengthMeters,
+  formatTimeHm,
+  trainClassToSlug,
+} from "@/lib/format";
 import {
   DelayRepayBadge,
   LoadingBar,
@@ -62,7 +67,7 @@ export function RouteLeaderboardTable({
     },
     {
       key: "runs",
-      label: "Runs",
+      label: "Services",
       type: "number",
       align: "right",
       sortable: true,
@@ -125,7 +130,7 @@ export function RouteLeaderboardTable({
     },
     {
       key: "drEligible",
-      label: "Delay Repay",
+      label: "Claimable",
       type: "number",
       align: "right",
       sortable: true,
@@ -239,7 +244,7 @@ export function OperatorLeaderboardTable({
     },
     {
       key: "cancelled",
-      label: "Cancel Rate",
+      label: "Cancelled",
       type: "number",
       align: "right",
       sortable: true,
@@ -249,7 +254,7 @@ export function OperatorLeaderboardTable({
     },
     {
       key: "drEligible",
-      label: "DR Eligible",
+      label: "Claimable",
       type: "number",
       align: "right",
       sortable: true,
@@ -280,27 +285,28 @@ export function DelayedServicesTable({
   const columns: SortableColumn<DelayedServiceRow>[] = [
     {
       key: "service",
-      label: "Service",
+      label: "Departure",
       type: "text",
       sortable: true,
-      sortValue: (r) => r.headcode ?? r.uid,
+      sortValue: (r) => `${r.serviceDate} ${r.scheduledDeparture ?? ""}`,
       render: (r) => (
         <div>
           <Link
             href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-mono text-xs font-semibold text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+            className="font-medium text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
           >
-            {r.headcode ?? r.uid}
+            {formatTimeHm(r.scheduledDeparture)} departure
           </Link>
           <p className="text-xs text-[var(--text-muted)]">
-            {r.serviceDate} · {formatTimeHm(r.scheduledDeparture)}
+            {r.serviceDate}
+            {r.headcode ? ` · ${r.headcode}` : ""}
           </p>
         </div>
       ),
     },
     {
       key: "route",
-      label: "Route",
+      label: "Route & Reason",
       type: "text",
       sortable: true,
       sortValue: (r) => `${r.originName} ${r.destName}`,
@@ -319,8 +325,23 @@ export function DelayedServicesTable({
             </span>
           )}
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            {r.operatorShortName}
-            {r.trainClass ? ` · ${r.trainClass}` : ""}
+            <Link
+              href={`/operator/${r.tocCode}`}
+              className="hover:text-[var(--text-primary)]"
+            >
+              {r.operatorShortName}
+            </Link>
+            {r.trainClass ? (
+              <>
+                {" · "}
+                <Link
+                  href={`/train-class/${trainClassToSlug(r.trainClass)}`}
+                  className="hover:text-[var(--text-primary)]"
+                >
+                  {r.trainClass}
+                </Link>
+              </>
+            ) : null}
             {r.reasonText ? ` · ${r.reasonText}` : ""}
           </p>
         </div>
@@ -389,7 +410,12 @@ export function JourneyDurationTable({
             {r.originName} → {r.destName}
           </Link>
           <p className="text-xs text-[var(--text-muted)]">
-            {r.operatorShortName}
+            <Link
+              href={`/operator/${r.tocCode}`}
+              className="hover:text-[var(--text-primary)]"
+            >
+              {r.operatorShortName}
+            </Link>
             {r.originCrs && r.destCrs ? ` · ${r.originCrs}–${r.destCrs}` : ""}
           </p>
         </div>
@@ -428,7 +454,7 @@ export function JourneyDurationTable({
     },
     {
       key: "runs",
-      label: "Runs",
+      label: "Services",
       type: "number",
       align: "right",
       sortable: true,
@@ -461,49 +487,60 @@ export function TrainSizeTable({
   const columns: SortableColumn<TrainSizeRow>[] = [
     {
       key: "service",
-      label: "Service & Route",
+      label: "Route & Service",
       type: "text",
       sortable: true,
       sortValue: (r) => `${r.originName} ${r.destName}`,
       render: (r) => (
         <div>
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/train/${encodeURIComponent(r.rid)}`}
-              className="font-mono text-xs font-semibold text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
-            >
-              {r.headcode ?? r.uid}
-            </Link>
-            <span className="text-xs text-[var(--text-muted)]">
-              {r.operatorShortName}
-            </span>
-          </div>
           {r.routeSlug ? (
             <Link
               href={`/route/${r.routeSlug}`}
-              className="mt-0.5 block text-sm font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
+              className="block font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
             >
               {r.originName} → {r.destName}
             </Link>
           ) : (
-            <span className="mt-0.5 block text-sm font-medium text-[var(--text-primary)]">
+            <span className="block font-medium text-[var(--text-primary)]">
               {r.originName} → {r.destName}
             </span>
           )}
+          <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--text-muted)]">
+            <Link
+              href={`/operator/${r.tocCode}`}
+              className="hover:text-[var(--text-primary)]"
+            >
+              {r.operatorShortName}
+            </Link>
+            <span>·</span>
+            <Link
+              href={`/train/${encodeURIComponent(r.rid)}`}
+              className="text-[#003875] hover:underline dark:text-[#60A5FA]"
+            >
+              Inspect service{r.headcode ? ` (${r.headcode})` : ""}
+            </Link>
+          </div>
         </div>
       ),
     },
     {
       key: "class",
-      label: "Rolling Stock",
+      label: "Train Class",
       type: "text",
       sortable: true,
       sortValue: (r) => r.trainClass ?? "",
       render: (r) => (
         <div>
-          <span className="font-medium text-[var(--text-primary)]">
-            {r.trainClass ?? "-"}
-          </span>
+          {r.trainClass ? (
+            <Link
+              href={`/train-class/${trainClassToSlug(r.trainClass)}`}
+              className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+            >
+              {r.trainClass}
+            </Link>
+          ) : (
+            <span>-</span>
+          )}
           {r.unitNumbers.length > 0 ? (
             <p className="font-mono text-xs text-[var(--text-muted)]">
               {r.unitNumbers.join(" + ")}
@@ -521,7 +558,7 @@ export function TrainSizeTable({
       sortValue: (r) => r.carriageCount,
       render: (r) => (
         <span className="font-semibold text-[var(--text-primary)]">
-          {r.carriageCount} cars
+          {r.carriageCount} carriages
         </span>
       ),
     },
@@ -537,7 +574,7 @@ export function TrainSizeTable({
     },
     {
       key: "length",
-      label: "Train Length",
+      label: "Length",
       type: "number",
       align: "right",
       sortable: true,
@@ -574,9 +611,12 @@ export function FleetReliabilityTable({
       sortValue: (r) => r.trainClass,
       render: (r) => (
         <div>
-          <span className="font-semibold text-[var(--text-primary)]">
+          <Link
+            href={`/train-class/${trainClassToSlug(r.trainClass)}`}
+            className="font-semibold text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+          >
             {r.trainClass}
-          </span>
+          </Link>
           <p className="text-xs text-[var(--text-muted)]">
             {r.tocCodes.join(", ") || "-"}
             {r.fleetIds.length > 0 ? ` · ${r.fleetIds.join(", ")}` : ""}
@@ -586,7 +626,7 @@ export function FleetReliabilityTable({
     },
     {
       key: "runs",
-      label: "Runs",
+      label: "Services",
       type: "number",
       align: "right",
       sortable: true,
@@ -617,7 +657,7 @@ export function FleetReliabilityTable({
     },
     {
       key: "cancelRate",
-      label: "Cancel Rate",
+      label: "Cancelled",
       type: "number",
       align: "right",
       sortable: true,
@@ -626,19 +666,19 @@ export function FleetReliabilityTable({
     },
     {
       key: "capacity",
-      label: "Avg Formation",
+      label: "Typical Formation",
       type: "number",
       align: "right",
       sortable: true,
       sortValue: (r) => r.avgSeats ?? 0,
       render: (r) =>
         r.avgCarriages != null
-          ? `${r.avgCarriages} cars${r.avgSeats ? ` · ${r.avgSeats} seats` : ""}`
+          ? `${r.avgCarriages} carriages${r.avgSeats ? ` · ${r.avgSeats} seats` : ""}`
           : "-",
     },
     {
       key: "defects",
-      label: "Reported Defects",
+      label: "Logged Faults",
       type: "number",
       align: "right",
       sortable: true,
@@ -676,20 +716,20 @@ export function LiveLoadingTable({
   const columns: SortableColumn<LiveLoadingRow>[] = [
     {
       key: "service",
-      label: "Service & Route",
+      label: "Route & Operator",
       type: "text",
       sortable: true,
       sortValue: (r) => `${r.originName} ${r.destName}`,
       render: (r) => (
         <div>
           <div className="flex items-center gap-2">
+            <TocBadge code={r.tocCode} label={r.operatorShortName} />
             <Link
               href={`/train/${encodeURIComponent(r.rid)}`}
-              className="font-mono text-xs font-semibold text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+              className="text-xs font-semibold text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
             >
-              {r.headcode ?? r.uid}
+              Service details
             </Link>
-            <TocBadge code={r.tocCode} label={r.operatorShortName} />
           </div>
           {r.routeSlug ? (
             <Link
@@ -725,7 +765,7 @@ export function LiveLoadingTable({
     },
     {
       key: "coaches",
-      label: "Coach Breakdown",
+      label: "By Carriage",
       type: "text",
       sortable: false,
       render: (r) =>
@@ -742,13 +782,13 @@ export function LiveLoadingTable({
           </div>
         ) : (
           <span className="text-xs text-[var(--text-muted)]">
-            Train-level only
+            Whole-train figure
           </span>
         ),
     },
     {
       key: "loading",
-      label: "Loading %",
+      label: "Crowding",
       type: "number",
       align: "right",
       sortable: true,
@@ -769,7 +809,7 @@ export function LiveLoadingTable({
       rowKey={(r) => r.rid}
       initialSortKey="loading"
       initialDirection="descending"
-      emptyMessage="No services with live Darwin loading telemetry recorded yet."
+      emptyMessage="No trains are currently reporting live carriage crowding."
     />
   );
 }
@@ -792,9 +832,12 @@ export function StationFrequencyTable({
       sortValue: (r) => r.stationName,
       render: (r) => (
         <div>
-          <span className="font-medium text-[var(--text-primary)]">
+          <Link
+            href={`/station/${encodeURIComponent(r.crs ?? r.tiploc)}`}
+            className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+          >
             {r.stationName}
-          </span>
+          </Link>
           <span className="ml-2 font-mono text-xs text-[var(--text-muted)]">
             {r.crs ?? r.tiploc}
           </span>
@@ -825,7 +868,7 @@ export function StationFrequencyTable({
     },
     {
       key: "origins",
-      label: "Origins / Dest",
+      label: "Starts / Ends",
       type: "number",
       align: "right",
       sortable: true,

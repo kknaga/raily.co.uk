@@ -1,19 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import type { RouteProfileData, TrainProfileData } from "@/lib/queries/profiles";
-import { formatDuration, formatTimeHm } from "@/lib/format";
+import type {
+  RouteProfileData,
+  StationProfileData,
+  TrainClassProfileData,
+  TrainProfileData,
+} from "@/lib/queries/profiles";
+import { formatDuration, formatTimeHm, trainClassToSlug } from "@/lib/format";
 import { DelayRepayBadge, StatusBadge } from "./Badges";
 import { SortableTable, type SortableColumn } from "./SortableTable";
 
 type RouteRun = RouteProfileData["recentRuns"][number];
 type TrainStop = TrainProfileData["stops"][number];
+type StationCall = StationProfileData["recentCalls"][number];
+type ClassRun = TrainClassProfileData["recentRuns"][number];
 
 export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
   const columns: SortableColumn<RouteRun>[] = [
     {
       key: "date",
-      label: "Date & Departure",
+      label: "Departure",
       type: "text",
       sortable: true,
       sortValue: (r) => `${r.serviceDate} ${r.scheduledDeparture ?? ""}`,
@@ -21,28 +28,43 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
         <div>
           <Link
             href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-mono text-xs font-semibold text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+            className="font-medium text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
           >
-            {r.headcode ?? r.uid}
+            {formatTimeHm(r.scheduledDeparture)} departure
           </Link>
           <p className="text-xs text-[var(--text-muted)]">
-            {r.serviceDate} · {formatTimeHm(r.scheduledDeparture)}
+            {r.serviceDate}
+            {r.headcode ? ` · ${r.headcode}` : ""}
           </p>
         </div>
       ),
     },
     {
       key: "operator",
-      label: "Operator & Stock",
+      label: "Operator & Train",
       type: "text",
       sortable: true,
       sortValue: (r) => `${r.operatorShortName} ${r.trainClass ?? ""}`,
       render: (r) => (
         <div>
-          <span className="font-medium">{r.operatorShortName}</span>
+          <Link
+            href={`/operator/${r.tocCode}`}
+            className="font-medium hover:underline"
+          >
+            {r.operatorShortName}
+          </Link>
           <p className="text-xs text-[var(--text-muted)]">
-            {r.trainClass ?? "-"}
-            {r.carriageCount ? ` · ${r.carriageCount} cars` : ""}
+            {r.trainClass ? (
+              <Link
+                href={`/train-class/${trainClassToSlug(r.trainClass)}`}
+                className="hover:text-[var(--text-primary)] hover:underline"
+              >
+                {r.trainClass}
+              </Link>
+            ) : (
+              "-"
+            )}
+            {r.carriageCount ? ` · ${r.carriageCount} carriages` : ""}
             {r.totalSeats ? ` · ${r.totalSeats} seats` : ""}
           </p>
         </div>
@@ -103,6 +125,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
       rowKey={(r) => r.rid}
       initialSortKey="date"
       initialDirection="descending"
+      emptyMessage="No matching services in this view."
     />
   );
 }
@@ -111,24 +134,29 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
   const columns: SortableColumn<TrainStop>[] = [
     {
       key: "seq",
-      label: "Calling Point",
+      label: "Station",
       type: "number",
       sortable: true,
       sortValue: (s) => s.stopSeq,
       render: (s) => (
         <div>
-          <span className="font-medium text-[var(--text-primary)]">
+          <Link
+            href={`/station/${encodeURIComponent(s.crs ?? s.tiploc)}`}
+            className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+          >
             {s.stationName}
-          </span>
-          <span className="ml-2 font-mono text-xs text-[var(--text-muted)]">
-            {s.crs ?? s.tiploc}
-          </span>
+          </Link>
+          {s.crs ? (
+            <span className="ml-2 font-mono text-xs text-[var(--text-muted)]">
+              {s.crs}
+            </span>
+          ) : null}
         </div>
       ),
     },
     {
       key: "plat",
-      label: "Plat",
+      label: "Platform",
       type: "text",
       sortable: false,
       render: (s) => (
@@ -181,13 +209,214 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
 
   return (
     <SortableTable
-      caption="Calling points and live stop timings"
+      caption="Calling points and stop timings"
       rows={stops}
       columns={columns}
       rowKey={(s) => `${s.stopSeq}-${s.tiploc}`}
       initialSortKey="seq"
       initialDirection="ascending"
-      emptyMessage="Stop-level timings have expired beyond the 90-day granular retention window."
+      emptyMessage="Stop-level timings are retained for 90 days and have expired for this older service."
+    />
+  );
+}
+
+export function StationCallsTable({ calls }: { calls: StationCall[] }) {
+  const columns: SortableColumn<StationCall>[] = [
+    {
+      key: "time",
+      label: "Time",
+      type: "text",
+      sortable: true,
+      sortValue: (c) => `${c.serviceDate} ${c.scheduledTime ?? ""}`,
+      render: (c) => (
+        <div>
+          <Link
+            href={`/train/${encodeURIComponent(c.rid)}`}
+            className="font-medium text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+          >
+            {formatTimeHm(c.scheduledTime)}
+          </Link>
+          <p className="text-xs text-[var(--text-muted)]">{c.serviceDate}</p>
+        </div>
+      ),
+    },
+    {
+      key: "route",
+      label: "Service Route",
+      type: "text",
+      sortable: true,
+      sortValue: (c) => `${c.originName} ${c.destName}`,
+      render: (c) => (
+        <div>
+          {c.routeSlug ? (
+            <Link
+              href={`/route/${c.routeSlug}`}
+              className="font-medium text-[var(--text-primary)] hover:underline"
+            >
+              {c.originName} → {c.destName}
+            </Link>
+          ) : (
+            <span className="font-medium text-[var(--text-primary)]">
+              {c.originName} → {c.destName}
+            </span>
+          )}
+          <p className="text-xs text-[var(--text-muted)]">
+            <Link href={`/operator/${c.tocCode}`} className="hover:underline">
+              {c.operatorShortName}
+            </Link>
+            {c.trainClass ? (
+              <>
+                {" · "}
+                <Link
+                  href={`/train-class/${trainClassToSlug(c.trainClass)}`}
+                  className="hover:underline"
+                >
+                  {c.trainClass}
+                </Link>
+              </>
+            ) : null}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "plat",
+      label: "Platform",
+      type: "text",
+      sortable: false,
+      render: (c) => (
+        <span className="font-mono text-xs text-[var(--text-muted)]">
+          {c.platform ?? "-"}
+        </span>
+      ),
+    },
+    {
+      key: "actual",
+      label: "Actual / Est",
+      type: "text",
+      sortable: false,
+      render: (c) => (
+        <span className="tabular-nums text-xs">
+          {formatTimeHm(c.actualTime)}
+        </span>
+      ),
+    },
+    {
+      key: "delay",
+      label: "Status",
+      type: "number",
+      align: "right",
+      sortable: true,
+      sortValue: (c) => (c.isCancelled ? 9999 : (c.delayMin ?? -999)),
+      render: (c) => (
+        <StatusBadge delayMin={c.delayMin} isCancelled={c.isCancelled} />
+      ),
+    },
+  ];
+
+  return (
+    <SortableTable
+      caption="Recent services calling at this station"
+      rows={calls}
+      columns={columns}
+      rowKey={(c) => `${c.rid}-${c.stopType}`}
+      initialSortKey="time"
+      initialDirection="descending"
+      emptyMessage="No recent calling services recorded at this station yet."
+    />
+  );
+}
+
+export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
+  const columns: SortableColumn<ClassRun>[] = [
+    {
+      key: "date",
+      label: "Service",
+      type: "text",
+      sortable: true,
+      sortValue: (r) => `${r.serviceDate} ${r.headcode ?? r.uid}`,
+      render: (r) => (
+        <div>
+          <Link
+            href={`/train/${encodeURIComponent(r.rid)}`}
+            className="font-medium text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+          >
+            {r.serviceDate}
+            {r.headcode ? ` · ${r.headcode}` : ""}
+          </Link>
+          {r.unitNumbers.length > 0 ? (
+            <p className="font-mono text-xs text-[var(--text-muted)]">
+              {r.unitNumbers.join(" + ")}
+            </p>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: "route",
+      label: "Route",
+      type: "text",
+      sortable: true,
+      sortValue: (r) => `${r.originName} ${r.destName}`,
+      render: (r) => (
+        <div>
+          {r.routeSlug ? (
+            <Link
+              href={`/route/${r.routeSlug}`}
+              className="font-medium text-[var(--text-primary)] hover:underline"
+            >
+              {r.originName} → {r.destName}
+            </Link>
+          ) : (
+            <span className="font-medium text-[var(--text-primary)]">
+              {r.originName} → {r.destName}
+            </span>
+          )}
+          <p className="text-xs text-[var(--text-muted)]">
+            {r.operatorShortName}
+            {r.carriageCount ? ` · ${r.carriageCount} carriages` : ""}
+            {r.totalSeats ? ` · ${r.totalSeats} seats` : ""}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "defects",
+      label: "Faults",
+      type: "number",
+      align: "right",
+      sortable: true,
+      sortValue: (r) => r.defectCount,
+      render: (r) =>
+        r.defectCount > 0 ? (
+          <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+            {r.defectCount} logged
+          </span>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">None</span>
+        ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      type: "number",
+      align: "right",
+      sortable: true,
+      sortValue: (r) => (r.isCancelled ? 9999 : (r.delayMin ?? -999)),
+      render: (r) => (
+        <StatusBadge delayMin={r.delayMin} isCancelled={r.isCancelled} />
+      ),
+    },
+  ];
+
+  return (
+    <SortableTable
+      caption="Recent services operated by this rolling stock class"
+      rows={runs}
+      columns={columns}
+      rowKey={(r) => r.rid}
+      initialSortKey="date"
+      initialDirection="descending"
     />
   );
 }

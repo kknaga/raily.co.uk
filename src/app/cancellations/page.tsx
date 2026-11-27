@@ -42,8 +42,8 @@ export default async function CancellationsPage({
             Most Cancelled Routes &amp; Operators
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-            Full cancellations and part-cancellations recorded in Darwin
-            schedules and running updates, alongside reported disruption reasons.
+            Full and part cancellations across UK routes and operators,
+            alongside the main reported disruption causes.
           </p>
         </div>
         <WindowTabs basePath="/cancellations" current={window} />
@@ -77,7 +77,7 @@ export default async function CancellationsPage({
           <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
             {cancelReasons.length === 0 ? (
               <li className="py-4 text-[var(--text-muted)]">
-                No cancellation reason codes recorded yet.
+                No cancellation reasons recorded yet.
               </li>
             ) : (
               cancelReasons.map((r) => (
@@ -85,12 +85,15 @@ export default async function CancellationsPage({
                   key={r.code}
                   className="flex items-center justify-between gap-4 py-2.5"
                 >
-                  <span>
-                    {r.description}{" "}
-                    <span className="font-mono text-xs text-[var(--text-muted)]">
-                      #{r.code}
-                    </span>
-                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span className="block truncate">{r.description}</span>
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                      <div
+                        className="h-full rounded-full bg-[#C8102E] dark:bg-[#F87171]"
+                        style={{ width: `${Math.min(100, r.sharePct)}%` }}
+                      />
+                    </div>
+                  </div>
                   <span className="shrink-0 font-semibold tabular-nums">
                     {r.occurrences} ({r.sharePct}%)
                   </span>
@@ -105,7 +108,7 @@ export default async function CancellationsPage({
           <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
             {lateReasons.length === 0 ? (
               <li className="py-4 text-[var(--text-muted)]">
-                No delay reason codes recorded yet.
+                No delay reasons recorded yet.
               </li>
             ) : (
               lateReasons.map((r) => (
@@ -113,12 +116,15 @@ export default async function CancellationsPage({
                   key={r.code}
                   className="flex items-center justify-between gap-4 py-2.5"
                 >
-                  <span>
-                    {r.description}{" "}
-                    <span className="font-mono text-xs text-[var(--text-muted)]">
-                      #{r.code}
-                    </span>
-                  </span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span className="block truncate">{r.description}</span>
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                      <div
+                        className="h-full rounded-full bg-amber-500"
+                        style={{ width: `${Math.min(100, r.sharePct)}%` }}
+                      />
+                    </div>
+                  </div>
                   <span className="shrink-0 font-semibold tabular-nums">
                     {r.occurrences} ({r.sharePct}%)
                   </span>

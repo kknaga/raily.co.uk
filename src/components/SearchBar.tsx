@@ -6,7 +6,7 @@ import { Search } from "lucide-react";
 import type { SearchResultItem } from "@/lib/queries/search";
 
 export function SearchBar({
-  placeholder = "Search UK routes, stations (e.g. PAD), operators, or headcodes...",
+  placeholder = "Search routes, stations (e.g. Paddington or PAD), operators, or train classes...",
 }: {
   placeholder?: string;
 }) {

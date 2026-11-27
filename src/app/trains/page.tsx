@@ -40,9 +40,8 @@ export default async function TrainsPage({
             Train Size, Rolling Stock &amp; Fleet Reliability
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-            Carriage counts, seating capacities, physical lengths, and unit
-            defects derived from Network Rail Consist allocations joined with
-            Darwin running performance.
+            Carriage counts, seating capacity, train length, logged faults, and
+            punctuality across UK passenger rolling stock classes.
           </p>
         </div>
         <WindowTabs basePath="/trains" current={window} />

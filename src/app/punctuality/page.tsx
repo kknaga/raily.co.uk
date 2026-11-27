@@ -39,9 +39,8 @@ export default async function PunctualityPage({
             Most Punctual Routes &amp; Operators
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-            Punctuality measured using the UK rail standard On Time metric
-            (arrival within 3 minutes of scheduled time) and PPM (within 5
-            minutes).
+            Measured using the UK rail On Time standard (within 3 minutes of
+            scheduled arrival) and within 5 minutes.
           </p>
         </div>
         <WindowTabs basePath="/punctuality" current={window} />

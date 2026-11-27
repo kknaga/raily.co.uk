@@ -9,7 +9,13 @@ import {
 } from "@/components/Badges";
 import { MetricCard } from "@/components/MetricCard";
 import { TrainStopsTable } from "@/components/ProfileTables";
-import { formatDuration, formatLengthMeters, formatTimeHm } from "@/lib/format";
+import { TechnicalDetails } from "@/components/TechnicalDetails";
+import {
+  formatDuration,
+  formatLengthMeters,
+  formatTimeHm,
+  trainClassToSlug,
+} from "@/lib/format";
 import { getTrainProfile } from "@/lib/queries/profiles";
 
 export const dynamic = "force-dynamic";
@@ -23,10 +29,11 @@ export async function generateMetadata({
   const profile = await getTrainProfile(id);
   if (!profile) return { title: "Train Service Not Found" };
 
-  const code = profile.headcode ?? profile.uid;
+  const depTime = formatTimeHm(profile.latestRun.scheduledDeparture);
+  const label = depTime !== "-" ? `${depTime} ` : "";
   return {
-    title: `${code} (${profile.originName} to ${profile.destName}) Service History`,
-    description: `${profile.operator.name} service ${code} (${profile.uid}): ${profile.historySummary.onTime3mPct}% on-time across ${profile.historySummary.totalRuns} tracked runs, consist formation, and stop timings.`,
+    title: `${label}${profile.originName} to ${profile.destName} Train History`,
+    description: `${profile.operator.name} service from ${profile.originName} to ${profile.destName}: ${profile.historySummary.onTime3mPct}% on-time across ${profile.historySummary.totalRuns} tracked runs, train formation, and calling points.`,
   };
 }
 
@@ -42,31 +49,40 @@ export default async function TrainProfilePage({
   const { latestRun, operator, stops, consistDefects, history, historySummary } =
     profile;
 
+  const depTime = formatTimeHm(latestRun.scheduledDeparture);
+  const titlePrefix = depTime !== "-" ? `${depTime} ` : "";
+
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <TocBadge code={operator.code} label={operator.name} />
-          <span className="font-mono text-xs text-[var(--text-muted)]">
-            UID {profile.uid}
-          </span>
-          <span className="font-mono text-xs text-[var(--text-muted)]">
-            RID {latestRun.rid}
-          </span>
+          <Link href={`/operator/${operator.code}`}>
+            <TocBadge code={operator.code} label={operator.name} />
+          </Link>
+          {latestRun.trainClass ? (
+            <Link
+              href={`/train-class/${trainClassToSlug(latestRun.trainClass)}`}
+              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-primary)] hover:border-[#003875]/40 dark:hover:border-[#60A5FA]/40"
+            >
+              {latestRun.trainClass}
+            </Link>
+          ) : null}
         </div>
 
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-          {profile.headcode ? `${profile.headcode} · ` : ""}
+          {titlePrefix}
           {profile.originName} → {profile.destName}
         </h1>
 
         <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--text-muted)]">
           <span>
-            Run date <strong className="text-[var(--text-primary)]">{latestRun.serviceDate}</strong>
+            <strong className="text-[var(--text-primary)]">
+              {latestRun.serviceDate}
+            </strong>
           </span>
           <span>·</span>
           <span>
-            Dep {formatTimeHm(latestRun.scheduledDeparture)} → Arr{" "}
+            Scheduled {formatTimeHm(latestRun.scheduledDeparture)} to{" "}
             {formatTimeHm(latestRun.scheduledArrival)}
           </span>
           <StatusBadge
@@ -78,68 +94,83 @@ export default async function TrainProfilePage({
             eligible={latestRun.delayRepayEligible}
             thresholdMin={operator.delayRepayMin}
           />
+          {latestRun.delayRepayEligible ? (
+            <a
+              href={operator.claimUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full bg-[#003875] px-3 py-0.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+            >
+              Claim Delay Repay →
+            </a>
+          ) : null}
           {profile.routeSlug ? (
             <Link
               href={`/route/${profile.routeSlug}`}
               className="text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
             >
-              View route profile →
+              View route stats →
             </Link>
           ) : null}
         </div>
         {latestRun.reasonText ? (
           <p className="text-sm text-[#C8102E] dark:text-[#F87171]">
-            Reported reason: {latestRun.reasonText}
+            Reported cause: {latestRun.reasonText}
           </p>
         ) : null}
       </div>
 
-      {/* KPIs */}
+      {/* Summary KPIs */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
           label="Service Reliability"
           value={`${historySummary.onTime3mPct.toFixed(1)}%`}
+          tone={historySummary.onTime3mPct >= 80 ? "good" : "default"}
+          barPct={historySummary.onTime3mPct}
           subtext={`${historySummary.totalRuns} tracked runs · ${historySummary.cancelledRuns} cancelled`}
         />
         <MetricCard
-          label="Average Delay (UID)"
+          label="Average Delay"
           value={`${historySummary.avgDelayMin.toFixed(1)} min`}
-          subtext={`Latest duration: ${formatDuration(latestRun.actualDurationMin ?? latestRun.scheduledDurationMin)}`}
+          tone={historySummary.avgDelayMin >= 5 ? "warn" : "default"}
+          subtext={`Across recent runs of this timetable service`}
         />
         <MetricCard
-          label="Rolling Stock & Capacity"
-          value={latestRun.trainClass ?? "-"}
+          label="Journey Duration"
+          value={formatDuration(
+            latestRun.actualDurationMin ?? latestRun.scheduledDurationMin,
+          )}
           subtext={
-            latestRun.carriageCount
-              ? `${latestRun.carriageCount} cars${latestRun.totalSeats ? ` · ${latestRun.totalSeats} seats` : ""} · ${formatLengthMeters(latestRun.totalLengthMm)}`
-              : "Awaiting consist allocation"
+            latestRun.scheduledDurationMin != null
+              ? `Scheduled: ${formatDuration(latestRun.scheduledDurationMin)}`
+              : undefined
           }
         />
         <MetricCard
-          label="Units & Defects"
+          label="Train & Capacity"
           value={
-            latestRun.unitNumbers.length > 0
-              ? latestRun.unitNumbers.join(" + ")
-              : "-"
+            latestRun.carriageCount
+              ? `${latestRun.carriageCount} carriages`
+              : latestRun.trainClass ?? "-"
           }
           subtext={
-            latestRun.defectCount > 0
-              ? `${latestRun.defectCount} consist defect(s) logged`
-              : "No logged consist defects"
+            latestRun.totalSeats
+              ? `${latestRun.totalSeats.toLocaleString()} seats${latestRun.trainClass ? ` · ${latestRun.trainClass}` : ""}`
+              : latestRun.trainClass ?? "Formation details pending"
           }
         />
       </section>
 
       {/* Live Loading if reported */}
       {latestRun.liveLoadingPct != null ? (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+        <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="text-base font-semibold">
-                Darwin Passenger Loading Telemetry
+                Live Passenger Crowding
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Reported directly by {operator.name} via Darwin PushPort
+                Carriage loading reported by {operator.name}
               </p>
             </div>
             <LoadingBar pct={latestRun.liveLoadingPct} />
@@ -164,37 +195,6 @@ export default async function TrainProfilePage({
         </section>
       ) : null}
 
-      {/* Consist defects if any */}
-      {consistDefects.length > 0 ? (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-3">
-          <h2 className="text-base font-semibold">
-            Consist Allocation Defects
-          </h2>
-          <ul className="space-y-2 text-sm">
-            {consistDefects.map((d, idx) => (
-              <li
-                key={idx}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--bg-subtle)] px-4 py-2.5"
-              >
-                <span>
-                  {d.code ? (
-                    <span className="mr-2 font-mono text-xs font-semibold">
-                      {d.code}
-                    </span>
-                  ) : null}
-                  {d.description ?? "Logged vehicle defect"}
-                </span>
-                {d.status ? (
-                  <span className="text-xs font-medium text-[var(--text-muted)]">
-                    {d.status}
-                  </span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
       {/* Calling points */}
       <section className="space-y-4">
         <h2 className="text-lg font-semibold tracking-tight">
@@ -203,10 +203,10 @@ export default async function TrainProfilePage({
         <TrainStopsTable stops={stops} />
       </section>
 
-      {/* Multi-day UID history */}
+      {/* Multi-day history */}
       <section className="space-y-4">
         <h2 className="text-lg font-semibold tracking-tight">
-          Recent Run History (UID {profile.uid})
+          Recent Run History for This Daily Service
         </h2>
         <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <ul className="divide-y divide-[var(--border-subtle)]">
@@ -224,7 +224,7 @@ export default async function TrainProfilePage({
                   </Link>
                   <span className="text-xs text-[var(--text-muted)]">
                     {h.trainClass ?? "-"}
-                    {h.carriageCount ? ` · ${h.carriageCount} cars` : ""}
+                    {h.carriageCount ? ` · ${h.carriageCount} carriages` : ""}
                   </span>
                 </div>
                 <div className="flex items-center gap-2.5">
@@ -242,6 +242,74 @@ export default async function TrainProfilePage({
           </ul>
         </div>
       </section>
+
+      {/* Progressive Disclosure: Enthusiast & Operational Details */}
+      <TechnicalDetails
+        title="Operational, unit & fault details"
+        badge={
+          consistDefects.length > 0
+            ? `${consistDefects.length} logged fault(s)`
+            : undefined
+        }
+        items={[
+          { label: "Headcode", value: profile.headcode ?? "-", mono: true },
+          { label: "Timetable UID", value: profile.uid, mono: true },
+          { label: "Run ID (RID)", value: latestRun.rid, mono: true },
+          { label: "Fleet ID", value: latestRun.fleetId ?? "-", mono: true },
+          {
+            label: "Unit Number(s)",
+            value:
+              latestRun.unitNumbers.length > 0
+                ? latestRun.unitNumbers.join(" + ")
+                : "-",
+            mono: true,
+          },
+          {
+            label: "Train Length",
+            value: formatLengthMeters(latestRun.totalLengthMm),
+          },
+          {
+            label: "Total Weight",
+            value: latestRun.totalWeightTonnes
+              ? `${latestRun.totalWeightTonnes} t`
+              : "-",
+          },
+          {
+            label: "Max Speed",
+            value: latestRun.maxSpeedMph ? `${latestRun.maxSpeedMph} mph` : "-",
+          },
+        ]}
+      >
+        {consistDefects.length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              Logged Vehicle Defects
+            </p>
+            <ul className="space-y-2 text-xs">
+              {consistDefects.map((d, idx) => (
+                <li
+                  key={idx}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--bg-subtle)] px-4 py-2.5"
+                >
+                  <span>
+                    {d.code ? (
+                      <span className="mr-2 font-mono font-semibold">
+                        {d.code}
+                      </span>
+                    ) : null}
+                    {d.description ?? "Logged vehicle defect"}
+                  </span>
+                  {d.status ? (
+                    <span className="font-medium text-[var(--text-muted)]">
+                      {d.status}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </TechnicalDetails>
     </div>
   );
 }

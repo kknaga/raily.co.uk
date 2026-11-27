@@ -1,24 +1,29 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import {
-  FeedHealthBanner,
-  MetricCard,
-} from "@/components/MetricCard";
-import { SearchBar } from "@/components/SearchBar";
 import { DelayRepayBadge, LoadingBar, StatusBadge } from "@/components/Badges";
+import { MetricCard } from "@/components/MetricCard";
+import { SearchBar } from "@/components/SearchBar";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
-  getFeedHeartbeats,
+  formatDuration,
+  formatRelativeTime,
+  formatTimeHm,
+  trainClassToSlug,
+} from "@/lib/format";
+import {
   getFleetReliabilityLeaderboard,
   getJourneyDurationLeaderboard,
+  getLastDataUpdatedAt,
+  getLatestDisruptions,
   getLiveLoadingServices,
+  getNetworkRecords,
   getNetworkSummary,
   getOperatorLeaderboard,
+  getPopularQuickLinks,
   getRouteLeaderboard,
   getStationFrequencyLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
-import { formatDuration } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +37,10 @@ export default async function HomePage({
 
   const [
     summary,
-    heartbeats,
+    records,
+    latestDisruptions,
+    quickLinks,
+    lastUpdatedIso,
     delayedRoutes,
     cancelledRoutes,
     punctualOperators,
@@ -43,69 +51,285 @@ export default async function HomePage({
     busiestStations,
   ] = await Promise.all([
     getNetworkSummary(window),
-    getFeedHeartbeats(),
+    getNetworkRecords(window),
+    getLatestDisruptions(6),
+    getPopularQuickLinks(),
+    getLastDataUpdatedAt(),
     getRouteLeaderboard(window, "delayed_count", 5),
     getRouteLeaderboard(window, "cancelled", 5),
     getOperatorLeaderboard(window, "punctual"),
     getRouteLeaderboard(window, "delay_repay", 5),
     getJourneyDurationLeaderboard(window, "longest", 5),
     getFleetReliabilityLeaderboard(window),
-    getLiveLoadingServices(5),
+    getLiveLoadingServices(4),
     getStationFrequencyLeaderboard(window, "busiest", 5),
   ]);
 
+  const updatedLabel = formatRelativeTime(lastUpdatedIso);
+  const drSharePct =
+    summary.totalRuns > 0
+      ? Number(((summary.drEligibleRuns / summary.totalRuns) * 100).toFixed(1))
+      : 0;
+  const cancelledCount = Math.round(
+    (summary.cancellationPct / 100) * summary.totalRuns,
+  );
+
+  const recordCards = [
+    records.worstDelay && {
+      label: "Worst Delay",
+      value: `+${records.worstDelay.delayMin} min`,
+      detail: `${records.worstDelay.originName} to ${records.worstDelay.destName}`,
+      sub: `${records.worstDelay.operatorShortName} · ${records.worstDelay.serviceDate}`,
+      href: `/train/${encodeURIComponent(records.worstDelay.rid)}`,
+    },
+    records.mostClaimableRoute && {
+      label: "Most Claimable Route",
+      value: `${records.mostClaimableRoute.drEligiblePct}% claimable`,
+      detail: `${records.mostClaimableRoute.originName} to ${records.mostClaimableRoute.destName}`,
+      sub: `${records.mostClaimableRoute.drEligibleRuns.toLocaleString()} qualifying services`,
+      href: `/route/${records.mostClaimableRoute.slug}`,
+    },
+    records.longestJourney && {
+      label: "Longest Direct Run",
+      value: formatDuration(records.longestJourney.avgDurationMin),
+      detail: `${records.longestJourney.originName} to ${records.longestJourney.destName}`,
+      sub: "Average scheduled duration",
+      href: `/route/${records.longestJourney.slug}`,
+    },
+    records.biggestTrain && {
+      label: "Biggest Train",
+      value: `${records.biggestTrain.carriageCount} carriages`,
+      detail: `${records.biggestTrain.originName} to ${records.biggestTrain.destName}`,
+      sub: [
+        records.biggestTrain.trainClass,
+        records.biggestTrain.totalSeats
+          ? `${records.biggestTrain.totalSeats} seats`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      href: `/train/${encodeURIComponent(records.biggestTrain.rid)}`,
+    },
+    records.busiestStation && {
+      label: "Busiest Station",
+      value: `${records.busiestStation.avgCallsPerDay.toLocaleString()} / day`,
+      detail: records.busiestStation.stationName,
+      sub: "Average daily calling trains",
+      href: `/station/${encodeURIComponent(records.busiestStation.code)}`,
+    },
+  ].filter(Boolean) as Array<{
+    label: string;
+    value: string;
+    detail: string;
+    sub: string;
+    href: string;
+  }>;
+
   return (
-    <div className="mx-auto max-w-6xl space-y-12 px-4 py-10 sm:px-6 sm:py-14">
-      {/* Hero */}
+    <div className="mx-auto max-w-6xl space-y-14 px-4 py-10 sm:px-6 sm:py-14">
+      {/* Hero & Search */}
       <section className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--text-muted)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#C8102E] dark:bg-[#F87171]" />
-            UK National Rail live data
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+            <span>UK National Rail</span>
+            {updatedLabel ? (
+              <span className="text-[var(--text-muted)]">
+                · Updated {updatedLabel}
+              </span>
+            ) : null}
           </div>
           <WindowTabs basePath="/" current={window} />
         </div>
 
         <div className="max-w-3xl space-y-3">
           <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-5xl">
-            UK rail delays, punctuality, and train data
+            UK rail delays, punctuality, and live train stats
           </h1>
           <p className="text-base leading-relaxed text-[var(--text-muted)] sm:text-lg">
-            Live statistics from National Rail Darwin and Network Rail Consist
-            feeds. Browse route delays, cancellations, Delay Repay rates,
-            journey times, and rolling stock reliability.
+            Check route reliability, whether a late train qualifies for Delay
+            Repay, journey times, and rolling stock performance across Great
+            Britain.
           </p>
         </div>
 
-        <SearchBar />
-        <FeedHealthBanner heartbeats={heartbeats} />
+        <div className="space-y-3">
+          <SearchBar />
+          {quickLinks.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-[var(--text-muted)]">Popular:</span>
+              {quickLinks.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </section>
 
-      {/* Network KPIs */}
-      <section aria-label="Network summary" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Network Snapshot KPIs */}
+      <section
+        aria-label="Network snapshot"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <MetricCard
-          label="Tracked Services"
-          value={summary.totalRuns.toLocaleString()}
-          subtext={`${summary.activeRoutes.toLocaleString()} routes · ${summary.activeOperators} operators`}
-        />
-        <MetricCard
-          label="On Time (≤3 min)"
+          label="On Time (≤3m)"
           value={`${summary.onTimePct.toFixed(1)}%`}
-          subtext={`PPM (≤5 min): ${summary.ppmPct.toFixed(1)}%`}
+          tone={summary.onTimePct >= 80 ? "good" : "default"}
+          barPct={summary.onTimePct}
+          subtext={`${summary.ppmPct.toFixed(1)}% within 5 mins · ${summary.totalRuns.toLocaleString()} runs`}
         />
         <MetricCard
-          label="Average Delay"
-          value={`${summary.avgDelayMin.toFixed(1)} min`}
-          subtext={`Cancellation rate: ${summary.cancellationPct.toFixed(1)}%`}
+          label="Cancelled"
+          value={`${summary.cancellationPct.toFixed(1)}%`}
+          tone={summary.cancellationPct >= 5 ? "bad" : "default"}
+          barPct={summary.cancellationPct}
+          subtext={`${cancelledCount.toLocaleString()} cancelled of ${summary.totalRuns.toLocaleString()} services`}
         />
         <MetricCard
           label="Delay Repay Eligible"
           value={summary.drEligibleRuns.toLocaleString()}
-          subtext="Services meeting TOC 15/30/60m threshold"
+          tone={drSharePct >= 10 ? "warn" : "default"}
+          barPct={drSharePct}
+          subtext={`${drSharePct}% of tracked services qualify`}
+        />
+        <MetricCard
+          label="Average Delay"
+          value={`${summary.avgDelayMin.toFixed(1)} min`}
+          subtext={`Across ${summary.activeRoutes.toLocaleString()} routes and ${summary.activeOperators} operators`}
         />
       </section>
 
-      {/* Leaderboards Preview Grid */}
+      {/* Notable Records Strip */}
+      {recordCards.length > 0 ? (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Notable Records ({window})
+            </h2>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            {recordCards.map((rec) => (
+              <Link
+                key={rec.label}
+                href={rec.href}
+                className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[#003875]/40 dark:hover:border-[#60A5FA]/40"
+              >
+                <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  {rec.label}
+                </p>
+                <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)] group-hover:text-[#003875] dark:group-hover:text-[#60A5FA]">
+                  {rec.value}
+                </p>
+                <p className="mt-1 truncate text-xs font-medium text-[var(--text-primary)]">
+                  {rec.detail}
+                </p>
+                {rec.sub ? (
+                  <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                    {rec.sub}
+                  </p>
+                ) : null}
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Latest Disruptions & Claimable Trains */}
+      {latestDisruptions.length > 0 ? (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight">
+                Recent Disruptions &amp; Delay Repay Alerts
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Latest services delayed by 15+ minutes or cancelled
+              </p>
+            </div>
+            <Link
+              href={`/delays?window=${window}`}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+            >
+              All delayed trains <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {latestDisruptions.map((d) => (
+                <li
+                  key={d.rid}
+                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-[var(--bg-subtle)]/45"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <Link
+                        href={`/train/${encodeURIComponent(d.rid)}`}
+                        className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                      >
+                        {formatTimeHm(d.scheduledDeparture)}
+                      </Link>
+                      {d.routeSlug ? (
+                        <Link
+                          href={`/route/${d.routeSlug}`}
+                          className="truncate font-medium text-[var(--text-primary)] hover:underline"
+                        >
+                          {d.originName} → {d.destName}
+                        </Link>
+                      ) : (
+                        <span className="truncate font-medium text-[var(--text-primary)]">
+                          {d.originName} → {d.destName}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {d.serviceDate} ·{" "}
+                      <Link
+                        href={`/operator/${d.tocCode}`}
+                        className="hover:text-[var(--text-primary)]"
+                      >
+                        {d.operatorShortName}
+                      </Link>
+                      {d.trainClass ? ` · ${d.trainClass}` : ""}
+                      {d.reasonText ? ` · ${d.reasonText}` : ""}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <StatusBadge
+                      delayMin={d.delayMin}
+                      isCancelled={d.isCancelled}
+                      isPartCancelled={d.isPartCancelled}
+                    />
+                    <DelayRepayBadge
+                      tier={d.delayRepayTier}
+                      eligible={d.delayRepayEligible}
+                    />
+                    {d.delayRepayEligible ? (
+                      <a
+                        href={d.claimUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hidden rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:inline-flex"
+                      >
+                        Claim
+                      </a>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Core 2x2 Leaderboards */}
       <section className="grid gap-6 lg:grid-cols-2">
         {/* Most Delayed Routes */}
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
@@ -115,7 +339,7 @@ export default async function HomePage({
                 Most Delayed Routes
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Ranked by delayed services and cumulative minutes late
+                Ranked by delayed services and total minutes late
               </p>
             </div>
             <Link
@@ -128,24 +352,29 @@ export default async function HomePage({
           <div className="mt-5 divide-y divide-[var(--border-subtle)]">
             {delayedRoutes.length === 0 ? (
               <p className="py-6 text-sm text-[var(--text-muted)]">
-                Awaiting live service runs.
+                No route delay records in this timeframe yet.
               </p>
             ) : (
-              delayedRoutes.map((r) => (
+              delayedRoutes.map((r, idx) => (
                 <div
                   key={r.routeId}
                   className="flex items-center justify-between gap-4 py-3"
                 >
-                  <div className="min-w-0">
-                    <Link
-                      href={`/route/${r.slug}`}
-                      className="block truncate text-sm font-medium hover:underline"
-                    >
-                      {r.originName} → {r.destName}
-                    </Link>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {r.operatorShortName} · {r.delayedRuns}/{r.totalRuns} delayed
-                    </p>
+                  <div className="flex min-w-0 items-baseline gap-3">
+                    <span className="w-4 shrink-0 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <Link
+                        href={`/route/${r.slug}`}
+                        className="block truncate text-sm font-medium hover:underline"
+                      >
+                        {r.originName} → {r.destName}
+                      </Link>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {r.operatorShortName} · {r.delayedRuns} of {r.totalRuns} delayed
+                      </p>
+                    </div>
                   </div>
                   <div className="shrink-0 text-right tabular-nums">
                     <p className="text-sm font-semibold text-[#C8102E] dark:text-[#F87171]">
@@ -182,37 +411,51 @@ export default async function HomePage({
           <div className="mt-5 divide-y divide-[var(--border-subtle)]">
             {delayRepayRoutes.length === 0 ? (
               <p className="py-6 text-sm text-[var(--text-muted)]">
-                Awaiting Delay Repay statistics.
+                No Delay Repay claims recorded in this timeframe yet.
               </p>
             ) : (
-              delayRepayRoutes.map((r) => (
-                <div
-                  key={r.routeId}
-                  className="flex items-center justify-between gap-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <Link
-                      href={`/route/${r.slug}`}
-                      className="block truncate text-sm font-medium hover:underline"
-                    >
-                      {r.originName} → {r.destName}
-                    </Link>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      15+: {r.dr15Runs} · 30+: {r.dr30Runs} · 60+: {r.dr60Runs}
-                    </p>
+              delayRepayRoutes.map((r, idx) => {
+                const eligiblePct = Math.round(
+                  (r.drEligibleRuns / Math.max(r.totalRuns, 1)) * 100,
+                );
+                return (
+                  <div
+                    key={r.routeId}
+                    className="flex items-center justify-between gap-4 py-3"
+                  >
+                    <div className="flex min-w-0 items-baseline gap-3">
+                      <span className="w-4 shrink-0 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <Link
+                          href={`/route/${r.slug}`}
+                          className="block truncate text-sm font-medium hover:underline"
+                        >
+                          {r.originName} → {r.destName}
+                        </Link>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          15+: {r.dr15Runs} · 30+: {r.dr30Runs} · 60+:{" "}
+                          {r.dr60Runs}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+                        {r.drEligibleRuns.toLocaleString()} claims
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {eligiblePct}% of runs
+                      </p>
+                    </div>
                   </div>
-                  <DelayRepayBadge
-                    tier={r.dr30Runs > 0 ? "30" : r.dr15Runs > 0 ? "15" : "none"}
-                    eligible={r.drEligibleRuns > 0}
-                    thresholdMin={r.delayRepayThresholdMin}
-                  />
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
 
-        {/* Most Cancelled Routes */}
+        {/* Highest Cancellation Rates */}
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -220,7 +463,7 @@ export default async function HomePage({
                 Highest Cancellation Rates
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Routes with highest share of cancelled departures
+                Routes with the largest share of cancelled departures
               </p>
             </div>
             <Link
@@ -236,33 +479,38 @@ export default async function HomePage({
                 No cancellations recorded yet.
               </p>
             ) : (
-              cancelledRoutes.map((r) => (
+              cancelledRoutes.map((r, idx) => (
                 <div
                   key={r.routeId}
                   className="flex items-center justify-between gap-4 py-3"
                 >
-                  <div className="min-w-0">
-                    <Link
-                      href={`/route/${r.slug}`}
-                      className="block truncate text-sm font-medium hover:underline"
-                    >
-                      {r.originName} → {r.destName}
-                    </Link>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {r.operatorShortName} · {r.cancelledRuns} of {r.totalRuns} cancelled
-                    </p>
+                  <div className="flex min-w-0 items-baseline gap-3">
+                    <span className="w-4 shrink-0 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <Link
+                        href={`/route/${r.slug}`}
+                        className="block truncate text-sm font-medium hover:underline"
+                      >
+                        {r.originName} → {r.destName}
+                      </Link>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {r.operatorShortName} · {r.cancelledRuns} of{" "}
+                        {r.totalRuns} cancelled
+                      </p>
+                    </div>
                   </div>
-                  <StatusBadge
-                    delayMin={null}
-                    isCancelled={r.cancelledRuns > 0}
-                  />
+                  <span className="shrink-0 text-sm font-semibold tabular-nums text-[#C8102E] dark:text-[#F87171]">
+                    {r.cancelRatePct.toFixed(1)}%
+                  </span>
                 </div>
               ))
             )}
           </div>
         </div>
 
-        {/* Most Punctual Operators */}
+        {/* Operator Punctuality Scorecard */}
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -274,37 +522,53 @@ export default async function HomePage({
               </p>
             </div>
             <Link
-              href={`/punctuality?window=${window}`}
+              href={`/operators?window=${window}`}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
             >
-              View all <ArrowRight className="h-3.5 w-3.5" />
+              All operators <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
           <div className="mt-5 divide-y divide-[var(--border-subtle)]">
             {punctualOperators.slice(0, 5).length === 0 ? (
               <p className="py-6 text-sm text-[var(--text-muted)]">
-                Awaiting operator metrics.
+                No operator statistics recorded yet.
               </p>
             ) : (
-              punctualOperators.slice(0, 5).map((op) => (
+              punctualOperators.slice(0, 5).map((op, idx) => (
                 <div
                   key={op.tocCode}
                   className="flex items-center justify-between gap-4 py-3"
                 >
-                  <div className="min-w-0">
-                    <Link
-                      href={`/operator/${op.tocCode}`}
-                      className="block truncate text-sm font-medium hover:underline"
-                    >
-                      {op.name}
-                    </Link>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {op.totalRuns.toLocaleString()} runs · {op.avgDelayMin.toFixed(1)}m avg delay
-                    </p>
+                  <div className="flex min-w-0 items-baseline gap-3">
+                    <span className="w-4 shrink-0 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <Link
+                        href={`/operator/${op.tocCode}`}
+                        className="block truncate text-sm font-medium hover:underline"
+                      >
+                        {op.name}
+                      </Link>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {op.totalRuns.toLocaleString()} runs ·{" "}
+                        {op.avgDelayMin.toFixed(1)}m avg delay
+                      </p>
+                    </div>
                   </div>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                    {op.onTime3mPct.toFixed(1)}%
-                  </span>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[var(--bg-subtle)] sm:block">
+                      <div
+                        className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, op.onTime3mPct))}%`,
+                        }}
+                      />
+                    </div>
+                    <span className="w-12 text-right text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                      {op.onTime3mPct.toFixed(1)}%
+                    </span>
+                  </div>
                 </div>
               ))
             )}
@@ -312,7 +576,7 @@ export default async function HomePage({
         </div>
       </section>
 
-      {/* Secondary 4-up Quick Previews */}
+      {/* Explore More Grid (only renders populated sections cleanly) */}
       <section className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
           <div className="flex items-center justify-between">
@@ -326,7 +590,10 @@ export default async function HomePage({
           </div>
           <ul className="mt-4 space-y-3 text-xs">
             {longestJourneys.slice(0, 4).map((j) => (
-              <li key={j.routeId} className="flex items-center justify-between gap-2">
+              <li
+                key={j.routeId}
+                className="flex items-center justify-between gap-2"
+              >
                 <Link
                   href={`/route/${j.slug}`}
                   className="truncate font-medium hover:underline"
@@ -341,58 +608,64 @@ export default async function HomePage({
           </ul>
         </div>
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Rolling Stock</h3>
-            <Link
-              href={`/trains?window=${window}`}
-              className="text-xs font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
-            >
-              All
-            </Link>
+        {fleetRows.length > 0 ? (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Rolling Stock</h3>
+              <Link
+                href={`/trains?window=${window}`}
+                className="text-xs font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+              >
+                All
+              </Link>
+            </div>
+            <ul className="mt-4 space-y-3 text-xs">
+              {fleetRows.slice(0, 4).map((f) => (
+                <li
+                  key={f.trainClass}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <Link
+                    href={`/train-class/${trainClassToSlug(f.trainClass)}`}
+                    className="truncate font-medium hover:underline"
+                  >
+                    {f.trainClass}
+                  </Link>
+                  <span className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-300">
+                    {f.onTime3mPct.toFixed(0)}% on time
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul className="mt-4 space-y-3 text-xs">
-            {fleetRows.slice(0, 4).map((f) => (
-              <li key={f.trainClass} className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium">{f.trainClass}</span>
-                <span className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-300">
-                  {f.onTime3mPct.toFixed(0)}% on time
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        ) : null}
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Live Crowding</h3>
-            <Link
-              href="/crowding"
-              className="text-xs font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
-            >
-              Live
-            </Link>
-          </div>
-          <div className="mt-4 space-y-3 text-xs">
-            {liveLoading.length === 0 ? (
-              <p className="text-[var(--text-muted)]">
-                Shown for TOCs publishing Darwin loading %.
-              </p>
-            ) : (
-              liveLoading.slice(0, 3).map((l) => (
+        {liveLoading.length > 0 ? (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Live Crowding</h3>
+              <Link
+                href="/crowding"
+                className="text-xs font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+              >
+                Live
+              </Link>
+            </div>
+            <div className="mt-4 space-y-3 text-xs">
+              {liveLoading.slice(0, 3).map((l) => (
                 <div key={l.rid} className="space-y-1">
                   <Link
                     href={`/train/${encodeURIComponent(l.rid)}`}
                     className="block truncate font-medium hover:underline"
                   >
-                    {l.headcode ?? l.uid} · {l.originName} → {l.destName}
+                    {l.originName} → {l.destName}
                   </Link>
                   <LoadingBar pct={l.liveLoadingPct} />
                 </div>
-              ))
-            )}
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
 
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
           <div className="flex items-center justify-between">
@@ -406,10 +679,16 @@ export default async function HomePage({
           </div>
           <ul className="mt-4 space-y-3 text-xs">
             {busiestStations.slice(0, 4).map((s) => (
-              <li key={s.tiploc} className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium">
+              <li
+                key={s.tiploc}
+                className="flex items-center justify-between gap-2"
+              >
+                <Link
+                  href={`/station/${encodeURIComponent(s.crs ?? s.tiploc)}`}
+                  className="truncate font-medium hover:underline"
+                >
                   {s.stationName}
-                </span>
+                </Link>
                 <span className="shrink-0 font-semibold tabular-nums text-[var(--text-muted)]">
                   {s.avgCallsPerDay.toLocaleString()}/day
                 </span>

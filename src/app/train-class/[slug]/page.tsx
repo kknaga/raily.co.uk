@@ -1,0 +1,178 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { TocBadge } from "@/components/Badges";
+import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
+import { MetricCard } from "@/components/MetricCard";
+import { TrainClassRunsTable } from "@/components/ProfileTables";
+import { TechnicalDetails } from "@/components/TechnicalDetails";
+import { WindowTabs } from "@/components/WindowTabs";
+import { parseTimeWindow } from "@/lib/queries/leaderboards";
+import { getTrainClassProfile } from "@/lib/queries/profiles";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const profile = await getTrainClassProfile(slug, "30d");
+  if (!profile) return { title: "Rolling Stock Not Found" };
+
+  return {
+    title: `${profile.trainClass} Reliability, Seating & Routes`,
+    description: `${profile.trainClass} performance across UK rail: ${profile.summary.onTime3mPct}% on time, ${profile.summary.avgDelayMin}m average delay, carriage capacity, and routes served.`,
+  };
+}
+
+export default async function TrainClassPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ window?: string }>;
+}) {
+  const [{ slug }, { window: rawWindow }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const window = parseTimeWindow(rawWindow);
+  const profile = await getTrainClassProfile(slug, window);
+  if (!profile) notFound();
+
+  const { trainClass, fleetIds, operators, summary, topRoutes, recentRuns, recentDefects } =
+    profile;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {operators.map((op) => (
+              <Link key={op.code} href={`/operator/${op.code}`}>
+                <TocBadge code={op.code} label={op.shortName} />
+              </Link>
+            ))}
+          </div>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+            {trainClass}
+          </h1>
+          <p className="text-sm text-[var(--text-muted)]">
+            Rolling stock punctuality, seating capacity, and routes operated.
+          </p>
+        </div>
+
+        <WindowTabs basePath={`/train-class/${profile.slug}`} current={window} />
+      </div>
+
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <MetricCard
+          label="On Time (≤3m)"
+          value={`${summary.onTime3mPct.toFixed(1)}%`}
+          tone={summary.onTime3mPct >= 80 ? "good" : "default"}
+          barPct={summary.onTime3mPct}
+          subtext={`${summary.totalRuns.toLocaleString()} tracked services`}
+        />
+        <MetricCard
+          label="Average Delay"
+          value={`${summary.avgDelayMin.toFixed(1)} min`}
+          tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
+          subtext={`Cancelled: ${summary.cancelRatePct.toFixed(1)}% (${summary.cancelledRuns})`}
+        />
+        <MetricCard
+          label="Typical Formation"
+          value={summary.avgCarriages ? `${summary.avgCarriages} carriages` : "-"}
+          subtext={
+            summary.avgSeats
+              ? `Avg ${summary.avgSeats} seats (max ${summary.maxSeats ?? summary.avgSeats})`
+              : "Seating data pending"
+          }
+        />
+        <MetricCard
+          label="Logged Faults"
+          value={summary.totalDefects.toLocaleString()}
+          tone={summary.totalDefects > 0 ? "warn" : "good"}
+          subtext={`Across ${summary.runsWithDefects} service runs`}
+        />
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold tracking-tight">
+          Main Routes Operated by {trainClass}
+        </h2>
+        <RouteLeaderboardTable
+          caption={`Routes served by ${trainClass}`}
+          rows={topRoutes}
+          mode="delays"
+        />
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold tracking-tight">
+          Recent Services
+        </h2>
+        <TrainClassRunsTable runs={recentRuns} />
+      </section>
+
+      <TechnicalDetails
+        title="Fleet sub-classes & logged vehicle defects"
+        badge={
+          recentDefects.length > 0
+            ? `${recentDefects.length} recent defect log(s)`
+            : undefined
+        }
+        items={[
+          {
+            label: "Fleet IDs",
+            value: fleetIds.length > 0 ? fleetIds.join(", ") : "-",
+            mono: true,
+          },
+          {
+            label: "Max Carriages Observed",
+            value: summary.maxCarriages ? `${summary.maxCarriages}` : "-",
+          },
+          {
+            label: "Max Seating Observed",
+            value: summary.maxSeats ? `${summary.maxSeats}` : "-",
+          },
+        ]}
+      >
+        {recentDefects.length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              Recent Defect Logs
+            </p>
+            <ul className="space-y-2 text-xs">
+              {recentDefects.map((entry, idx) => (
+                <li
+                  key={`${entry.serviceDate}-${entry.headcode}-${idx}`}
+                  className="rounded-xl bg-[var(--bg-subtle)] px-4 py-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                    <span>
+                      {entry.serviceDate} · {entry.headcode}
+                      {entry.unitNumbers.length > 0
+                        ? ` (Unit ${entry.unitNumbers.join(" + ")})`
+                        : ""}
+                    </span>
+                  </div>
+                  <ul className="mt-1 space-y-0.5 text-[var(--text-muted)]">
+                    {entry.defects.map((d, di) => (
+                      <li key={di}>
+                        {d.code ? `${d.code}: ` : ""}
+                        {d.description ?? "Logged defect"}
+                        {d.status ? ` (${d.status})` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </TechnicalDetails>
+    </div>
+  );
+}

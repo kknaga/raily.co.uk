@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowLeftRight } from "lucide-react";
 import { MetricCard } from "@/components/MetricCard";
-import { RouteRunsTable } from "@/components/ProfileTables";
+import { RouteRunsExplorer } from "@/components/RouteRunsExplorer";
+import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { WindowTabs } from "@/components/WindowTabs";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, trainClassToSlug } from "@/lib/format";
 import { parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
 import { absoluteUrl, serializeJsonLd } from "@/lib/seo";
@@ -48,7 +50,14 @@ export default async function RouteProfilePage({
   const profile = await getRouteProfile(slug, window);
   if (!profile) notFound();
 
-  const { route, primaryOperator, summary, recentRuns } = profile;
+  const {
+    route,
+    reverseRouteSlug,
+    primaryOperator,
+    summary,
+    topReasons,
+    recentRuns,
+  } = profile;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -77,7 +86,7 @@ export default async function RouteProfilePage({
       />
 
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             <Link href="/" className="hover:text-[var(--text-primary)]">
               Home
@@ -90,75 +99,180 @@ export default async function RouteProfilePage({
               {primaryOperator.name}
             </Link>
             <span>/</span>
-            <span className="font-mono">
-              {route.originCrs ?? route.originTiploc} →{" "}
-              {route.destCrs ?? route.destTiploc}
-            </span>
-          </div>
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-            {route.originName} → {route.destName}
-          </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Operated primarily by{" "}
             <Link
-              href={`/operator/${primaryOperator.code}`}
-              className="font-medium text-[var(--text-primary)] underline underline-offset-2"
+              href={`/station/${encodeURIComponent(route.originCrs ?? route.originTiploc)}`}
+              className="font-mono hover:text-[var(--text-primary)]"
             >
-              {primaryOperator.name}
+              {route.originCrs ?? route.originTiploc}
+            </Link>
+            <span>→</span>
+            <Link
+              href={`/station/${encodeURIComponent(route.destCrs ?? route.destTiploc)}`}
+              className="font-mono hover:text-[var(--text-primary)]"
+            >
+              {route.destCrs ?? route.destTiploc}
+            </Link>
+          </div>
+
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+            <Link
+              href={`/station/${encodeURIComponent(route.originCrs ?? route.originTiploc)}`}
+              className="hover:text-[#003875] dark:hover:text-[#60A5FA]"
+            >
+              {route.originName}
             </Link>{" "}
-            (Delay Repay {primaryOperator.delayRepayMin}+ min)
-            {summary.commonClasses.length > 0
-              ? ` · Typical rolling stock: ${summary.commonClasses.join(", ")}`
-              : ""}
-          </p>
+            →{" "}
+            <Link
+              href={`/station/${encodeURIComponent(route.destCrs ?? route.destTiploc)}`}
+              className="hover:text-[#003875] dark:hover:text-[#60A5FA]"
+            >
+              {route.destName}
+            </Link>
+          </h1>
+
+          <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-muted)]">
+            <span>
+              Operated by{" "}
+              <Link
+                href={`/operator/${primaryOperator.code}`}
+                className="font-medium text-[var(--text-primary)] underline underline-offset-2"
+              >
+                {primaryOperator.name}
+              </Link>
+            </span>
+            {summary.commonClasses.length > 0 ? (
+              <>
+                <span>·</span>
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span>Trains:</span>
+                  {summary.commonClasses.map((cls, idx) => (
+                    <span key={cls}>
+                      <Link
+                        href={`/train-class/${trainClassToSlug(cls)}`}
+                        className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline dark:hover:text-[#60A5FA]"
+                      >
+                        {cls}
+                      </Link>
+                      {idx < summary.commonClasses.length - 1 ? ", " : ""}
+                    </span>
+                  ))}
+                </span>
+              </>
+            ) : null}
+          </div>
         </div>
 
-        <WindowTabs basePath={`/route/${route.slug}`} current={window} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          {reverseRouteSlug ? (
+            <Link
+              href={`/route/${reverseRouteSlug}?window=${window}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+              Reverse direction
+            </Link>
+          ) : null}
+          <WindowTabs basePath={`/route/${route.slug}`} current={window} />
+        </div>
       </div>
 
+      {/* KPIs */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
           label="On Time (≤3m)"
           value={`${summary.onTime3mPct.toFixed(1)}%`}
-          subtext={`PPM (≤5m): ${summary.onTime5mPct.toFixed(1)}% · ${summary.totalRuns} runs`}
+          tone={summary.onTime3mPct >= 80 ? "good" : "default"}
+          barPct={summary.onTime3mPct}
+          subtext={`${summary.onTime5mPct.toFixed(1)}% within 5m · ${summary.totalRuns} services`}
         />
         <MetricCard
           label="Average Delay"
           value={`${summary.avgDelayMin.toFixed(1)} min`}
+          tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
           subtext={`Worst delay: +${summary.maxDelayMin}m · Cancelled: ${summary.cancelRatePct.toFixed(1)}%`}
         />
         <MetricCard
           label="Delay Repay Eligible"
-          value={summary.drEligibleRuns.toLocaleString()}
-          subtext={`15+: ${summary.dr15Runs} · 30+: ${summary.dr30Runs} · 60+: ${summary.dr60Runs}`}
+          value={`${summary.delayRepayRatePct.toFixed(1)}%`}
+          tone={summary.delayRepayRatePct >= 10 ? "warn" : "default"}
+          barPct={summary.delayRepayRatePct}
+          subtext={`${summary.drEligibleRuns} qualifying · 15+:${summary.dr15Runs} · 30+:${summary.dr30Runs} · 60+:${summary.dr60Runs}`}
         />
         <MetricCard
-          label="Usual Train & Duration"
+          label="Typical Journey & Size"
           value={formatDuration(summary.avgDurationMin)}
           subtext={
             summary.avgCarriages
               ? `${summary.avgCarriages} carriages${summary.avgSeats ? ` · ${summary.avgSeats} seats` : ""}`
-              : "Formation data pending"
+              : "Train formation data pending"
           }
         />
       </section>
 
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold tracking-tight">
-            Recent Services &amp; Delays (Latest First)
-          </h2>
-          <a
-            href={primaryOperator.claimUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
-          >
-            Claim Delay Repay with {primaryOperator.shortName} →
-          </a>
+      {/* Delay Repay Action Card */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">
+            Delay Repay on this route starts at {primaryOperator.delayRepayMin}{" "}
+            minutes
+          </p>
+          <p className="text-xs text-[var(--text-muted)]">
+            {primaryOperator.delayRepayMin === 15
+              ? "15-29m late: 25% single fare · 30-59m: 50% · 60-119m: 100% · 120m+: 100% return"
+              : primaryOperator.delayRepayMin === 30
+                ? "30-59m late: 50% single fare · 60-119m: 100% · 120m+: 100% return"
+                : "Compensation starts at 60+ minutes late or full cancellation"}
+          </p>
         </div>
-        <RouteRunsTable runs={recentRuns} />
+        <a
+          href={primaryOperator.claimUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex shrink-0 items-center rounded-full bg-[#003875] px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+        >
+          Claim with {primaryOperator.shortName} →
+        </a>
       </section>
+
+      {/* Recent runs with interactive filter */}
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold tracking-tight">
+          Recent Services &amp; Delays (Latest First)
+        </h2>
+        <RouteRunsExplorer runs={recentRuns} />
+      </section>
+
+      {/* Top delay/cancel reasons */}
+      {topReasons.length > 0 ? (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+          <h2 className="text-base font-semibold">
+            Common Delay &amp; Cancellation Causes on This Route
+          </h2>
+          <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
+            {topReasons.map((r) => (
+              <li
+                key={`${r.kind}-${r.code}`}
+                className="flex items-center justify-between gap-4 py-2.5"
+              >
+                <span>{r.description}</span>
+                <span className="shrink-0 font-semibold tabular-nums">
+                  {r.occurrences} ({r.sharePct}%)
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <TechnicalDetails
+        title="Route location identifiers"
+        items={[
+          { label: "Origin TIPLOC", value: route.originTiploc, mono: true },
+          { label: "Destination TIPLOC", value: route.destTiploc, mono: true },
+          { label: "Origin CRS", value: route.originCrs ?? "-", mono: true },
+          { label: "Destination CRS", value: route.destCrs ?? "-", mono: true },
+        ]}
+      />
     </div>
   );
 }

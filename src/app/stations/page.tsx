@@ -51,8 +51,8 @@ export default async function StationsPage({
             Busiest &amp; Quietest Stations
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-            Passenger train frequency per day derived from Darwin calling-point
-            schedules and actual stop events.
+            Passenger train frequency per day across Great Britain stations.
+            Click any station to view its departures, routes, and delays.
             {query ? ` Filtered by "${q}".` : ""}
           </p>
         </div>
