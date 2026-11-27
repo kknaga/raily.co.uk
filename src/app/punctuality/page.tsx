@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Most Punctual UK Rail Routes & Operators",
   description:
-    "Best-performing UK railway routes and train operators ranked by On Time (within 3 minutes) and Public Performance Measure (within 5 minutes).",
+    "Best-performing UK railway routes and train operators ranked by the Public Performance Measure (within 5 minutes regional/commuter, within 10 minutes long-distance) and within 3 minutes.",
 };
 
 export default async function PunctualityPage({
@@ -39,8 +39,10 @@ export default async function PunctualityPage({
             Most Punctual Routes &amp; Operators
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-            Measured using the UK rail On Time standard (within 3 minutes of
-            scheduled arrival) and within 5 minutes.
+            Ranked by the Public Performance Measure (under 5 minutes for
+            regional and London &amp; South East operators, under 10 minutes for
+            long-distance operators, with cancellations counted as failures) and
+            arrivals within 3 minutes.
           </p>
         </div>
         <WindowTabs basePath="/punctuality" current={window} />
@@ -48,12 +50,12 @@ export default async function PunctualityPage({
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold tracking-tight">
-          Operators by On-Time Performance
+          Operators by PPM Punctuality
         </h2>
         <OperatorLeaderboardTable
-          caption="Train operating companies ranked by on-time punctuality"
+          caption="Train operating companies ranked by Public Performance Measure"
           rows={operators}
-          initialSortKey="onTime3m"
+          initialSortKey="ppm"
         />
       </section>
 

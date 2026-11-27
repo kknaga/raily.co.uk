@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { LONG_DISTANCE_TOC_CODES } from "@/lib/rail/operators";
 import { resolveStation } from "@/lib/rail/stations";
 
 function formatDateYmd(date: Date): string {
@@ -17,16 +18,23 @@ export function getRecentDates(days = 2): string[] {
 }
 
 export async function refreshDailyRollups(dates: string[]): Promise<void> {
+  const longDistSql = sql.join(
+    LONG_DISTANCE_TOC_CODES.map((c) => sql`${c}`),
+    sql`, `,
+  );
+
   for (const statDate of dates) {
     // 1. Daily Route Stats
     await db.execute(sql`
       INSERT INTO daily_route_stats (
         stat_date, route_id, toc_code,
-        total_runs, completed_runs, on_time_3m_runs, on_time_5m_runs,
+        total_runs, evaluated_runs, completed_runs,
+        on_time_1m_runs, on_time_3m_runs, on_time_5m_runs, ppm_runs,
         delayed_runs, total_delay_min, max_delay_min,
         cancelled_runs, part_cancelled_runs,
         dr15_runs, dr30_runs, dr60_runs, dr_eligible_runs,
-        avg_duration_min, min_duration_min, max_duration_min,
+        duration_runs, total_duration_min,
+        avg_duration_min, avg_scheduled_duration_min, min_duration_min, max_duration_min,
         avg_carriages, max_carriages, avg_seats, max_seats,
         updated_at
       )
@@ -35,21 +43,127 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
         sr.route_id,
         MODE() WITHIN GROUP (ORDER BY sr.toc_code),
         COUNT(*)::int,
-        COUNT(*) FILTER (WHERE sr.status = 'completed' OR sr.actual_arrival IS NOT NULL)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL AND sr.delay_min <= 3)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL AND sr.delay_min <= 5)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL AND sr.delay_min > 0)::int,
-        COALESCE(SUM(GREATEST(sr.delay_min, 0)) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL), 0)::int,
-        COALESCE(MAX(sr.delay_min) FILTER (WHERE NOT sr.is_cancelled), 0)::int,
+        COUNT(*) FILTER (
+          WHERE sr.is_cancelled
+             OR sr.is_part_cancelled
+             OR (sr.actual_arrival IS NOT NULL AND sr.delay_min IS NOT NULL)
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min <= 0
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min <= 3
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min <= 4
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND (
+              (sr.toc_code IN (${longDistSql}) AND sr.delay_min <= 9)
+              OR (sr.toc_code NOT IN (${longDistSql}) AND sr.delay_min <= 4)
+            )
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min > 0
+        )::int,
+        COALESCE(
+          SUM(GREATEST(sr.delay_min, 0)) FILTER (
+            WHERE NOT sr.is_cancelled
+              AND sr.actual_arrival IS NOT NULL
+              AND sr.delay_min IS NOT NULL
+          ),
+          0
+        )::int,
+        COALESCE(
+          MAX(sr.delay_min) FILTER (
+            WHERE NOT sr.is_cancelled
+              AND sr.actual_arrival IS NOT NULL
+          ),
+          0
+        )::int,
         COUNT(*) FILTER (WHERE sr.is_cancelled)::int,
         COUNT(*) FILTER (WHERE sr.is_part_cancelled)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min >= 15)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min >= 30)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min >= 60)::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min >= 15
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min >= 30
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min >= 60
+        )::int,
         COUNT(*) FILTER (WHERE sr.delay_repay_eligible)::int,
-        ROUND(AVG(COALESCE(sr.actual_duration_min, sr.scheduled_duration_min)))::int,
-        MIN(COALESCE(sr.actual_duration_min, sr.scheduled_duration_min))::int,
-        MAX(COALESCE(sr.actual_duration_min, sr.scheduled_duration_min))::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_duration_min IS NOT NULL
+            AND sr.actual_duration_min > 0
+        )::int,
+        COALESCE(
+          SUM(sr.actual_duration_min) FILTER (
+            WHERE NOT sr.is_cancelled
+              AND NOT sr.is_part_cancelled
+              AND sr.actual_duration_min IS NOT NULL
+              AND sr.actual_duration_min > 0
+          ),
+          0
+        )::int,
+        ROUND(
+          AVG(sr.actual_duration_min) FILTER (
+            WHERE NOT sr.is_cancelled
+              AND NOT sr.is_part_cancelled
+              AND sr.actual_duration_min IS NOT NULL
+              AND sr.actual_duration_min > 0
+          )
+        )::int,
+        ROUND(
+          AVG(sr.scheduled_duration_min) FILTER (
+            WHERE sr.scheduled_duration_min IS NOT NULL
+              AND sr.scheduled_duration_min > 0
+          )
+        )::int,
+        MIN(sr.actual_duration_min) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_duration_min IS NOT NULL
+            AND sr.actual_duration_min > 0
+        )::int,
+        MAX(sr.actual_duration_min) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_duration_min IS NOT NULL
+            AND sr.actual_duration_min > 0
+        )::int,
         ROUND(AVG(sr.carriage_count))::int,
         MAX(sr.carriage_count)::int,
         ROUND(AVG(sr.total_seats))::int,
@@ -58,13 +172,17 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
       FROM service_runs sr
       WHERE sr.service_date = ${statDate}
         AND sr.route_id IS NOT NULL
+        AND sr.toc_code <> 'UNK'
       GROUP BY sr.service_date, sr.route_id
       ON CONFLICT (stat_date, route_id) DO UPDATE SET
         toc_code = EXCLUDED.toc_code,
         total_runs = EXCLUDED.total_runs,
+        evaluated_runs = EXCLUDED.evaluated_runs,
         completed_runs = EXCLUDED.completed_runs,
+        on_time_1m_runs = EXCLUDED.on_time_1m_runs,
         on_time_3m_runs = EXCLUDED.on_time_3m_runs,
         on_time_5m_runs = EXCLUDED.on_time_5m_runs,
+        ppm_runs = EXCLUDED.ppm_runs,
         delayed_runs = EXCLUDED.delayed_runs,
         total_delay_min = EXCLUDED.total_delay_min,
         max_delay_min = EXCLUDED.max_delay_min,
@@ -74,7 +192,10 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
         dr30_runs = EXCLUDED.dr30_runs,
         dr60_runs = EXCLUDED.dr60_runs,
         dr_eligible_runs = EXCLUDED.dr_eligible_runs,
+        duration_runs = EXCLUDED.duration_runs,
+        total_duration_min = EXCLUDED.total_duration_min,
         avg_duration_min = EXCLUDED.avg_duration_min,
+        avg_scheduled_duration_min = EXCLUDED.avg_scheduled_duration_min,
         min_duration_min = EXCLUDED.min_duration_min,
         max_duration_min = EXCLUDED.max_duration_min,
         avg_carriages = EXCLUDED.avg_carriages,
@@ -88,7 +209,8 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
     await db.execute(sql`
       INSERT INTO daily_operator_stats (
         stat_date, toc_code,
-        total_runs, completed_runs, on_time_3m_runs, on_time_5m_runs,
+        total_runs, evaluated_runs, completed_runs,
+        on_time_1m_runs, on_time_3m_runs, on_time_5m_runs, ppm_runs,
         delayed_runs, total_delay_min, max_delay_min,
         cancelled_runs, part_cancelled_runs,
         dr15_runs, dr30_runs, dr60_runs, dr_eligible_runs,
@@ -98,29 +220,101 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
         sr.service_date,
         sr.toc_code,
         COUNT(*)::int,
-        COUNT(*) FILTER (WHERE sr.status = 'completed' OR sr.actual_arrival IS NOT NULL)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL AND sr.delay_min <= 3)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL AND sr.delay_min <= 5)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL AND sr.delay_min > 0)::int,
-        COALESCE(SUM(GREATEST(sr.delay_min, 0)) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL), 0)::int,
-        COALESCE(MAX(sr.delay_min) FILTER (WHERE NOT sr.is_cancelled), 0)::int,
+        COUNT(*) FILTER (
+          WHERE sr.is_cancelled
+             OR sr.is_part_cancelled
+             OR (sr.actual_arrival IS NOT NULL AND sr.delay_min IS NOT NULL)
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min <= 0
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min <= 3
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min <= 4
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND (
+              (sr.toc_code IN (${longDistSql}) AND sr.delay_min <= 9)
+              OR (sr.toc_code NOT IN (${longDistSql}) AND sr.delay_min <= 4)
+            )
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min > 0
+        )::int,
+        COALESCE(
+          SUM(GREATEST(sr.delay_min, 0)) FILTER (
+            WHERE NOT sr.is_cancelled
+              AND sr.actual_arrival IS NOT NULL
+              AND sr.delay_min IS NOT NULL
+          ),
+          0
+        )::int,
+        COALESCE(
+          MAX(sr.delay_min) FILTER (
+            WHERE NOT sr.is_cancelled
+              AND sr.actual_arrival IS NOT NULL
+          ),
+          0
+        )::int,
         COUNT(*) FILTER (WHERE sr.is_cancelled)::int,
         COUNT(*) FILTER (WHERE sr.is_part_cancelled)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min >= 15)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min >= 30)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min >= 60)::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min >= 15
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min >= 30
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min >= 60
+        )::int,
         COUNT(*) FILTER (WHERE sr.delay_repay_eligible)::int,
         COUNT(*) FILTER (WHERE sr.live_loading_pct IS NOT NULL)::int,
         ROUND(AVG(sr.live_loading_pct))::int,
         NOW()
       FROM service_runs sr
       WHERE sr.service_date = ${statDate}
+        AND sr.toc_code <> 'UNK'
       GROUP BY sr.service_date, sr.toc_code
       ON CONFLICT (stat_date, toc_code) DO UPDATE SET
         total_runs = EXCLUDED.total_runs,
+        evaluated_runs = EXCLUDED.evaluated_runs,
         completed_runs = EXCLUDED.completed_runs,
+        on_time_1m_runs = EXCLUDED.on_time_1m_runs,
         on_time_3m_runs = EXCLUDED.on_time_3m_runs,
         on_time_5m_runs = EXCLUDED.on_time_5m_runs,
+        ppm_runs = EXCLUDED.ppm_runs,
         delayed_runs = EXCLUDED.delayed_runs,
         total_delay_min = EXCLUDED.total_delay_min,
         max_delay_min = EXCLUDED.max_delay_min,
@@ -135,18 +329,30 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
         updated_at = NOW()
     `);
 
-    // 3. Daily Station Stats
+    // 3. Daily Station Stats (only valid non-UNK services with actuals or cancellations)
     const stationRows = await db.execute(sql`
       SELECT
         st.tiploc AS tiploc,
         COUNT(*)::int AS total_calls,
         COUNT(*) FILTER (WHERE st.stop_type = 'OR')::int AS origin_count,
         COUNT(*) FILTER (WHERE st.stop_type = 'DT')::int AS dest_count,
-        COUNT(*) FILTER (WHERE NOT st.is_cancelled AND COALESCE(st.delay_arr_min, st.delay_dep_min, 0) > 0)::int AS delayed_calls,
-        COALESCE(SUM(GREATEST(COALESCE(st.delay_arr_min, st.delay_dep_min, 0), 0)) FILTER (WHERE NOT st.is_cancelled), 0)::int AS total_delay_min,
+        COUNT(*) FILTER (
+          WHERE NOT st.is_cancelled
+            AND (st.actual_arr IS NOT NULL OR st.actual_dep IS NOT NULL)
+            AND COALESCE(st.delay_arr_min, st.delay_dep_min, 0) > 0
+        )::int AS delayed_calls,
+        COALESCE(
+          SUM(GREATEST(COALESCE(st.delay_arr_min, st.delay_dep_min, 0), 0)) FILTER (
+            WHERE NOT st.is_cancelled
+              AND (st.actual_arr IS NOT NULL OR st.actual_dep IS NOT NULL)
+          ),
+          0
+        )::int AS total_delay_min,
         COUNT(*) FILTER (WHERE st.is_cancelled)::int AS cancelled_calls
       FROM service_stops st
+      INNER JOIN service_runs sr ON sr.rid = st.rid
       WHERE st.service_date = ${statDate}
+        AND sr.toc_code <> 'UNK'
       GROUP BY st.tiploc
     `);
 
@@ -188,8 +394,10 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
     await db.execute(sql`
       INSERT INTO daily_fleet_stats (
         stat_date, train_class, fleet_ids, toc_codes,
-        total_runs, completed_runs, on_time_3m_runs,
-        delayed_runs, total_delay_min, cancelled_runs, dr15_runs,
+        total_runs, evaluated_runs, completed_runs,
+        on_time_1m_runs, on_time_3m_runs, ppm_runs,
+        delayed_runs, total_delay_min,
+        cancelled_runs, part_cancelled_runs, dr15_runs,
         avg_carriages, max_carriages, avg_seats, max_seats,
         total_defects, runs_with_defects, updated_at
       )
@@ -199,12 +407,61 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
         COALESCE(jsonb_agg(DISTINCT sr.fleet_id) FILTER (WHERE sr.fleet_id IS NOT NULL), '[]'::jsonb),
         COALESCE(jsonb_agg(DISTINCT sr.toc_code), '[]'::jsonb),
         COUNT(*)::int,
-        COUNT(*) FILTER (WHERE sr.status = 'completed' OR sr.actual_arrival IS NOT NULL)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL AND sr.delay_min <= 3)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL AND sr.delay_min > 0)::int,
-        COALESCE(SUM(GREATEST(sr.delay_min, 0)) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min IS NOT NULL), 0)::int,
+        COUNT(*) FILTER (
+          WHERE sr.is_cancelled
+             OR sr.is_part_cancelled
+             OR (sr.actual_arrival IS NOT NULL AND sr.delay_min IS NOT NULL)
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min <= 0
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min <= 3
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND NOT sr.is_part_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND (
+              (sr.toc_code IN (${longDistSql}) AND sr.delay_min <= 9)
+              OR (sr.toc_code NOT IN (${longDistSql}) AND sr.delay_min <= 4)
+            )
+        )::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min IS NOT NULL
+            AND sr.delay_min > 0
+        )::int,
+        COALESCE(
+          SUM(GREATEST(sr.delay_min, 0)) FILTER (
+            WHERE NOT sr.is_cancelled
+              AND sr.actual_arrival IS NOT NULL
+              AND sr.delay_min IS NOT NULL
+          ),
+          0
+        )::int,
         COUNT(*) FILTER (WHERE sr.is_cancelled)::int,
-        COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.delay_min >= 15)::int,
+        COUNT(*) FILTER (WHERE sr.is_part_cancelled)::int,
+        COUNT(*) FILTER (
+          WHERE NOT sr.is_cancelled
+            AND sr.actual_arrival IS NOT NULL
+            AND sr.delay_min >= 15
+        )::int,
         ROUND(AVG(sr.carriage_count))::int,
         MAX(sr.carriage_count)::int,
         ROUND(AVG(sr.total_seats))::int,
@@ -215,16 +472,21 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
       FROM service_runs sr
       WHERE sr.service_date = ${statDate}
         AND sr.train_class IS NOT NULL
+        AND sr.toc_code <> 'UNK'
       GROUP BY sr.service_date, sr.train_class
       ON CONFLICT (stat_date, train_class) DO UPDATE SET
         fleet_ids = EXCLUDED.fleet_ids,
         toc_codes = EXCLUDED.toc_codes,
         total_runs = EXCLUDED.total_runs,
+        evaluated_runs = EXCLUDED.evaluated_runs,
         completed_runs = EXCLUDED.completed_runs,
+        on_time_1m_runs = EXCLUDED.on_time_1m_runs,
         on_time_3m_runs = EXCLUDED.on_time_3m_runs,
+        ppm_runs = EXCLUDED.ppm_runs,
         delayed_runs = EXCLUDED.delayed_runs,
         total_delay_min = EXCLUDED.total_delay_min,
         cancelled_runs = EXCLUDED.cancelled_runs,
+        part_cancelled_runs = EXCLUDED.part_cancelled_runs,
         dr15_runs = EXCLUDED.dr15_runs,
         avg_carriages = EXCLUDED.avg_carriages,
         max_carriages = EXCLUDED.max_carriages,

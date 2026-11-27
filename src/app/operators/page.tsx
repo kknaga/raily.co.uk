@@ -46,9 +46,9 @@ export default async function OperatorsPage({
           Live Operator Performance Scorecard
         </h2>
         <OperatorLeaderboardTable
-          caption="UK train operating companies ranked by punctuality"
+          caption="UK train operating companies ranked by Public Performance Measure"
           rows={operators}
-          initialSortKey="onTime3m"
+          initialSortKey="ppm"
         />
       </section>
 

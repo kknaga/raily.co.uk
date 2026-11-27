@@ -33,7 +33,7 @@ export async function generateMetadata({
   const label = depTime !== "-" ? `${depTime} ` : "";
   return {
     title: `${label}${profile.originName} to ${profile.destName} Train History`,
-    description: `${profile.operator.name} service from ${profile.originName} to ${profile.destName}: ${profile.historySummary.onTime3mPct}% on-time across ${profile.historySummary.totalRuns} tracked runs, train formation, and calling points.`,
+    description: `${profile.operator.name} service from ${profile.originName} to ${profile.destName}: ${profile.historySummary.ppmPct}% PPM (${profile.historySummary.onTime3mPct}% within 3m) across ${profile.historySummary.evaluatedRuns} concluded runs, train formation, and calling points.`,
   };
 }
 
@@ -88,6 +88,7 @@ export default async function TrainProfilePage({
           <StatusBadge
             delayMin={latestRun.delayMin}
             isCancelled={latestRun.isCancelled}
+            isPartCancelled={latestRun.isPartCancelled}
           />
           <DelayRepayBadge
             tier={latestRun.delayRepayTier}
@@ -123,11 +124,11 @@ export default async function TrainProfilePage({
       {/* Summary KPIs */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
-          label="Service Reliability"
-          value={`${historySummary.onTime3mPct.toFixed(1)}%`}
-          tone={historySummary.onTime3mPct >= 80 ? "good" : "default"}
-          barPct={historySummary.onTime3mPct}
-          subtext={`${historySummary.totalRuns} tracked runs · ${historySummary.cancelledRuns} cancelled`}
+          label="PPM Reliability"
+          value={`${historySummary.ppmPct.toFixed(1)}%`}
+          tone={historySummary.ppmPct >= 85 ? "good" : "default"}
+          barPct={historySummary.ppmPct}
+          subtext={`${historySummary.onTime3mPct.toFixed(1)}% within 3m · ${historySummary.evaluatedRuns} concluded (${historySummary.cancelledRuns} full${historySummary.partCancelledRuns > 0 ? `, ${historySummary.partCancelledRuns} part` : ""})`}
         />
         <MetricCard
           label="Average Delay"
@@ -231,6 +232,7 @@ export default async function TrainProfilePage({
                   <StatusBadge
                     delayMin={h.delayMin}
                     isCancelled={h.isCancelled}
+                    isPartCancelled={h.isPartCancelled}
                   />
                   <DelayRepayBadge
                     tier={h.delayRepayTier}

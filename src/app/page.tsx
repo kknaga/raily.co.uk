@@ -67,12 +67,9 @@ export default async function HomePage({
 
   const updatedLabel = formatRelativeTime(lastUpdatedIso);
   const drSharePct =
-    summary.totalRuns > 0
-      ? Number(((summary.drEligibleRuns / summary.totalRuns) * 100).toFixed(1))
+    summary.evaluatedRuns > 0
+      ? Number(((summary.drEligibleRuns / summary.evaluatedRuns) * 100).toFixed(1))
       : 0;
-  const cancelledCount = Math.round(
-    (summary.cancellationPct / 100) * summary.totalRuns,
-  );
 
   const recordCards = [
     records.worstDelay && {
@@ -93,7 +90,7 @@ export default async function HomePage({
       label: "Longest Direct Run",
       value: formatDuration(records.longestJourney.avgDurationMin),
       detail: `${records.longestJourney.originName} to ${records.longestJourney.destName}`,
-      sub: "Average scheduled duration",
+      sub: "Average direct journey time",
       href: `/route/${records.longestJourney.slug}`,
     },
     records.biggestTrain && {
@@ -178,25 +175,25 @@ export default async function HomePage({
         className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
       >
         <MetricCard
-          label="On Time (≤3m)"
-          value={`${summary.onTimePct.toFixed(1)}%`}
-          tone={summary.onTimePct >= 80 ? "good" : "default"}
-          barPct={summary.onTimePct}
-          subtext={`${summary.ppmPct.toFixed(1)}% within 5 mins · ${summary.totalRuns.toLocaleString()} runs`}
+          label="PPM Punctuality"
+          value={`${summary.ppmPct.toFixed(1)}%`}
+          tone={summary.ppmPct >= 85 ? "good" : "default"}
+          barPct={summary.ppmPct}
+          subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.onTime1mPct.toFixed(1)}% within 1m · ${summary.evaluatedRuns.toLocaleString()} runs`}
         />
         <MetricCard
-          label="Cancelled"
+          label="Cancellations"
           value={`${summary.cancellationPct.toFixed(1)}%`}
           tone={summary.cancellationPct >= 5 ? "bad" : "default"}
           barPct={summary.cancellationPct}
-          subtext={`${cancelledCount.toLocaleString()} cancelled of ${summary.totalRuns.toLocaleString()} services`}
+          subtext={`${summary.cancelledRuns.toLocaleString()} full · ${summary.partCancelledRuns.toLocaleString()} part of ${summary.evaluatedRuns.toLocaleString()} runs`}
         />
         <MetricCard
           label="Delay Repay Eligible"
           value={summary.drEligibleRuns.toLocaleString()}
           tone={drSharePct >= 10 ? "warn" : "default"}
           barPct={drSharePct}
-          subtext={`${drSharePct}% of tracked services qualify`}
+          subtext={`${drSharePct}% of concluded services qualify`}
         />
         <MetricCard
           label="Average Delay"
@@ -496,8 +493,9 @@ export default async function HomePage({
                         {r.originName} → {r.destName}
                       </Link>
                       <p className="text-xs text-[var(--text-muted)]">
-                        {r.operatorShortName} · {r.cancelledRuns} of{" "}
-                        {r.totalRuns} cancelled
+                        {r.operatorShortName} · {r.cancelledRuns} full
+                        {r.partCancelledRuns > 0 ? ` · ${r.partCancelledRuns} part` : ""} of{" "}
+                        {r.evaluatedRuns}
                       </p>
                     </div>
                   </div>
@@ -518,7 +516,7 @@ export default async function HomePage({
                 Operator Punctuality
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                Share of services arriving within 3 minutes of schedule
+                Public Performance Measure (5m regional / 10m long-distance)
               </p>
             </div>
             <Link
@@ -551,7 +549,7 @@ export default async function HomePage({
                         {op.name}
                       </Link>
                       <p className="text-xs text-[var(--text-muted)]">
-                        {op.totalRuns.toLocaleString()} runs ·{" "}
+                        {op.evaluatedRuns.toLocaleString()} runs ·{" "}
                         {op.avgDelayMin.toFixed(1)}m avg delay
                       </p>
                     </div>
@@ -561,12 +559,12 @@ export default async function HomePage({
                       <div
                         className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
                         style={{
-                          width: `${Math.max(0, Math.min(100, op.onTime3mPct))}%`,
+                          width: `${Math.max(0, Math.min(100, op.ppmPct))}%`,
                         }}
                       />
                     </div>
                     <span className="w-12 text-right text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                      {op.onTime3mPct.toFixed(1)}%
+                      {op.ppmPct.toFixed(1)}%
                     </span>
                   </div>
                 </div>
@@ -632,7 +630,7 @@ export default async function HomePage({
                     {f.trainClass}
                   </Link>
                   <span className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-300">
-                    {f.onTime3mPct.toFixed(0)}% on time
+                    {f.ppmPct.toFixed(0)}% PPM
                   </span>
                 </li>
               ))}

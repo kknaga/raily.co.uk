@@ -8,6 +8,13 @@
       "when": 1795798891719,
       "tag": "0000_real_daredevil",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795813768685,
+      "tag": "0001_burly_mole_man",
+      "breakpoints": true
     }
   ]
 }

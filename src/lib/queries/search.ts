@@ -48,13 +48,16 @@ export async function searchRailEntities(
       db.execute(sql`
         SELECT slug, origin_tiploc, dest_tiploc, origin_name, dest_name, origin_crs, dest_crs
         FROM routes
-        WHERE origin_name ILIKE ${pattern}
-           OR dest_name ILIKE ${pattern}
-           OR origin_crs ILIKE ${pattern}
-           OR dest_crs ILIKE ${pattern}
-           OR origin_tiploc ILIKE ${pattern}
-           OR dest_tiploc ILIKE ${pattern}
-           OR slug ILIKE ${pattern}
+        WHERE (origin_tiploc <> dest_tiploc OR is_circular)
+          AND (
+            origin_name ILIKE ${pattern}
+            OR dest_name ILIKE ${pattern}
+            OR origin_crs ILIKE ${pattern}
+            OR dest_crs ILIKE ${pattern}
+            OR origin_tiploc ILIKE ${pattern}
+            OR dest_tiploc ILIKE ${pattern}
+            OR slug ILIKE ${pattern}
+          )
         ORDER BY id ASC
         LIMIT 5
       `),
@@ -62,9 +65,12 @@ export async function searchRailEntities(
         SELECT DISTINCT ON (uid)
           rid, uid, headcode, toc_code, service_date
         FROM service_runs
-        WHERE headcode ILIKE ${pattern}
-           OR uid ILIKE ${pattern}
-           OR rid = ${q}
+        WHERE toc_code <> 'UNK'
+          AND (
+            headcode ILIKE ${pattern}
+            OR uid ILIKE ${pattern}
+            OR rid = ${q}
+          )
         ORDER BY uid, service_date DESC
         LIMIT 3
       `),

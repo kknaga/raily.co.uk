@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseDarwinMessage, parseDarwinTime } from "./darwin-parser";
 
-test("parseDarwinMessage unwraps envelope bytes and handles single Location object", () => {
+test("parseDarwinMessage unwraps envelope bytes, skips passing points, and separates forecasts from actuals", () => {
   const envelope = JSON.stringify({
     destination: {
       name: "Consumer.rdmportal.VirtualTopic.PushPort-v18",
@@ -18,16 +18,23 @@ test("parseDarwinMessage unwraps envelope bytes and handles single Location obje
           rid: "202611277688301",
           uid: "L88301",
           ssd: "2026-11-27",
-          Location: {
-            tpl: "ACHILCK",
-            wta: "21:39",
-            wtd: "21:39:30",
-            pta: "21:39",
-            ptd: "21:39",
-            arr: { et: "21:39", src: "Darwin" },
-            dep: { et: "21:39", src: "Darwin" },
-            plat: "1",
-          },
+          Location: [
+            {
+              tpl: "ACHILCK",
+              wta: "21:39",
+              wtd: "21:39:30",
+              pta: "21:39",
+              ptd: "21:39",
+              arr: { et: "21:39", src: "Darwin" },
+              dep: { et: "21:39", src: "Darwin" },
+              plat: "1",
+            },
+            {
+              tpl: "PASSINGJN",
+              wtp: "21:44",
+              pass: { et: "21:44", src: "Darwin" },
+            },
+          ],
         },
       },
     }),
@@ -38,9 +45,14 @@ test("parseDarwinMessage unwraps envelope bytes and handles single Location obje
   assert.ok(parsed);
   assert.equal(parsed.trainStatuses.length, 1);
   assert.equal(parsed.trainStatuses[0].rid, "202611277688301");
+  // Passing-point-only location must be excluded
   assert.equal(parsed.trainStatuses[0].locations.length, 1);
   assert.equal(parsed.trainStatuses[0].locations[0].tiploc, "ACHILCK");
   assert.equal(parsed.trainStatuses[0].locations[0].platform, "1");
+  // Forecast (et) must NOT populate actualArr / actualDep
+  assert.equal(parsed.trainStatuses[0].locations[0].isArrActual, false);
+  assert.equal(parsed.trainStatuses[0].locations[0].actualArr, null);
+  assert.equal(parsed.trainStatuses[0].locations[0].estimatedArrRaw, "21:39");
 });
 
 test("parseDarwinMessage parses schedule, array locations, delays, reasons, and loading", () => {
@@ -94,12 +106,84 @@ test("parseDarwinMessage parses schedule, array locations, delays, reasons, and 
 
   assert.equal(parsed.trainStatuses[0].lateReasonCode, 102);
   assert.equal(parsed.trainStatuses[0].locations[0].length, 9);
+  assert.equal(parsed.trainStatuses[0].locations[0].isDepActual, true);
   assert.equal(parsed.loadings.length, 1);
   assert.equal(parsed.loadings[0].totalLoadingPct, 70);
 });
 
-test("parseDarwinTime handles overnight rollover cleanly", () => {
+test("parseDarwinMessage excludes operational-only OPOR/OPDT schedules, rail-replacement buses, and handles deleted/atRemoved", () => {
+  const payload = JSON.stringify({
+    ts: "2026-11-27T12:00:00Z",
+    uR: {
+      schedule: [
+        {
+          rid: "202611270000001",
+          uid: "E00001",
+          ssd: "2026-11-27",
+          toc: "VT",
+          isPassengerSvc: false,
+          OPOR: { tpl: "WEMBLEY", wtd: "10:00" },
+          OPDT: { tpl: "EUSTON", wta: "10:15" },
+        },
+        {
+          rid: "202611270000002",
+          uid: "B00002",
+          ssd: "2026-11-27",
+          toc: "GW",
+          status: "B",
+          trainCat: "BR",
+          OR: { tpl: "RDNGSTN", ptd: "11:00" },
+          DT: { tpl: "DIDCOTP", pta: "11:30" },
+        },
+        {
+          rid: "202611270000003",
+          uid: "P00003",
+          ssd: "2026-11-27",
+          toc: "VT",
+          deleted: true,
+          cancelReason: 112,
+          OR: { tpl: "EUSTON", ptd: "12:00" },
+          DT: { tpl: "GLGC", pta: "16:33" },
+        },
+      ],
+      TS: {
+        rid: "202611270000004",
+        ssd: "2026-11-27",
+        Location: {
+          tpl: "EUSTON",
+          ptd: "12:00",
+          dep: { atRemoved: true, et: "12:05" },
+        },
+      },
+    },
+  });
+
+  const parsed = parseDarwinMessage(payload)!;
+  assert.equal(parsed.schedules[0].isPassenger, false);
+  assert.equal(parsed.schedules[0].stops.length, 0);
+  assert.equal(parsed.schedules[1].isPassenger, false);
+  assert.equal(parsed.schedules[2].deleted, true);
+  assert.equal(parsed.schedules[2].stops.every((s) => s.isCancelled), true);
+  assert.equal(parsed.trainStatuses[0].locations[0].depAtRemoved, true);
+  assert.equal(parsed.trainStatuses[0].locations[0].actualDep, null);
+});
+
+test("parseDarwinTime handles GMT, BST, post-midnight rollover, and early pre-midnight arrivals", () => {
+  // Winter GMT
+  const gmt = parseDarwinTime("2026-11-27", "10:00")!;
+  assert.equal(gmt.toISOString(), "2026-11-27T10:00:00.000Z");
+
+  // Summer BST (UTC+1): 10:00 UK local = 09:00 UTC
+  const bst = parseDarwinTime("2026-07-15", "10:00")!;
+  assert.equal(bst.toISOString(), "2026-07-15T09:00:00.000Z");
+
+  // Post-midnight rollover (+1 day)
   const anchor = parseDarwinTime("2026-11-27", "23:50")!;
   const nextMorning = parseDarwinTime("2026-11-27", "00:15", anchor)!;
   assert.equal(nextMorning.toISOString(), "2026-11-28T00:15:00.000Z");
+
+  // Early arrival before midnight (-1 day relative to 00:05 scheduled stop)
+  const earlyAnchor = parseDarwinTime("2026-11-28", "00:05")!;
+  const earlyActual = parseDarwinTime("2026-11-28", "23:59", earlyAnchor)!;
+  assert.equal(earlyActual.toISOString(), "2026-11-27T23:59:00.000Z");
 });

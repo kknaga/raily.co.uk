@@ -250,6 +250,7 @@ async function main(): Promise<void> {
 
         const seedVal = (dayIdx * 31 + rIdx * 17 + trip * 13) % 100;
         const isCancelled = seedVal >= 93;
+        const isPartCancelled = !isCancelled && seedVal >= 89 && spec.stops.length > 0;
         let delayMin = 0;
         if (!isCancelled) {
           if (seedVal >= 85) delayMin = 34 + (seedVal % 35);
@@ -275,7 +276,7 @@ async function main(): Promise<void> {
             ptd: formatHm(t + 2),
             wta: formatHm(t),
             wtd: formatHm(t + 2),
-            can: isCancelled,
+            can: isCancelled || (isPartCancelled && idx === spec.stops.length - 1),
           };
         });
         const dtNode = {
@@ -298,9 +299,10 @@ async function main(): Promise<void> {
                 ssd,
                 toc: spec.toc,
                 isPassengerSvc: true,
-                cancelReason: isCancelled
-                  ? cancelReasons[count % cancelReasons.length]
-                  : undefined,
+                cancelReason:
+                  isCancelled || isPartCancelled
+                    ? cancelReasons[count % cancelReasons.length]
+                    : undefined,
                 OR: orNode,
                 IP: ipNodes.length === 1 ? ipNodes[0] : ipNodes,
                 DT: dtNode,

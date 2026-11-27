@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   consistAllocations,
@@ -9,7 +9,12 @@ import {
 } from "@/db/schema";
 import type { ParsedConsistAllocation } from "@/lib/feeds/consist-parser";
 import { buildRouteSlug, resolveStation } from "@/lib/rail/stations";
-import type { ActiveServiceState, DrainedBatch } from "./state-store";
+import type {
+  ActiveServiceState,
+  ActiveStopState,
+  DrainedBatch,
+  TrainStateStore,
+} from "./state-store";
 
 const CHUNK_SIZE = 150;
 
@@ -21,16 +26,56 @@ function chunkArray<T>(items: T[], size = CHUNK_SIZE): T[][] {
   return chunks;
 }
 
-function durationMinutes(start: Date | null, end: Date | null): number | null {
+export function scheduledDurationMinutes(
+  start: Date | null,
+  end: Date | null,
+): number | null {
   if (!start || !end) return null;
   const mins = Math.round((end.getTime() - start.getTime()) / 60_000);
-  return mins >= 0 && mins <= 1440 ? mins : null;
+  return mins >= 1 && mins <= 1440 ? mins : null;
+}
+
+export function actualDurationMinutes(
+  svc: Pick<
+    ActiveServiceState,
+    "isCancelled" | "isPartCancelled" | "actualDeparture" | "actualArrival"
+  >,
+  scheduledMin: number | null,
+): number | null {
+  if (
+    svc.isCancelled ||
+    svc.isPartCancelled ||
+    !svc.actualDeparture ||
+    !svc.actualArrival
+  ) {
+    return null;
+  }
+  const mins = Math.round(
+    (svc.actualArrival.getTime() - svc.actualDeparture.getTime()) / 60_000,
+  );
+  if (mins < 1 || mins > 1440) return null;
+  if (scheduledMin != null && scheduledMin >= 10) {
+    if (mins < Math.floor(scheduledMin * 0.5) || mins > scheduledMin + 480) {
+      return null;
+    }
+  }
+  return mins;
+}
+
+function isValidServiceForDb(svc: ActiveServiceState): boolean {
+  if (svc.stops.length < 2) return false;
+  if (svc.tocCode === "UNK") return false;
+  if (svc.originTiploc === svc.destTiploc && svc.stops.length < 3) return false;
+  return true;
 }
 
 async function ensureRouteIds(
   services: ActiveServiceState[],
 ): Promise<Map<string, number>> {
-  const pairMap = new Map<string, { originTiploc: string; destTiploc: string }>();
+  const pairMap = new Map<
+    string,
+    { originTiploc: string; destTiploc: string }
+  >();
   for (const svc of services) {
     const key = `${svc.originTiploc}|${svc.destTiploc}`;
     if (!pairMap.has(key)) {
@@ -65,6 +110,7 @@ async function ensureRouteIds(
     destName: string;
     originCrs: string | null;
     destCrs: string | null;
+    isCircular: boolean;
   }> = [];
 
   if (pairMap.size > routeIdByPair.size) {
@@ -80,6 +126,8 @@ async function ensureRouteIds(
         slug = `${slug}-${pair.originTiploc.toLowerCase()}-${pair.destTiploc.toLowerCase()}`;
       }
       existingSlugs.add(slug);
+      const isCircular =
+        pair.originTiploc === pair.destTiploc || origin.name === dest.name;
       missing.push({
         originTiploc: pair.originTiploc,
         destTiploc: pair.destTiploc,
@@ -88,6 +136,7 @@ async function ensureRouteIds(
         destName: dest.name,
         originCrs: origin.crs,
         destCrs: dest.crs,
+        isCircular,
       });
     }
   }
@@ -130,56 +179,61 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
   stopsFlushed: number;
   consistsFlushed: number;
 }> {
-  if (batch.services.length === 0 && batch.consists.length === 0) {
+  const validServices = batch.services.filter(isValidServiceForDb);
+
+  if (validServices.length === 0 && batch.consists.length === 0) {
     return { runsFlushed: 0, stopsFlushed: 0, consistsFlushed: 0 };
   }
 
-  const routeIdByPair = await ensureRouteIds(batch.services);
+  const routeIdByPair = await ensureRouteIds(validServices);
   const now = new Date();
 
-  const runValues = batch.services.map((svc) => ({
-    rid: svc.rid,
-    uid: svc.uid,
-    headcode: svc.headcode,
-    serviceDate: svc.serviceDate,
-    tocCode: svc.tocCode,
-    routeId: routeIdByPair.get(`${svc.originTiploc}|${svc.destTiploc}`) ?? null,
-    originTiploc: svc.originTiploc,
-    destTiploc: svc.destTiploc,
-    scheduledDeparture: svc.scheduledDeparture,
-    scheduledArrival: svc.scheduledArrival,
-    actualDeparture: svc.actualDeparture,
-    actualArrival: svc.actualArrival,
-    scheduledDurationMin: durationMinutes(
+  const runValues = validServices.map((svc) => {
+    const schedDuration = scheduledDurationMinutes(
       svc.scheduledDeparture,
       svc.scheduledArrival,
-    ),
-    actualDurationMin: durationMinutes(
-      svc.actualDeparture,
-      svc.actualArrival,
-    ),
-    delayMin: svc.delayMin,
-    maxDelayMin: svc.maxDelayMin,
-    isCancelled: svc.isCancelled,
-    isPartCancelled: svc.isPartCancelled,
-    cancelReasonCode: svc.cancelReasonCode,
-    lateReasonCode: svc.lateReasonCode,
-    delayRepayTier: svc.delayRepayTier,
-    delayRepayEligible: svc.delayRepayEligible,
-    carriageCount: svc.carriageCount,
-    totalSeats: svc.totalSeats,
-    totalLengthMm: svc.totalLengthMm,
-    fleetId: svc.fleetId,
-    trainClass: svc.trainClass,
-    unitNumbers: svc.unitNumbers,
-    defectCount: svc.defectCount,
-    liveLoadingPct: svc.liveLoadingPct,
-    liveLoadingCoaches: svc.liveLoadingCoaches,
-    liveLoadingTiploc: svc.liveLoadingTiploc,
-    liveLoadingUpdatedAt: svc.liveLoadingUpdatedAt,
-    status: svc.status,
-    updatedAt: now,
-  }));
+    );
+    const actDuration = actualDurationMinutes(svc, schedDuration);
+
+    return {
+      rid: svc.rid,
+      uid: svc.uid,
+      headcode: svc.headcode,
+      serviceDate: svc.serviceDate,
+      tocCode: svc.tocCode,
+      routeId:
+        routeIdByPair.get(`${svc.originTiploc}|${svc.destTiploc}`) ?? null,
+      originTiploc: svc.originTiploc,
+      destTiploc: svc.destTiploc,
+      scheduledDeparture: svc.scheduledDeparture,
+      scheduledArrival: svc.scheduledArrival,
+      actualDeparture: svc.actualDeparture,
+      actualArrival: svc.actualArrival,
+      scheduledDurationMin: schedDuration,
+      actualDurationMin: actDuration,
+      delayMin: svc.delayMin,
+      maxDelayMin: svc.maxDelayMin,
+      isCancelled: svc.isCancelled,
+      isPartCancelled: svc.isPartCancelled,
+      cancelReasonCode: svc.cancelReasonCode,
+      lateReasonCode: svc.lateReasonCode,
+      delayRepayTier: svc.delayRepayTier,
+      delayRepayEligible: svc.delayRepayEligible,
+      carriageCount: svc.carriageCount,
+      totalSeats: svc.totalSeats,
+      totalLengthMm: svc.totalLengthMm,
+      fleetId: svc.fleetId,
+      trainClass: svc.trainClass,
+      unitNumbers: svc.unitNumbers,
+      defectCount: svc.defectCount,
+      liveLoadingPct: svc.liveLoadingPct,
+      liveLoadingCoaches: svc.liveLoadingCoaches,
+      liveLoadingTiploc: svc.liveLoadingTiploc,
+      liveLoadingUpdatedAt: svc.liveLoadingUpdatedAt,
+      status: svc.status,
+      updatedAt: now,
+    };
+  });
 
   for (const chunk of chunkArray(runValues, 100)) {
     await db
@@ -191,17 +245,19 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
           headcode: sql`COALESCE(excluded.headcode, ${serviceRuns.headcode})`,
           tocCode: sql`CASE WHEN excluded.toc_code = 'UNK' THEN ${serviceRuns.tocCode} ELSE excluded.toc_code END`,
           routeId: sql`COALESCE(excluded.route_id, ${serviceRuns.routeId})`,
+          originTiploc: sql`excluded.origin_tiploc`,
+          destTiploc: sql`excluded.dest_tiploc`,
           scheduledDeparture: sql`COALESCE(excluded.scheduled_departure, ${serviceRuns.scheduledDeparture})`,
           scheduledArrival: sql`COALESCE(excluded.scheduled_arrival, ${serviceRuns.scheduledArrival})`,
-          actualDeparture: sql`COALESCE(excluded.actual_departure, ${serviceRuns.actualDeparture})`,
-          actualArrival: sql`COALESCE(excluded.actual_arrival, ${serviceRuns.actualArrival})`,
+          actualDeparture: sql`excluded.actual_departure`,
+          actualArrival: sql`excluded.actual_arrival`,
           scheduledDurationMin: sql`COALESCE(excluded.scheduled_duration_min, ${serviceRuns.scheduledDurationMin})`,
-          actualDurationMin: sql`COALESCE(excluded.actual_duration_min, ${serviceRuns.actualDurationMin})`,
-          delayMin: sql`COALESCE(excluded.delay_min, ${serviceRuns.delayMin})`,
-          maxDelayMin: sql`GREATEST(${serviceRuns.maxDelayMin}, excluded.max_delay_min)`,
+          actualDurationMin: sql`excluded.actual_duration_min`,
+          delayMin: sql`excluded.delay_min`,
+          maxDelayMin: sql`excluded.max_delay_min`,
           isCancelled: sql`excluded.is_cancelled`,
           isPartCancelled: sql`excluded.is_part_cancelled`,
-          cancelReasonCode: sql`COALESCE(excluded.cancel_reason_code, ${serviceRuns.cancelReasonCode})`,
+          cancelReasonCode: sql`excluded.cancel_reason_code`,
           lateReasonCode: sql`COALESCE(excluded.late_reason_code, ${serviceRuns.lateReasonCode})`,
           delayRepayTier: sql`excluded.delay_repay_tier`,
           delayRepayEligible: sql`excluded.delay_repay_eligible`,
@@ -220,6 +276,21 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
           updatedAt: now,
         },
       });
+  }
+
+  // Prune stale stops whenever a service's schedule was replaced or shortened
+  const replacedServices = validServices.filter((svc) => svc.stopsReplaced);
+  for (const chunk of chunkArray(replacedServices, 25)) {
+    await Promise.all(
+      chunk.map(async (svc) => {
+        await db.execute(sql`
+          DELETE FROM service_stops
+          WHERE rid = ${svc.rid}
+            AND stop_seq >= ${svc.stops.length}
+        `);
+        svc.stopsReplaced = false;
+      }),
+    );
   }
 
   const stopByKey = new Map<
@@ -242,8 +313,8 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
       updatedAt: Date;
     }
   >();
-  for (const svc of batch.services) {
-    for (const stop of svc.stops.values()) {
+  for (const svc of validServices) {
+    for (const stop of svc.stops) {
       stopByKey.set(`${svc.rid}|${stop.stopSeq}`, {
         rid: svc.rid,
         stopSeq: stop.stopSeq,
@@ -274,13 +345,13 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
         set: {
           tiploc: sql`excluded.tiploc`,
           stopType: sql`excluded.stop_type`,
-          scheduledArr: sql`COALESCE(excluded.scheduled_arr, ${serviceStops.scheduledArr})`,
-          scheduledDep: sql`COALESCE(excluded.scheduled_dep, ${serviceStops.scheduledDep})`,
-          actualArr: sql`COALESCE(excluded.actual_arr, ${serviceStops.actualArr})`,
-          actualDep: sql`COALESCE(excluded.actual_dep, ${serviceStops.actualDep})`,
-          delayArrMin: sql`COALESCE(excluded.delay_arr_min, ${serviceStops.delayArrMin})`,
-          delayDepMin: sql`COALESCE(excluded.delay_dep_min, ${serviceStops.delayDepMin})`,
-          platform: sql`COALESCE(excluded.platform, ${serviceStops.platform})`,
+          scheduledArr: sql`excluded.scheduled_arr`,
+          scheduledDep: sql`excluded.scheduled_dep`,
+          actualArr: sql`excluded.actual_arr`,
+          actualDep: sql`excluded.actual_dep`,
+          delayArrMin: sql`excluded.delay_arr_min`,
+          delayDepMin: sql`excluded.delay_dep_min`,
+          platform: sql`excluded.platform`,
           isCancelled: sql`excluded.is_cancelled`,
           loadingPct: sql`COALESCE(excluded.loading_pct, ${serviceStops.loadingPct})`,
           updatedAt: now,
@@ -291,7 +362,7 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
   await upsertConsists(batch.consists, now);
 
   // Backfill any newly stored consist allocations onto matching recent service_runs
-  if (batch.consists.length > 0 || batch.services.length > 0) {
+  if (batch.consists.length > 0 || validServices.length > 0) {
     await db.execute(sql`
       UPDATE service_runs sr
       SET
@@ -329,6 +400,111 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
     stopsFlushed: stopValues.length,
     consistsFlushed: batch.consists.length,
   };
+}
+
+/**
+ * Loads recent active/today scheduled services and stops from PostgreSQL into
+ * TrainStateStore at startup so restarts mid-day do not orphan TS updates.
+ */
+export async function hydrateActiveServicesFromDb(
+  store: TrainStateStore,
+): Promise<number> {
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const yesterday = new Date(now.getTime() - 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  const runs = await db
+    .select()
+    .from(serviceRuns)
+    .where(
+      and(
+        gte(serviceRuns.serviceDate, yesterday),
+        ne(serviceRuns.tocCode, "UNK"),
+        or(
+          eq(serviceRuns.serviceDate, today),
+          eq(serviceRuns.status, "scheduled"),
+          eq(serviceRuns.status, "running"),
+        ),
+      ),
+    );
+
+  if (runs.length === 0) return 0;
+
+  const stopRows = await db
+    .select()
+    .from(serviceStops)
+    .where(gte(serviceStops.serviceDate, yesterday))
+    .orderBy(serviceStops.rid, serviceStops.stopSeq);
+
+  const stopsByRid = new Map<string, ActiveStopState[]>();
+  for (const row of stopRows) {
+    const arr = stopsByRid.get(row.rid) ?? [];
+    arr.push({
+      stopSeq: row.stopSeq,
+      tiploc: row.tiploc,
+      stopType: (row.stopType as "OR" | "IP" | "DT") || "IP",
+      scheduledArr: row.scheduledArr,
+      scheduledDep: row.scheduledDep,
+      actualArr: row.actualArr,
+      actualDep: row.actualDep,
+      delayArrMin: row.delayArrMin,
+      delayDepMin: row.delayDepMin,
+      platform: row.platform,
+      isCancelled: row.isCancelled,
+      loadingPct: row.loadingPct,
+    });
+    stopsByRid.set(row.rid, arr);
+  }
+
+  let hydrated = 0;
+  for (const run of runs) {
+    const stops = stopsByRid.get(run.rid);
+    if (!stops || stops.length < 2) continue;
+
+    store.hydrateService({
+      rid: run.rid,
+      uid: run.uid,
+      headcode: run.headcode,
+      serviceDate: run.serviceDate,
+      tocCode: run.tocCode,
+      originTiploc: run.originTiploc,
+      destTiploc: run.destTiploc,
+      scheduledDeparture: run.scheduledDeparture,
+      scheduledArrival: run.scheduledArrival,
+      actualDeparture: run.actualDeparture,
+      actualArrival: run.actualArrival,
+      delayMin: run.delayMin,
+      maxDelayMin: run.maxDelayMin,
+      isCancelled: run.isCancelled,
+      isPartCancelled: run.isPartCancelled,
+      cancelReasonCode: run.cancelReasonCode,
+      lateReasonCode: run.lateReasonCode,
+      delayRepayTier: run.delayRepayTier,
+      delayRepayEligible: run.delayRepayEligible,
+      carriageCount: run.carriageCount,
+      totalSeats: run.totalSeats,
+      totalLengthMm: run.totalLengthMm,
+      fleetId: run.fleetId,
+      trainClass: run.trainClass,
+      unitNumbers: run.unitNumbers,
+      defectCount: run.defectCount,
+      liveLoadingPct: run.liveLoadingPct,
+      liveLoadingCoaches: run.liveLoadingCoaches,
+      liveLoadingTiploc: run.liveLoadingTiploc,
+      liveLoadingUpdatedAt: run.liveLoadingUpdatedAt,
+      status:
+        (run.status as ActiveServiceState["status"]) ?? "scheduled",
+      stops,
+      stopsReplaced: false,
+      deactivated: false,
+      lastUpdatedAt: run.updatedAt,
+    });
+    hydrated += 1;
+  }
+
+  return hydrated;
 }
 
 async function upsertConsists(
@@ -451,6 +627,7 @@ export async function backfillStoredStationNames(): Promise<{
       destName: routes.destName,
       originCrs: routes.originCrs,
       destCrs: routes.destCrs,
+      isCircular: routes.isCircular,
     })
     .from(routes);
 
@@ -459,7 +636,9 @@ export async function backfillStoredStationNames(): Promise<{
   for (const r of existingRoutes) {
     const origin = resolveStation(r.originTiploc);
     const dest = resolveStation(r.destTiploc);
-    if (!origin.known && !dest.known) continue;
+    const isCircular =
+      r.originTiploc === r.destTiploc || origin.name === dest.name;
+    if (!origin.known && !dest.known && isCircular === r.isCircular) continue;
 
     let nextSlug = r.slug;
     const candidateSlug = buildRouteSlug(r.originTiploc, r.destTiploc);
@@ -477,7 +656,8 @@ export async function backfillStoredStationNames(): Promise<{
       dest.name !== r.destName ||
       origin.crs !== r.originCrs ||
       dest.crs !== r.destCrs ||
-      nextSlug !== r.slug;
+      nextSlug !== r.slug ||
+      isCircular !== r.isCircular;
 
     if (needsUpdate) {
       await db
@@ -488,6 +668,7 @@ export async function backfillStoredStationNames(): Promise<{
           destName: dest.name,
           originCrs: origin.crs,
           destCrs: dest.crs,
+          isCircular,
         })
         .where(eq(routes.id, r.id));
       routesUpdated += 1;

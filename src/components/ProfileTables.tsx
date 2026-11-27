@@ -180,7 +180,7 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
     },
     {
       key: "actual",
-      label: "Actual / Est",
+      label: "Actual",
       type: "text",
       sortable: false,
       render: (s) => (
@@ -292,7 +292,7 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
     },
     {
       key: "actual",
-      label: "Actual / Est",
+      label: "Actual",
       type: "text",
       sortable: false,
       render: (c) => (

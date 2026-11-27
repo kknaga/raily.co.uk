@@ -80,3 +80,222 @@ test("TrainStateStore merges Consist arriving before Darwin schedule and compute
   assert.equal(evicted, 1);
   assert.equal(store.activeCount, 0);
 });
+
+test("TrainStateStore buffers TS arriving before schedule without creating orphan UNK routes", () => {
+  const store = new TrainStateStore();
+
+  // Single-location TS arrives before schedule
+  const earlyTs = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-27T09:30:00Z",
+      uR: {
+        TS: {
+          rid: "202611278880001",
+          ssd: "2026-11-27",
+          Location: {
+            tpl: "LANCASTR",
+            pta: "11:50",
+            ptd: "11:52",
+            arr: { at: "11:51" },
+          },
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(earlyTs);
+
+  // Must NOT create an orphan service or X -> X route
+  assert.equal(store.activeCount, 0);
+  assert.equal(store.getService("202611278880001"), undefined);
+
+  // Schedule arrives later (London Euston -> Glasgow Central, 4h 33m)
+  const sched = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-27T09:31:00Z",
+      uR: {
+        schedule: {
+          rid: "202611278880001",
+          uid: "V12345",
+          trainId: "1S50",
+          ssd: "2026-11-27",
+          toc: "VT",
+          OR: { tpl: "EUSTON", ptd: "09:30" },
+          IP: { tpl: "LANCASTR", pta: "11:50", ptd: "11:52" },
+          DT: { tpl: "GLGC", pta: "14:03" },
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(sched);
+
+  const svc = store.getService("202611278880001");
+  assert.ok(svc);
+  assert.equal(svc.originTiploc, "EUSTON");
+  assert.equal(svc.destTiploc, "GLGC");
+  assert.equal(svc.stops.length, 3);
+  // Buffered TS actual arrival at Lancaster must be replayed
+  assert.ok(svc.stops[1].actualArr);
+  assert.equal(svc.stops[1].delayArrMin, 1);
+  // Train is still running (no confirmed arrival at Glasgow yet), so delayMin & actualArrival remain null
+  assert.equal(svc.status, "running");
+  assert.equal(svc.actualArrival, null);
+  assert.equal(svc.delayMin, null);
+});
+
+test("TrainStateStore ignores passing points / unknown TS locations so duration and full cancellations remain exact", () => {
+  const store = new TrainStateStore();
+
+  const schedAndPassing = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-27T14:05:00Z",
+      uR: {
+        schedule: {
+          rid: "202611278880002",
+          uid: "V12346",
+          trainId: "1S51",
+          ssd: "2026-11-27",
+          toc: "VT",
+          OR: { tpl: "EUSTON", ptd: "09:30" },
+          IP: { tpl: "PRESTON", pta: "11:38", ptd: "11:40" },
+          DT: { tpl: "GLGC", pta: "14:03" },
+        },
+        TS: {
+          rid: "202611278880002",
+          ssd: "2026-11-27",
+          Location: [
+            { tpl: "EUSTON", ptd: "09:30", dep: { at: "09:30" } },
+            { tpl: "PRESTON", pta: "11:38", arr: { at: "11:38" } },
+            // Operational/passing point occurring at 12:13 (2h 43m into journey)
+            { tpl: "OXENHOLM", wta: "12:13", arr: { at: "12:13" } },
+            { tpl: "GLGC", pta: "14:03", arr: { at: "14:03" } },
+          ],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(schedAndPassing);
+
+  const svc = store.getService("202611278880002")!;
+  // Unknown operational point OXENHOLM must NOT be appended after GLGC
+  assert.equal(svc.stops.length, 3);
+  assert.equal(svc.stops[svc.stops.length - 1].tiploc, "GLGC");
+  const durMin = Math.round(
+    (svc.actualArrival!.getTime() - svc.actualDeparture!.getTime()) / 60_000,
+  );
+  assert.equal(durMin, 273); // 4h 33m
+
+  // Full cancellation must stay isCancelled=true even if TS contains passing points
+  const cancelledMsg = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-27T08:00:00Z",
+      uR: {
+        schedule: {
+          rid: "202611278880003",
+          uid: "V12347",
+          ssd: "2026-11-27",
+          toc: "VT",
+          cancelReason: 112,
+          OR: { tpl: "EUSTON", ptd: "10:00", can: true },
+          DT: { tpl: "GLGC", pta: "14:33", can: true },
+        },
+        TS: {
+          rid: "202611278880003",
+          ssd: "2026-11-27",
+          Location: [
+            { tpl: "WATFDJ", wtp: "10:15", pass: { et: "10:15" } },
+            { tpl: "RUGBY", wta: "10:50", arr: { et: "10:50" } },
+          ],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(cancelledMsg);
+  const cancelledSvc = store.getService("202611278880003")!;
+  assert.equal(cancelledSvc.isCancelled, true);
+  assert.equal(cancelledSvc.isPartCancelled, false);
+  assert.equal(cancelledSvc.status, "cancelled");
+});
+
+test("TrainStateStore ignores forecast-only TS times, preserves circular routes, and replaces stops on schedule update", () => {
+  const store = new TrainStateStore();
+
+  // Future circular service (Cathcart Circle: Glasgow Central -> Glasgow Central) with forecast et
+  const circular = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-27T10:00:00Z",
+      uR: {
+        schedule: {
+          rid: "202611279990001",
+          uid: "S55501",
+          ssd: "2026-11-27",
+          toc: "SR",
+          OR: { tpl: "GLGC", ptd: "15:00" },
+          IP: { tpl: "CATHCRT", pta: "15:15", ptd: "15:16" },
+          DT: { tpl: "GLGC", pta: "15:32" },
+        },
+        TS: {
+          rid: "202611279990001",
+          ssd: "2026-11-27",
+          Location: [
+            { tpl: "GLGC", ptd: "15:00", dep: { et: "15:00" } },
+            { tpl: "GLGC", pta: "15:32", arr: { et: "15:32" } },
+          ],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(circular);
+
+  const svc = store.getService("202611279990001")!;
+  assert.equal(svc.stops.length, 3);
+  assert.equal(svc.stops[0].stopType, "OR");
+  assert.equal(svc.stops[2].stopType, "DT");
+  // Forecast-only TS must leave service as scheduled with null actuals and null delayMin
+  assert.equal(svc.status, "scheduled");
+  assert.equal(svc.actualDeparture, null);
+  assert.equal(svc.actualArrival, null);
+  assert.equal(svc.delayMin, null);
+
+  // Schedule replacement on circular route (4 stops -> 3 stops) sets stopsReplaced = true
+  const circularFour = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-27T10:02:00Z",
+      uR: {
+        schedule: {
+          rid: "202611279990001",
+          uid: "S55501",
+          ssd: "2026-11-27",
+          toc: "SR",
+          OR: { tpl: "GLGC", ptd: "15:00" },
+          IP: [
+            { tpl: "POLKSE", pta: "15:08", ptd: "15:09" },
+            { tpl: "CATHCRT", pta: "15:15", ptd: "15:16" },
+          ],
+          DT: { tpl: "GLGC", pta: "15:32" },
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(circularFour);
+  assert.equal(svc.stops.length, 4);
+
+  const replaced = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-27T10:05:00Z",
+      uR: {
+        schedule: {
+          rid: "202611279990001",
+          uid: "S55501",
+          ssd: "2026-11-27",
+          toc: "SR",
+          OR: { tpl: "GLGC", ptd: "15:00" },
+          IP: { tpl: "CATHCRT", pta: "15:15", ptd: "15:16" },
+          DT: { tpl: "GLGC", pta: "15:32" },
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(replaced);
+  assert.equal(svc.stops.length, 3);
+  assert.equal(svc.stopsReplaced, true);
+});

@@ -55,6 +55,11 @@ export function RouteLeaderboardTable({
                 {r.originCrs}–{r.destCrs}
               </span>
             ) : null}
+            {r.isCircular ? (
+              <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide">
+                Circular
+              </span>
+            ) : null}
             <Link
               href={`/operator/${r.tocCode}`}
               className="hover:text-[var(--text-primary)]"
@@ -71,20 +76,25 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.totalRuns,
-      render: (r) => r.totalRuns.toLocaleString(),
+      sortValue: (r) => r.evaluatedRuns || r.totalRuns,
+      render: (r) => (r.evaluatedRuns || r.totalRuns).toLocaleString(),
     },
     {
-      key: "onTime3m",
-      label: "On Time (≤3m)",
+      key: "ppm",
+      label: "PPM",
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.onTime3mPct,
+      sortValue: (r) => r.ppmPct,
       render: (r) => (
-        <span className="font-medium text-emerald-700 dark:text-emerald-300">
-          {r.onTime3mPct.toFixed(1)}%
-        </span>
+        <div className="inline-flex flex-col items-end">
+          <span className="font-medium text-emerald-700 dark:text-emerald-300">
+            {r.ppmPct.toFixed(1)}%
+          </span>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            {r.onTime3mPct.toFixed(1)}% ≤3m
+          </span>
+        </div>
       ),
     },
     {
@@ -120,12 +130,12 @@ export function RouteLeaderboardTable({
       sortable: true,
       sortValue: (r) => r.cancelRatePct,
       render: (r) => (
-        <span>
-          {r.cancelRatePct.toFixed(1)}%{" "}
-          <span className="text-xs text-[var(--text-muted)]">
-            ({r.cancelledRuns})
+        <div className="inline-flex flex-col items-end">
+          <span>{r.cancelRatePct.toFixed(1)}%</span>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            {r.cancelledRuns} full{r.partCancelledRuns > 0 ? ` · ${r.partCancelledRuns} part` : ""}
           </span>
-        </span>
+        </div>
       ),
     },
     {
@@ -152,7 +162,7 @@ export function RouteLeaderboardTable({
     mode === "cancellations"
       ? "cancelled"
       : mode === "punctuality"
-        ? "onTime3m"
+        ? "ppm"
         : mode === "delay_repay"
           ? "drEligible"
           : "delayedRuns";
@@ -172,11 +182,11 @@ export function RouteLeaderboardTable({
 export function OperatorLeaderboardTable({
   caption,
   rows,
-  initialSortKey = "onTime3m",
+  initialSortKey = "ppm",
 }: {
   caption: string;
   rows: OperatorLeaderboardRow[];
-  initialSortKey?: "onTime3m" | "cancelled" | "avgDelay" | "drEligible";
+  initialSortKey?: "ppm" | "onTime3m" | "cancelled" | "avgDelay" | "drEligible";
 }) {
   const columns: SortableColumn<OperatorLeaderboardRow>[] = [
     {
@@ -196,7 +206,7 @@ export function OperatorLeaderboardTable({
               {r.name}
             </Link>
             <p className="text-xs text-[var(--text-muted)]">
-              Delay Repay {r.delayRepayMin}+ min
+              Delay Repay {r.delayRepayMin}+m · PPM &lt;{r.ppmThresholdMin}m
             </p>
           </div>
         </div>
@@ -208,30 +218,30 @@ export function OperatorLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.totalRuns,
-      render: (r) => r.totalRuns.toLocaleString(),
+      sortValue: (r) => r.evaluatedRuns || r.totalRuns,
+      render: (r) => (r.evaluatedRuns || r.totalRuns).toLocaleString(),
     },
     {
-      key: "onTime3m",
-      label: "On Time (≤3m)",
+      key: "ppm",
+      label: "PPM",
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.onTime3mPct,
+      sortValue: (r) => r.ppmPct,
       render: (r) => (
         <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-          {r.onTime3mPct.toFixed(1)}%
+          {r.ppmPct.toFixed(1)}%
         </span>
       ),
     },
     {
-      key: "ppm",
-      label: "Within 5m",
+      key: "onTime3m",
+      label: "Within 3m",
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.onTime5mPct,
-      render: (r) => `${r.onTime5mPct.toFixed(1)}%`,
+      sortValue: (r) => r.onTime3mPct,
+      render: (r) => `${r.onTime3mPct.toFixed(1)}%`,
     },
     {
       key: "avgDelay",
@@ -249,8 +259,17 @@ export function OperatorLeaderboardTable({
       align: "right",
       sortable: true,
       sortValue: (r) => r.cancelRatePct,
-      render: (r) =>
-        `${r.cancelRatePct.toFixed(1)}% (${r.cancelledRuns.toLocaleString()})`,
+      render: (r) => (
+        <div className="inline-flex flex-col items-end">
+          <span>{r.cancelRatePct.toFixed(1)}%</span>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            {r.cancelledRuns.toLocaleString()} full
+            {r.partCancelledRuns > 0
+              ? ` · ${r.partCancelledRuns.toLocaleString()} part`
+              : ""}
+          </span>
+        </div>
+      ),
     },
     {
       key: "drEligible",
@@ -429,9 +448,17 @@ export function JourneyDurationTable({
       sortable: true,
       sortValue: (r) => r.avgDurationMin,
       render: (r) => (
-        <span className="font-semibold text-[var(--text-primary)]">
-          {formatDuration(r.avgDurationMin)}
-        </span>
+        <div className="inline-flex flex-col items-end">
+          <span className="font-semibold text-[var(--text-primary)]">
+            {formatDuration(r.avgDurationMin)}
+          </span>
+          {r.avgScheduledDurationMin != null &&
+          r.avgScheduledDurationMin !== r.avgDurationMin ? (
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Sched {formatDuration(r.avgScheduledDurationMin)}
+            </span>
+          ) : null}
+        </div>
       ),
     },
     {
@@ -634,16 +661,21 @@ export function FleetReliabilityTable({
       render: (r) => r.totalRuns.toLocaleString(),
     },
     {
-      key: "onTime",
-      label: "On Time (≤3m)",
+      key: "ppm",
+      label: "PPM",
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.onTime3mPct,
+      sortValue: (r) => r.ppmPct,
       render: (r) => (
-        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-          {r.onTime3mPct.toFixed(1)}%
-        </span>
+        <div className="inline-flex flex-col items-end">
+          <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+            {r.ppmPct.toFixed(1)}%
+          </span>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            {r.onTime3mPct.toFixed(1)}% ≤3m
+          </span>
+        </div>
       ),
     },
     {

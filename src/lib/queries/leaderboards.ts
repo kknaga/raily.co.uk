@@ -34,11 +34,83 @@ export function getCutoffDateStr(window: TimeWindow): string {
   return d.toISOString().slice(0, 10);
 }
 
-export interface NetworkSummary {
+export interface RollupCountInputs {
   totalRuns: number;
-  onTimePct: number;
+  evaluatedRuns: number;
+  completedRuns: number;
+  onTime1mRuns: number;
+  onTime3mRuns: number;
+  onTime5mRuns: number;
+  ppmRuns: number;
+  totalDelayMin: number;
+  cancelledRuns: number;
+  partCancelledRuns: number;
+  drEligibleRuns: number;
+}
+
+export interface ComputedRollupMetrics {
+  onTime1mPct: number;
+  onTime3mPct: number;
+  onTime5mPct: number;
   ppmPct: number;
   avgDelayMin: number;
+  cancelRatePct: number;
+  drEligiblePct: number;
+}
+
+/**
+ * Computes consistent punctuality, cancellation, delay, and Delay Repay rates
+ * over evaluated (concluded) runs, using the ORR Cancellations Score weighting
+ * (full + 0.5 * part) and confirmed arrival counts for average delay.
+ */
+export function computeRollupMetrics(
+  counts: RollupCountInputs,
+): ComputedRollupMetrics {
+  const evaluated = Math.max(counts.evaluatedRuns, 0);
+  const completed = Math.max(counts.completedRuns, 0);
+  const weightedCancels = counts.cancelledRuns + 0.5 * counts.partCancelledRuns;
+
+  return {
+    onTime1mPct:
+      evaluated > 0
+        ? Number(((counts.onTime1mRuns / evaluated) * 100).toFixed(1))
+        : 0,
+    onTime3mPct:
+      evaluated > 0
+        ? Number(((counts.onTime3mRuns / evaluated) * 100).toFixed(1))
+        : 0,
+    onTime5mPct:
+      evaluated > 0
+        ? Number(((counts.onTime5mRuns / evaluated) * 100).toFixed(1))
+        : 0,
+    ppmPct:
+      evaluated > 0
+        ? Number(((counts.ppmRuns / evaluated) * 100).toFixed(1))
+        : 0,
+    avgDelayMin:
+      completed > 0
+        ? Number((counts.totalDelayMin / completed).toFixed(1))
+        : 0,
+    cancelRatePct:
+      evaluated > 0
+        ? Number(((weightedCancels / evaluated) * 100).toFixed(1))
+        : 0,
+    drEligiblePct:
+      evaluated > 0
+        ? Number(((counts.drEligibleRuns / evaluated) * 100).toFixed(1))
+        : 0,
+  };
+}
+
+export interface NetworkSummary {
+  totalRuns: number;
+  evaluatedRuns: number;
+  onTime1mPct: number;
+  onTime3mPct: number;
+  ppmPct: number;
+  avgDelayMin: number;
+  cancelledRuns: number;
+  partCancelledRuns: number;
   cancellationPct: number;
   drEligibleRuns: number;
   activeRoutes: number;
@@ -53,24 +125,30 @@ export interface RouteLeaderboardRow {
   destName: string;
   originCrs: string | null;
   destCrs: string | null;
+  isCircular: boolean;
   tocCode: string;
   operatorName: string;
   operatorShortName: string;
   delayRepayThresholdMin: number;
   totalRuns: number;
+  evaluatedRuns: number;
   delayedRuns: number;
   totalDelayMin: number;
   avgDelayMin: number;
   maxDelayMin: number;
   cancelledRuns: number;
+  partCancelledRuns: number;
   cancelRatePct: number;
+  onTime1mPct: number;
   onTime3mPct: number;
   onTime5mPct: number;
+  ppmPct: number;
   dr15Runs: number;
   dr30Runs: number;
   dr60Runs: number;
   drEligibleRuns: number;
   avgDurationMin: number | null;
+  avgScheduledDurationMin: number | null;
   avgCarriages: number | null;
   avgSeats: number | null;
 }
@@ -80,14 +158,19 @@ export interface OperatorLeaderboardRow {
   name: string;
   shortName: string;
   delayRepayMin: number;
+  ppmThresholdMin: 5 | 10;
   totalRuns: number;
+  evaluatedRuns: number;
   delayedRuns: number;
   avgDelayMin: number;
   maxDelayMin: number;
   cancelledRuns: number;
+  partCancelledRuns: number;
   cancelRatePct: number;
+  onTime1mPct: number;
   onTime3mPct: number;
   onTime5mPct: number;
+  ppmPct: number;
   dr15Runs: number;
   dr30Runs: number;
   dr60Runs: number;
@@ -131,10 +214,12 @@ export interface JourneyDurationRow {
   destName: string;
   originCrs: string | null;
   destCrs: string | null;
+  isCircular: boolean;
   tocCode: string;
   operatorShortName: string;
   totalRuns: number;
   avgDurationMin: number;
+  avgScheduledDurationMin: number | null;
   minDurationMin: number;
   maxDurationMin: number;
 }
@@ -161,9 +246,12 @@ export interface FleetReliabilityRow {
   fleetIds: string[];
   tocCodes: string[];
   totalRuns: number;
+  evaluatedRuns: number;
   onTime3mPct: number;
+  ppmPct: number;
   avgDelayMin: number;
   cancelledRuns: number;
+  partCancelledRuns: number;
   cancelRatePct: number;
   dr15Runs: number;
   avgCarriages: number | null;
@@ -207,8 +295,9 @@ export interface StationFrequencyRow {
 async function getAdaptiveMinRuns(): Promise<number> {
   try {
     const res = await db.execute(sql`
-      SELECT COALESCE(SUM(total_runs), 0)::int AS total
+      SELECT COALESCE(SUM(evaluated_runs), 0)::int AS total
       FROM daily_operator_stats
+      WHERE toc_code <> 'UNK'
     `);
     const total = Number(
       (res.rows[0] as { total?: number } | undefined)?.total ?? 0,
@@ -247,15 +336,21 @@ export async function getNetworkSummary(
       db.execute(sql`
         SELECT
           COALESCE(SUM(total_runs), 0)::int AS total_runs,
+          COALESCE(SUM(evaluated_runs), 0)::int AS evaluated_runs,
+          COALESCE(SUM(completed_runs), 0)::int AS completed_runs,
+          COALESCE(SUM(on_time_1m_runs), 0)::int AS on_time_1m_runs,
           COALESCE(SUM(on_time_3m_runs), 0)::int AS on_time_3m_runs,
           COALESCE(SUM(on_time_5m_runs), 0)::int AS on_time_5m_runs,
+          COALESCE(SUM(ppm_runs), 0)::int AS ppm_runs,
           COALESCE(SUM(total_delay_min), 0)::int AS total_delay_min,
           COALESCE(SUM(cancelled_runs), 0)::int AS cancelled_runs,
+          COALESCE(SUM(part_cancelled_runs), 0)::int AS part_cancelled_runs,
           COALESCE(SUM(dr_eligible_runs), 0)::int AS dr_eligible_runs,
           COUNT(DISTINCT toc_code)::int AS active_operators,
           MAX(stat_date) AS latest_date
         FROM daily_operator_stats
         WHERE stat_date >= ${cutoff}
+          AND toc_code <> 'UNK'
       `),
       db.execute(sql`
         SELECT COUNT(DISTINCT route_id)::int AS active_routes
@@ -266,34 +361,37 @@ export async function getNetworkSummary(
 
     const row = aggRes.rows[0] as Record<string, unknown> | undefined;
     const totalRuns = Number(row?.total_runs ?? 0);
+    const evaluatedRuns = Number(row?.evaluated_runs ?? 0);
+    const completedRuns = Number(row?.completed_runs ?? 0);
     const cancelledRuns = Number(row?.cancelled_runs ?? 0);
-    const nonCancelled = Math.max(totalRuns - cancelledRuns, 1);
+    const partCancelledRuns = Number(row?.part_cancelled_runs ?? 0);
+    const drEligibleRuns = Number(row?.dr_eligible_runs ?? 0);
+
+    const metrics = computeRollupMetrics({
+      totalRuns,
+      evaluatedRuns,
+      completedRuns,
+      onTime1mRuns: Number(row?.on_time_1m_runs ?? 0),
+      onTime3mRuns: Number(row?.on_time_3m_runs ?? 0),
+      onTime5mRuns: Number(row?.on_time_5m_runs ?? 0),
+      ppmRuns: Number(row?.ppm_runs ?? 0),
+      totalDelayMin: Number(row?.total_delay_min ?? 0),
+      cancelledRuns,
+      partCancelledRuns,
+      drEligibleRuns,
+    });
 
     return {
       totalRuns,
-      onTimePct:
-        totalRuns > 0
-          ? Number(
-              ((Number(row?.on_time_3m_runs ?? 0) / nonCancelled) * 100).toFixed(
-                1,
-              ),
-            )
-          : 0,
-      ppmPct:
-        totalRuns > 0
-          ? Number(
-              ((Number(row?.on_time_5m_runs ?? 0) / totalRuns) * 100).toFixed(1),
-            )
-          : 0,
-      avgDelayMin:
-        totalRuns > 0
-          ? Number((Number(row?.total_delay_min ?? 0) / nonCancelled).toFixed(1))
-          : 0,
-      cancellationPct:
-        totalRuns > 0
-          ? Number(((cancelledRuns / totalRuns) * 100).toFixed(1))
-          : 0,
-      drEligibleRuns: Number(row?.dr_eligible_runs ?? 0),
+      evaluatedRuns,
+      onTime1mPct: metrics.onTime1mPct,
+      onTime3mPct: metrics.onTime3mPct,
+      ppmPct: metrics.ppmPct,
+      avgDelayMin: metrics.avgDelayMin,
+      cancelledRuns,
+      partCancelledRuns,
+      cancellationPct: metrics.cancelRatePct,
+      drEligibleRuns,
       activeRoutes: Number(
         (routeCountRes.rows[0] as { active_routes?: number } | undefined)
           ?.active_routes ?? 0,
@@ -305,9 +403,13 @@ export async function getNetworkSummary(
   } catch {
     return {
       totalRuns: 0,
-      onTimePct: 0,
+      evaluatedRuns: 0,
+      onTime1mPct: 0,
+      onTime3mPct: 0,
       ppmPct: 0,
       avgDelayMin: 0,
+      cancelledRuns: 0,
+      partCancelledRuns: 0,
       cancellationPct: 0,
       drEligibleRuns: 0,
       activeRoutes: 0,
@@ -335,13 +437,13 @@ export async function getRouteLeaderboard(
 
   const orderSql =
     sortBy === "avg_delay"
-      ? sql`ORDER BY (SUM(d.total_delay_min)::float / GREATEST(SUM(d.total_runs) - SUM(d.cancelled_runs), 1)) DESC, SUM(d.total_runs) DESC`
+      ? sql`ORDER BY (SUM(d.total_delay_min)::float / GREATEST(SUM(d.completed_runs), 1)) DESC, SUM(d.evaluated_runs) DESC`
       : sortBy === "total_delay_min"
         ? sql`ORDER BY SUM(d.total_delay_min) DESC, SUM(d.delayed_runs) DESC`
         : sortBy === "cancelled"
-          ? sql`ORDER BY (SUM(d.cancelled_runs)::float / GREATEST(SUM(d.total_runs), 1)) DESC, SUM(d.cancelled_runs) DESC`
+          ? sql`ORDER BY ((SUM(d.cancelled_runs) + 0.5 * SUM(d.part_cancelled_runs))::float / GREATEST(SUM(d.evaluated_runs), 1)) DESC, SUM(d.cancelled_runs) DESC`
           : sortBy === "punctual"
-            ? sql`ORDER BY (SUM(d.on_time_3m_runs)::float / GREATEST(SUM(d.total_runs), 1)) DESC, (SUM(d.total_delay_min)::float / GREATEST(SUM(d.total_runs), 1)) ASC`
+            ? sql`ORDER BY (SUM(d.ppm_runs)::float / GREATEST(SUM(d.evaluated_runs), 1)) DESC, (SUM(d.on_time_3m_runs)::float / GREATEST(SUM(d.evaluated_runs), 1)) DESC`
             : sortBy === "delay_repay"
               ? sql`ORDER BY SUM(d.dr_eligible_runs) DESC, (SUM(d.dr15_runs) + SUM(d.dr30_runs) + SUM(d.dr60_runs)) DESC`
               : sql`ORDER BY SUM(d.delayed_runs) DESC, SUM(d.total_delay_min) DESC`;
@@ -357,76 +459,119 @@ export async function getRouteLeaderboard(
         r.dest_name,
         r.origin_crs,
         r.dest_crs,
+        r.is_circular,
         MAX(d.toc_code) AS toc_code,
         SUM(d.total_runs)::int AS total_runs,
+        SUM(d.evaluated_runs)::int AS evaluated_runs,
+        SUM(d.completed_runs)::int AS completed_runs,
         SUM(d.delayed_runs)::int AS delayed_runs,
         SUM(d.total_delay_min)::int AS total_delay_min,
         MAX(d.max_delay_min)::int AS max_delay_min,
         SUM(d.cancelled_runs)::int AS cancelled_runs,
+        SUM(d.part_cancelled_runs)::int AS part_cancelled_runs,
+        SUM(d.on_time_1m_runs)::int AS on_time_1m_runs,
         SUM(d.on_time_3m_runs)::int AS on_time_3m_runs,
         SUM(d.on_time_5m_runs)::int AS on_time_5m_runs,
+        SUM(d.ppm_runs)::int AS ppm_runs,
         SUM(d.dr15_runs)::int AS dr15_runs,
         SUM(d.dr30_runs)::int AS dr30_runs,
         SUM(d.dr60_runs)::int AS dr60_runs,
         SUM(d.dr_eligible_runs)::int AS dr_eligible_runs,
-        ROUND(AVG(d.avg_duration_min))::int AS avg_duration_min,
+        COALESCE(
+          ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
+          ROUND(AVG(d.avg_scheduled_duration_min))::int
+        ) AS avg_duration_min,
+        ROUND(AVG(d.avg_scheduled_duration_min))::int AS avg_scheduled_duration_min,
         ROUND(AVG(d.avg_carriages))::int AS avg_carriages,
         ROUND(AVG(d.avg_seats))::int AS avg_seats
       FROM daily_route_stats d
       INNER JOIN routes r ON r.id = d.route_id
       WHERE d.stat_date >= ${cutoff}
-      GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
-      HAVING SUM(d.total_runs) >= ${minRuns}
+      GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
+      HAVING SUM(d.evaluated_runs) >= ${minRuns}
       ${orderSql}
       LIMIT ${limit}
     `);
 
-    return (res.rows as Array<Record<string, unknown>>).map((row) => {
-      const tocCode = String(row.toc_code ?? "UNK");
-      const op = resolveOperator(tocCode);
-      const originTiploc = String(row.origin_tiploc ?? "");
-      const destTiploc = String(row.dest_tiploc ?? "");
-      const origin = resolveStation(originTiploc);
-      const dest = resolveStation(destTiploc);
-      const totalRuns = Number(row.total_runs ?? 0);
-      const cancelledRuns = Number(row.cancelled_runs ?? 0);
-      const nonCancelled = Math.max(totalRuns - cancelledRuns, 1);
-      const totalDelayMin = Number(row.total_delay_min ?? 0);
-
-      return {
-        routeId: Number(row.route_id),
-        slug: String(row.slug),
-        originName: displayStationName(originTiploc, row.origin_name),
-        destName: displayStationName(destTiploc, row.dest_name),
-        originCrs: origin.crs ?? (row.origin_crs ? String(row.origin_crs) : null),
-        destCrs: dest.crs ?? (row.dest_crs ? String(row.dest_crs) : null),
-        tocCode,
-        operatorName: op.name,
-        operatorShortName: op.shortName,
-        delayRepayThresholdMin: op.delayRepayMin,
-        totalRuns,
-        delayedRuns: Number(row.delayed_runs ?? 0),
-        totalDelayMin,
-        avgDelayMin: Number((totalDelayMin / nonCancelled).toFixed(1)),
-        maxDelayMin: Number(row.max_delay_min ?? 0),
-        cancelledRuns,
-        cancelRatePct: Number(((cancelledRuns / Math.max(totalRuns, 1)) * 100).toFixed(1)),
-        onTime3mPct: Number(((Number(row.on_time_3m_runs ?? 0) / Math.max(totalRuns, 1)) * 100).toFixed(1)),
-        onTime5mPct: Number(((Number(row.on_time_5m_runs ?? 0) / Math.max(totalRuns, 1)) * 100).toFixed(1)),
-        dr15Runs: Number(row.dr15_runs ?? 0),
-        dr30Runs: Number(row.dr30_runs ?? 0),
-        dr60Runs: Number(row.dr60_runs ?? 0),
-        drEligibleRuns: Number(row.dr_eligible_runs ?? 0),
-        avgDurationMin:
-          row.avg_duration_min != null ? Number(row.avg_duration_min) : null,
-        avgCarriages:
-          row.avg_carriages != null ? Number(row.avg_carriages) : null,
-        avgSeats: row.avg_seats != null ? Number(row.avg_seats) : null,
-      };
-    });
+    return (res.rows as Array<Record<string, unknown>>).map((row) =>
+      mapRouteLeaderboardRow(row),
+    );
   } catch {
     return [];
   }
+}
+
+export function mapRouteLeaderboardRow(
+  row: Record<string, unknown>,
+  overrideTocCode?: string,
+): RouteLeaderboardRow {
+  const tocCode = overrideTocCode ?? String(row.toc_code ?? "UNK");
+  const op = resolveOperator(tocCode);
+  const originTiploc = String(row.origin_tiploc ?? "");
+  const destTiploc = String(row.dest_tiploc ?? "");
+  const origin = resolveStation(originTiploc);
+  const dest = resolveStation(destTiploc);
+  const totalRuns = Number(row.total_runs ?? 0);
+  const evaluatedRuns = Number(row.evaluated_runs ?? 0);
+  const completedRuns = Number(row.completed_runs ?? 0);
+  const cancelledRuns = Number(row.cancelled_runs ?? 0);
+  const partCancelledRuns = Number(row.part_cancelled_runs ?? 0);
+  const totalDelayMin = Number(row.total_delay_min ?? 0);
+  const drEligibleRuns = Number(row.dr_eligible_runs ?? 0);
+
+  const metrics = computeRollupMetrics({
+    totalRuns,
+    evaluatedRuns,
+    completedRuns,
+    onTime1mRuns: Number(row.on_time_1m_runs ?? 0),
+    onTime3mRuns: Number(row.on_time_3m_runs ?? 0),
+    onTime5mRuns: Number(row.on_time_5m_runs ?? 0),
+    ppmRuns: Number(row.ppm_runs ?? 0),
+    totalDelayMin,
+    cancelledRuns,
+    partCancelledRuns,
+    drEligibleRuns,
+  });
+
+  return {
+    routeId: Number(row.route_id),
+    slug: String(row.slug),
+    originName: displayStationName(originTiploc, row.origin_name),
+    destName: displayStationName(destTiploc, row.dest_name),
+    originCrs: origin.crs ?? (row.origin_crs ? String(row.origin_crs) : null),
+    destCrs: dest.crs ?? (row.dest_crs ? String(row.dest_crs) : null),
+    isCircular: Boolean(row.is_circular) || originTiploc === destTiploc,
+    tocCode,
+    operatorName: op.name,
+    operatorShortName: op.shortName,
+    delayRepayThresholdMin: op.delayRepayMin,
+    totalRuns,
+    evaluatedRuns,
+    delayedRuns: Number(row.delayed_runs ?? 0),
+    totalDelayMin,
+    avgDelayMin: metrics.avgDelayMin,
+    maxDelayMin: Number(row.max_delay_min ?? 0),
+    cancelledRuns,
+    partCancelledRuns,
+    cancelRatePct: metrics.cancelRatePct,
+    onTime1mPct: metrics.onTime1mPct,
+    onTime3mPct: metrics.onTime3mPct,
+    onTime5mPct: metrics.onTime5mPct,
+    ppmPct: metrics.ppmPct,
+    dr15Runs: Number(row.dr15_runs ?? 0),
+    dr30Runs: Number(row.dr30_runs ?? 0),
+    dr60Runs: Number(row.dr60_runs ?? 0),
+    drEligibleRuns,
+    avgDurationMin:
+      row.avg_duration_min != null ? Number(row.avg_duration_min) : null,
+    avgScheduledDurationMin:
+      row.avg_scheduled_duration_min != null
+        ? Number(row.avg_scheduled_duration_min)
+        : null,
+    avgCarriages:
+      row.avg_carriages != null ? Number(row.avg_carriages) : null,
+    avgSeats: row.avg_seats != null ? Number(row.avg_seats) : null,
+  };
 }
 
 export async function getOperatorLeaderboard(
@@ -437,24 +582,29 @@ export async function getOperatorLeaderboard(
 
   const orderSql =
     sortBy === "cancelled"
-      ? sql`ORDER BY (SUM(cancelled_runs)::float / GREATEST(SUM(total_runs), 1)) DESC, SUM(cancelled_runs) DESC`
+      ? sql`ORDER BY ((SUM(cancelled_runs) + 0.5 * SUM(part_cancelled_runs))::float / GREATEST(SUM(evaluated_runs), 1)) DESC, SUM(cancelled_runs) DESC`
       : sortBy === "delayed"
-        ? sql`ORDER BY (SUM(total_delay_min)::float / GREATEST(SUM(total_runs) - SUM(cancelled_runs), 1)) DESC`
+        ? sql`ORDER BY (SUM(total_delay_min)::float / GREATEST(SUM(completed_runs), 1)) DESC`
         : sortBy === "delay_repay"
           ? sql`ORDER BY SUM(dr_eligible_runs) DESC`
-          : sql`ORDER BY (SUM(on_time_3m_runs)::float / GREATEST(SUM(total_runs), 1)) DESC, SUM(total_runs) DESC`;
+          : sql`ORDER BY (SUM(ppm_runs)::float / GREATEST(SUM(evaluated_runs), 1)) DESC, SUM(evaluated_runs) DESC`;
 
   try {
     const res = await db.execute(sql`
       SELECT
         toc_code,
         SUM(total_runs)::int AS total_runs,
+        SUM(evaluated_runs)::int AS evaluated_runs,
+        SUM(completed_runs)::int AS completed_runs,
         SUM(delayed_runs)::int AS delayed_runs,
         SUM(total_delay_min)::int AS total_delay_min,
         MAX(max_delay_min)::int AS max_delay_min,
         SUM(cancelled_runs)::int AS cancelled_runs,
+        SUM(part_cancelled_runs)::int AS part_cancelled_runs,
+        SUM(on_time_1m_runs)::int AS on_time_1m_runs,
         SUM(on_time_3m_runs)::int AS on_time_3m_runs,
         SUM(on_time_5m_runs)::int AS on_time_5m_runs,
+        SUM(ppm_runs)::int AS ppm_runs,
         SUM(dr15_runs)::int AS dr15_runs,
         SUM(dr30_runs)::int AS dr30_runs,
         SUM(dr60_runs)::int AS dr60_runs,
@@ -463,8 +613,9 @@ export async function getOperatorLeaderboard(
         ROUND(AVG(avg_loading_pct))::int AS avg_loading_pct
       FROM daily_operator_stats
       WHERE stat_date >= ${cutoff}
+        AND toc_code <> 'UNK'
       GROUP BY toc_code
-      HAVING SUM(total_runs) >= 1
+      HAVING SUM(evaluated_runs) >= 1
       ${orderSql}
     `);
 
@@ -472,27 +623,49 @@ export async function getOperatorLeaderboard(
       const tocCode = String(row.toc_code);
       const op = resolveOperator(tocCode);
       const totalRuns = Number(row.total_runs ?? 0);
+      const evaluatedRuns = Number(row.evaluated_runs ?? 0);
+      const completedRuns = Number(row.completed_runs ?? 0);
       const cancelledRuns = Number(row.cancelled_runs ?? 0);
-      const nonCancelled = Math.max(totalRuns - cancelledRuns, 1);
+      const partCancelledRuns = Number(row.part_cancelled_runs ?? 0);
       const totalDelayMin = Number(row.total_delay_min ?? 0);
+      const drEligibleRuns = Number(row.dr_eligible_runs ?? 0);
+
+      const metrics = computeRollupMetrics({
+        totalRuns,
+        evaluatedRuns,
+        completedRuns,
+        onTime1mRuns: Number(row.on_time_1m_runs ?? 0),
+        onTime3mRuns: Number(row.on_time_3m_runs ?? 0),
+        onTime5mRuns: Number(row.on_time_5m_runs ?? 0),
+        ppmRuns: Number(row.ppm_runs ?? 0),
+        totalDelayMin,
+        cancelledRuns,
+        partCancelledRuns,
+        drEligibleRuns,
+      });
 
       return {
         tocCode,
         name: op.name,
         shortName: op.shortName,
         delayRepayMin: op.delayRepayMin,
+        ppmThresholdMin: op.ppmThresholdMin,
         totalRuns,
+        evaluatedRuns,
         delayedRuns: Number(row.delayed_runs ?? 0),
-        avgDelayMin: Number((totalDelayMin / nonCancelled).toFixed(1)),
+        avgDelayMin: metrics.avgDelayMin,
         maxDelayMin: Number(row.max_delay_min ?? 0),
         cancelledRuns,
-        cancelRatePct: Number(((cancelledRuns / Math.max(totalRuns, 1)) * 100).toFixed(1)),
-        onTime3mPct: Number(((Number(row.on_time_3m_runs ?? 0) / Math.max(totalRuns, 1)) * 100).toFixed(1)),
-        onTime5mPct: Number(((Number(row.on_time_5m_runs ?? 0) / Math.max(totalRuns, 1)) * 100).toFixed(1)),
+        partCancelledRuns,
+        cancelRatePct: metrics.cancelRatePct,
+        onTime1mPct: metrics.onTime1mPct,
+        onTime3mPct: metrics.onTime3mPct,
+        onTime5mPct: metrics.onTime5mPct,
+        ppmPct: metrics.ppmPct,
         dr15Runs: Number(row.dr15_runs ?? 0),
         dr30Runs: Number(row.dr30_runs ?? 0),
         dr60Runs: Number(row.dr60_runs ?? 0),
-        drEligibleRuns: Number(row.dr_eligible_runs ?? 0),
+        drEligibleRuns,
         loadingReportedRuns: Number(row.loading_reported_runs ?? 0),
         avgLoadingPct:
           row.avg_loading_pct != null ? Number(row.avg_loading_pct) : null,
@@ -533,6 +706,8 @@ export async function getMostDelayedServices(
       FROM service_runs sr
       LEFT JOIN routes r ON r.id = sr.route_id
       WHERE sr.service_date >= ${cutoff}
+        AND sr.toc_code <> 'UNK'
+        AND sr.actual_arrival IS NOT NULL
         AND sr.delay_min IS NOT NULL
         AND sr.delay_min > 0
         AND NOT sr.is_cancelled
@@ -591,6 +766,7 @@ export async function getReasonBreakdown(
             SELECT cancel_reason_code AS code, COUNT(*)::int AS cnt
             FROM service_runs
             WHERE service_date >= ${cutoff}
+              AND toc_code <> 'UNK'
               AND cancel_reason_code IS NOT NULL
               AND (is_cancelled OR is_part_cancelled)
             GROUP BY cancel_reason_code
@@ -601,7 +777,9 @@ export async function getReasonBreakdown(
             SELECT late_reason_code AS code, COUNT(*)::int AS cnt
             FROM service_runs
             WHERE service_date >= ${cutoff}
+              AND toc_code <> 'UNK'
               AND late_reason_code IS NOT NULL
+              AND actual_arrival IS NOT NULL
               AND COALESCE(delay_min, 0) > 0
             GROUP BY late_reason_code
             ORDER BY cnt DESC
@@ -645,8 +823,13 @@ export async function getJourneyDurationLeaderboard(
   const minRuns = await getAdaptiveMinRuns();
   const orderSql =
     direction === "longest"
-      ? sql`ORDER BY ROUND(AVG(d.avg_duration_min)) DESC, MAX(d.max_duration_min) DESC`
-      : sql`ORDER BY ROUND(AVG(d.avg_duration_min)) ASC, MIN(d.min_duration_min) ASC`;
+      ? sql`ORDER BY COALESCE(ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int, ROUND(AVG(d.avg_scheduled_duration_min))::int) DESC, MAX(d.max_duration_min) DESC`
+      : sql`ORDER BY COALESCE(ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int, ROUND(AVG(d.avg_scheduled_duration_min))::int) ASC, MIN(d.min_duration_min) ASC`;
+
+  const circularFilter =
+    direction === "shortest"
+      ? sql`AND NOT r.is_circular AND r.origin_tiploc <> r.dest_tiploc`
+      : sql``;
 
   try {
     const res = await db.execute(sql`
@@ -659,18 +842,27 @@ export async function getJourneyDurationLeaderboard(
         r.dest_name,
         r.origin_crs,
         r.dest_crs,
+        r.is_circular,
         MAX(d.toc_code) AS toc_code,
         SUM(d.total_runs)::int AS total_runs,
-        ROUND(AVG(d.avg_duration_min))::int AS avg_duration_min,
+        COALESCE(
+          ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
+          ROUND(AVG(d.avg_scheduled_duration_min))::int
+        ) AS avg_duration_min,
+        ROUND(AVG(d.avg_scheduled_duration_min))::int AS avg_scheduled_duration_min,
         MIN(d.min_duration_min)::int AS min_duration_min,
         MAX(d.max_duration_min)::int AS max_duration_min
       FROM daily_route_stats d
       INNER JOIN routes r ON r.id = d.route_id
       WHERE d.stat_date >= ${cutoff}
-        AND d.avg_duration_min IS NOT NULL
-        AND d.avg_duration_min > 0
-      GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs
+        AND (d.duration_runs > 0 OR d.avg_scheduled_duration_min > 0)
+        ${circularFilter}
+      GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
       HAVING SUM(d.total_runs) >= ${minRuns}
+        AND COALESCE(
+          ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
+          ROUND(AVG(d.avg_scheduled_duration_min))::int
+        ) > 0
       ${orderSql}
       LIMIT ${limit}
     `);
@@ -682,6 +874,7 @@ export async function getJourneyDurationLeaderboard(
       const destTiploc = String(row.dest_tiploc ?? "");
       const origin = resolveStation(originTiploc);
       const dest = resolveStation(destTiploc);
+      const avgDuration = Number(row.avg_duration_min ?? 0);
       return {
         routeId: Number(row.route_id),
         slug: String(row.slug),
@@ -689,12 +882,17 @@ export async function getJourneyDurationLeaderboard(
         destName: displayStationName(destTiploc, row.dest_name),
         originCrs: origin.crs ?? (row.origin_crs ? String(row.origin_crs) : null),
         destCrs: dest.crs ?? (row.dest_crs ? String(row.dest_crs) : null),
+        isCircular: Boolean(row.is_circular) || originTiploc === destTiploc,
         tocCode,
         operatorShortName: op.shortName,
         totalRuns: Number(row.total_runs ?? 0),
-        avgDurationMin: Number(row.avg_duration_min ?? 0),
-        minDurationMin: Number(row.min_duration_min ?? row.avg_duration_min ?? 0),
-        maxDurationMin: Number(row.max_duration_min ?? row.avg_duration_min ?? 0),
+        avgDurationMin: avgDuration,
+        avgScheduledDurationMin:
+          row.avg_scheduled_duration_min != null
+            ? Number(row.avg_scheduled_duration_min)
+            : null,
+        minDurationMin: Number(row.min_duration_min ?? avgDuration),
+        maxDurationMin: Number(row.max_duration_min ?? avgDuration),
       };
     });
   } catch {
@@ -708,10 +906,6 @@ export async function getTrainSizeLeaderboard(
   limit = 20,
 ): Promise<TrainSizeRow[]> {
   const cutoff = getCutoffDateStr(window);
-  const orderSql =
-    order === "biggest"
-      ? sql`ORDER BY sr.carriage_count DESC, COALESCE(sr.total_seats, 0) DESC, sr.service_date DESC`
-      : sql`ORDER BY sr.carriage_count ASC, COALESCE(sr.total_seats, 999999) ASC, sr.service_date DESC`;
 
   try {
     const res = await db.execute(sql`
@@ -734,6 +928,7 @@ export async function getTrainSizeLeaderboard(
       FROM service_runs sr
       LEFT JOIN routes r ON r.id = sr.route_id
       WHERE sr.service_date >= ${cutoff}
+        AND sr.toc_code <> 'UNK'
         AND sr.carriage_count IS NOT NULL
         AND sr.carriage_count > 0
       ORDER BY sr.uid, sr.carriage_count, sr.total_seats, sr.service_date DESC
@@ -776,7 +971,6 @@ export async function getTrainSizeLeaderboard(
       return order === "biggest" ? seatB - seatA : seatA - seatB;
     });
 
-    void orderSql;
     return rows.slice(0, limit);
   } catch {
     return [];
@@ -792,9 +986,14 @@ export async function getFleetReliabilityLeaderboard(
       SELECT
         train_class,
         SUM(total_runs)::int AS total_runs,
+        SUM(evaluated_runs)::int AS evaluated_runs,
+        SUM(completed_runs)::int AS completed_runs,
+        SUM(on_time_1m_runs)::int AS on_time_1m_runs,
         SUM(on_time_3m_runs)::int AS on_time_3m_runs,
+        SUM(ppm_runs)::int AS ppm_runs,
         SUM(total_delay_min)::int AS total_delay_min,
         SUM(cancelled_runs)::int AS cancelled_runs,
+        SUM(part_cancelled_runs)::int AS part_cancelled_runs,
         SUM(dr15_runs)::int AS dr15_runs,
         ROUND(AVG(avg_carriages))::int AS avg_carriages,
         ROUND(AVG(avg_seats))::int AS avg_seats,
@@ -818,9 +1017,26 @@ export async function getFleetReliabilityLeaderboard(
 
     return (res.rows as Array<Record<string, unknown>>).map((row) => {
       const totalRuns = Number(row.total_runs ?? 0);
+      const evaluatedRuns = Number(row.evaluated_runs ?? 0);
+      const completedRuns = Number(row.completed_runs ?? 0);
       const cancelledRuns = Number(row.cancelled_runs ?? 0);
-      const nonCancelled = Math.max(totalRuns - cancelledRuns, 1);
+      const partCancelledRuns = Number(row.part_cancelled_runs ?? 0);
       const totalDelayMin = Number(row.total_delay_min ?? 0);
+      const dr15Runs = Number(row.dr15_runs ?? 0);
+
+      const metrics = computeRollupMetrics({
+        totalRuns,
+        evaluatedRuns,
+        completedRuns,
+        onTime1mRuns: Number(row.on_time_1m_runs ?? 0),
+        onTime3mRuns: Number(row.on_time_3m_runs ?? 0),
+        onTime5mRuns: 0,
+        ppmRuns: Number(row.ppm_runs ?? 0),
+        totalDelayMin,
+        cancelledRuns,
+        partCancelledRuns,
+        drEligibleRuns: dr15Runs,
+      });
 
       return {
         trainClass: String(row.train_class),
@@ -831,15 +1047,14 @@ export async function getFleetReliabilityLeaderboard(
           ? (row.toc_codes as string[])
           : [],
         totalRuns,
-        onTime3mPct: Number(
-          ((Number(row.on_time_3m_runs ?? 0) / Math.max(totalRuns, 1)) * 100).toFixed(1),
-        ),
-        avgDelayMin: Number((totalDelayMin / nonCancelled).toFixed(1)),
+        evaluatedRuns,
+        onTime3mPct: metrics.onTime3mPct,
+        ppmPct: metrics.ppmPct,
+        avgDelayMin: metrics.avgDelayMin,
         cancelledRuns,
-        cancelRatePct: Number(
-          ((cancelledRuns / Math.max(totalRuns, 1)) * 100).toFixed(1),
-        ),
-        dr15Runs: Number(row.dr15_runs ?? 0),
+        partCancelledRuns,
+        cancelRatePct: metrics.cancelRatePct,
+        dr15Runs,
         avgCarriages:
           row.avg_carriages != null ? Number(row.avg_carriages) : null,
         avgSeats: row.avg_seats != null ? Number(row.avg_seats) : null,
@@ -877,6 +1092,7 @@ export async function getLiveLoadingServices(
       FROM service_runs sr
       LEFT JOIN routes r ON r.id = sr.route_id
       WHERE sr.live_loading_pct IS NOT NULL
+        AND sr.toc_code <> 'UNK'
       ORDER BY sr.live_loading_updated_at DESC NULLS LAST, sr.live_loading_pct DESC
       LIMIT ${limit}
     `);
@@ -1030,7 +1246,12 @@ export async function getLatestDisruptions(
         r.dest_name
       FROM service_runs sr
       LEFT JOIN routes r ON r.id = sr.route_id
-      WHERE (sr.is_cancelled OR sr.is_part_cancelled OR COALESCE(sr.delay_min, 0) >= 15)
+      WHERE sr.toc_code <> 'UNK'
+        AND (
+          sr.is_cancelled
+          OR sr.is_part_cancelled
+          OR (sr.actual_arrival IS NOT NULL AND COALESCE(sr.delay_min, 0) >= 15)
+        )
       ORDER BY sr.service_date DESC, sr.scheduled_departure DESC NULLS LAST
       LIMIT ${limit}
     `);
@@ -1151,7 +1372,11 @@ export async function getNetworkRecords(
             destName: topDr.destName,
             drEligibleRuns: topDr.drEligibleRuns,
             drEligiblePct: Number(
-              ((topDr.drEligibleRuns / Math.max(topDr.totalRuns, 1)) * 100).toFixed(1),
+              (
+                (topDr.drEligibleRuns /
+                  Math.max(topDr.evaluatedRuns, 1)) *
+                100
+              ).toFixed(1),
             ),
           }
         : null,
@@ -1207,6 +1432,7 @@ export async function getPopularQuickLinks(): Promise<
         SELECT r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
+        WHERE NOT r.is_circular AND r.origin_tiploc <> r.dest_tiploc
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 3

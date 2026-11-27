@@ -13,6 +13,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
+    "db:repair": "tsx scripts/repair-data.ts",
     "db:seed-sample": "tsx scripts/seed-sample.ts",
     "data:build-stations": "node scripts/build-stations.mjs"
   },

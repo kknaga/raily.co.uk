@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { desc, sql } from "drizzle-orm";
+import { desc, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { routes } from "@/db/schema";
 import { trainClassToSlug } from "@/lib/format";
@@ -42,6 +42,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       db
         .select({ slug: routes.slug })
         .from(routes)
+        .where(or(ne(routes.originTiploc, routes.destTiploc), routes.isCircular))
         .orderBy(desc(routes.id))
         .limit(1000),
       db.execute(sql`

@@ -11,6 +11,7 @@ import {
 import {
   backfillStoredStationNames,
   flushBatchToDb,
+  hydrateActiveServicesFromDb,
   updateHeartbeat,
 } from "./flusher";
 import { TrainStateStore } from "./state-store";
@@ -70,6 +71,14 @@ async function run(): Promise<void> {
   });
 
   const store = new TrainStateStore();
+  try {
+    const hydratedCount = await hydrateActiveServicesFromDb(store);
+    console.log(
+      `[worker] Hydrated ${hydratedCount} active/recent services from PostgreSQL.`,
+    );
+  } catch (err) {
+    console.warn("[worker] Startup hydration skipped:", err);
+  }
   let darwinMessages = 0;
   let consistMessages = 0;
   let lastDarwinAt: Date | null = null;

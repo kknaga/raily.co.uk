@@ -25,7 +25,7 @@ export async function generateMetadata({
   }
 
   const title = `${profile.route.originName} to ${profile.route.destName} Train Delays & Reliability`;
-  const description = `Punctuality (${profile.summary.onTime3mPct}% on time), average delay (${profile.summary.avgDelayMin}m), cancellation rate (${profile.summary.cancelRatePct}%), Delay Repay eligibility, and recent trains from ${profile.route.originName} to ${profile.route.destName}.`;
+  const description = `Punctuality (${profile.summary.ppmPct}% PPM, ${profile.summary.onTime3mPct}% within 3m), average delay (${profile.summary.avgDelayMin}m), cancellation rate (${profile.summary.cancelRatePct}%), Delay Repay eligibility, and recent trains from ${profile.route.originName} to ${profile.route.destName}.`;
 
   return {
     title,
@@ -140,6 +140,14 @@ export default async function RouteProfilePage({
                 {primaryOperator.name}
               </Link>
             </span>
+            {route.isCircular ? (
+              <>
+                <span>·</span>
+                <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-xs font-medium text-[var(--text-primary)]">
+                  Circular route
+                </span>
+              </>
+            ) : null}
             {summary.commonClasses.length > 0 ? (
               <>
                 <span>·</span>
@@ -179,17 +187,17 @@ export default async function RouteProfilePage({
       {/* KPIs */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
-          label="On Time (≤3m)"
-          value={`${summary.onTime3mPct.toFixed(1)}%`}
-          tone={summary.onTime3mPct >= 80 ? "good" : "default"}
-          barPct={summary.onTime3mPct}
-          subtext={`${summary.onTime5mPct.toFixed(1)}% within 5m · ${summary.totalRuns} services`}
+          label={`PPM (≤${primaryOperator.ppmThresholdMin === 10 ? 9 : 4}m)`}
+          value={`${summary.ppmPct.toFixed(1)}%`}
+          tone={summary.ppmPct >= 85 ? "good" : "default"}
+          barPct={summary.ppmPct}
+          subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.evaluatedRuns.toLocaleString()} concluded`}
         />
         <MetricCard
           label="Average Delay"
           value={`${summary.avgDelayMin.toFixed(1)} min`}
           tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
-          subtext={`Worst delay: +${summary.maxDelayMin}m · Cancelled: ${summary.cancelRatePct.toFixed(1)}%`}
+          subtext={`Worst: +${summary.maxDelayMin}m · Cancelled: ${summary.cancelRatePct.toFixed(1)}% (${summary.cancelledRuns} full${summary.partCancelledRuns > 0 ? `, ${summary.partCancelledRuns} part` : ""})`}
         />
         <MetricCard
           label="Delay Repay Eligible"
@@ -201,11 +209,17 @@ export default async function RouteProfilePage({
         <MetricCard
           label="Typical Journey & Size"
           value={formatDuration(summary.avgDurationMin)}
-          subtext={
+          subtext={[
+            summary.avgScheduledDurationMin != null &&
+            summary.avgScheduledDurationMin !== summary.avgDurationMin
+              ? `Sched ${formatDuration(summary.avgScheduledDurationMin)}`
+              : null,
             summary.avgCarriages
               ? `${summary.avgCarriages} carriages${summary.avgSeats ? ` · ${summary.avgSeats} seats` : ""}`
-              : "Train formation data pending"
-          }
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "Train formation data pending"}
         />
       </section>
 

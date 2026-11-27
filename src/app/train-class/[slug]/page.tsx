@@ -23,7 +23,7 @@ export async function generateMetadata({
 
   return {
     title: `${profile.trainClass} Reliability, Seating & Routes`,
-    description: `${profile.trainClass} performance across UK rail: ${profile.summary.onTime3mPct}% on time, ${profile.summary.avgDelayMin}m average delay, carriage capacity, and routes served.`,
+    description: `${profile.trainClass} performance across UK rail: ${profile.summary.ppmPct}% PPM (${profile.summary.onTime3mPct}% within 3m), ${profile.summary.avgDelayMin}m average delay, carriage capacity, and routes served.`,
   };
 }
 
@@ -69,17 +69,17 @@ export default async function TrainClassPage({
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
-          label="On Time (≤3m)"
-          value={`${summary.onTime3mPct.toFixed(1)}%`}
-          tone={summary.onTime3mPct >= 80 ? "good" : "default"}
-          barPct={summary.onTime3mPct}
-          subtext={`${summary.totalRuns.toLocaleString()} tracked services`}
+          label="PPM Punctuality"
+          value={`${summary.ppmPct.toFixed(1)}%`}
+          tone={summary.ppmPct >= 85 ? "good" : "default"}
+          barPct={summary.ppmPct}
+          subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.evaluatedRuns.toLocaleString()} concluded`}
         />
         <MetricCard
           label="Average Delay"
           value={`${summary.avgDelayMin.toFixed(1)} min`}
           tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
-          subtext={`Cancelled: ${summary.cancelRatePct.toFixed(1)}% (${summary.cancelledRuns})`}
+          subtext={`Cancelled: ${summary.cancelRatePct.toFixed(1)}% (${summary.cancelledRuns} full${summary.partCancelledRuns > 0 ? `, ${summary.partCancelledRuns} part` : ""})`}
         />
         <MetricCard
           label="Typical Formation"

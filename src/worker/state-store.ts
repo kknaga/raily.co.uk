@@ -1,9 +1,11 @@
 import type { CoachLoadingEntry } from "@/db/schema";
 import type { ParsedConsistAllocation } from "@/lib/feeds/consist-parser";
-import type {
-  DarwinScheduleEvent,
-  DarwinTrainStatusEvent,
-  ParsedDarwinEvents,
+import {
+  parseDarwinTime,
+  type DarwinLocationUpdate,
+  type DarwinScheduleEvent,
+  type DarwinTrainStatusEvent,
+  type ParsedDarwinEvents,
 } from "@/lib/feeds/darwin-parser";
 import { computeDelayRepay } from "@/lib/rail/operators";
 
@@ -54,7 +56,8 @@ export interface ActiveServiceState {
   liveLoadingTiploc: string | null;
   liveLoadingUpdatedAt: Date | null;
   status: "scheduled" | "running" | "completed" | "cancelled";
-  stops: Map<string, ActiveStopState>;
+  stops: ActiveStopState[];
+  stopsReplaced: boolean;
   deactivated: boolean;
   lastUpdatedAt: Date;
 }
@@ -63,6 +66,10 @@ export interface DrainedBatch {
   services: ActiveServiceState[];
   consists: ParsedConsistAllocation[];
 }
+
+const MAX_PENDING_TS_RIDS = 5000;
+const MAX_PENDING_TS_EVENTS_PER_RID = 20;
+const PENDING_TS_TTL_MS = 30 * 60_000;
 
 function diffMinutes(actual: Date | null, scheduled: Date | null): number | null {
   if (!actual || !scheduled) return null;
@@ -79,10 +86,94 @@ function buildJoinKey(
   return `${serviceDate}|${headcode.toUpperCase()}|${originTiploc.toUpperCase()}|${destTiploc.toUpperCase()}`;
 }
 
+function findBestPreviousStop(
+  prevStops: ActiveStopState[],
+  usedIndices: Set<number>,
+  tiploc: string,
+  stopType: "OR" | "IP" | "DT",
+  schedTime: Date | null,
+): ActiveStopState | null {
+  let bestIdx = -1;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < prevStops.length; i++) {
+    if (usedIndices.has(i)) continue;
+    const prev = prevStops[i];
+    if (prev.tiploc !== tiploc) continue;
+
+    let score = prev.stopType === stopType ? 0 : 1_000_000;
+    const prevTime = prev.scheduledDep ?? prev.scheduledArr;
+    if (schedTime && prevTime) {
+      score += Math.abs(schedTime.getTime() - prevTime.getTime()) / 1000;
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+
+  if (bestIdx >= 0) {
+    usedIndices.add(bestIdx);
+    return prevStops[bestIdx];
+  }
+  return null;
+}
+
+function findMatchingStop(
+  svc: ActiveServiceState,
+  loc: DarwinLocationUpdate,
+): ActiveStopState | null {
+  const candidates = svc.stops.filter((s) => s.tiploc === loc.tiploc);
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+
+  const anchor = svc.scheduledDeparture;
+  const locSched =
+    parseDarwinTime(svc.serviceDate, loc.scheduledDepRaw, anchor) ??
+    parseDarwinTime(svc.serviceDate, loc.scheduledArrRaw, anchor) ??
+    loc.scheduledDep ??
+    loc.scheduledArr;
+
+  if (locSched) {
+    let best: ActiveStopState | null = null;
+    let bestDiff = Number.POSITIVE_INFINITY;
+    for (const c of candidates) {
+      const cTime = c.scheduledDep ?? c.scheduledArr;
+      if (!cTime) continue;
+      const diff = Math.abs(cTime.getTime() - locSched.getTime());
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = c;
+      }
+    }
+    if (best && bestDiff <= 20 * 60_000) {
+      return best;
+    }
+  }
+
+  // Fallback for circular routes (same TIPLOC at OR and DT) using arr/dep presence
+  const hasArr = Boolean(loc.scheduledArrRaw || loc.actualArrRaw || loc.estimatedArrRaw);
+  const hasDep = Boolean(loc.scheduledDepRaw || loc.actualDepRaw || loc.estimatedDepRaw);
+  if (hasDep && !hasArr) {
+    const orStop = candidates.find((c) => c.stopType === "OR");
+    if (orStop) return orStop;
+  }
+  if (hasArr && !hasDep) {
+    const dtStop = candidates.find((c) => c.stopType === "DT");
+    if (dtStop) return dtStop;
+  }
+
+  return candidates[0];
+}
+
 export class TrainStateStore {
   private readonly services = new Map<string, ActiveServiceState>();
   private readonly ridByJoinKey = new Map<string, string>();
   private readonly pendingConsists = new Map<string, ParsedConsistAllocation>();
+  private readonly pendingTsByRid = new Map<
+    string,
+    { events: DarwinTrainStatusEvent[]; firstSeenMs: number }
+  >();
   private readonly dirtyRids = new Set<string>();
   private readonly dirtyConsists = new Map<string, ParsedConsistAllocation>();
 
@@ -94,15 +185,40 @@ export class TrainStateStore {
     return this.dirtyRids.size + this.dirtyConsists.size;
   }
 
+  get pendingTsCount(): number {
+    return this.pendingTsByRid.size;
+  }
+
   getService(rid: string): ActiveServiceState | undefined {
     return this.services.get(rid);
+  }
+
+  /**
+   * Hydrates an existing service from database storage on worker startup so
+   * incoming Darwin TS updates match their schedules immediately after restarts.
+   */
+  hydrateService(svc: ActiveServiceState): void {
+    this.services.set(svc.rid, svc);
+    const joinKey = buildJoinKey(
+      svc.serviceDate,
+      svc.headcode,
+      svc.originTiploc,
+      svc.destTiploc,
+    );
+    if (joinKey) {
+      this.ridByJoinKey.set(joinKey, svc.rid);
+    }
   }
 
   applyDarwinEvents(events: ParsedDarwinEvents): void {
     const now = events.messageTs;
 
     for (const sched of events.schedules) {
-      if (!sched.isPassenger || sched.stops.length === 0) continue;
+      if (sched.deleted) {
+        this.applyDeletedSchedule(sched, now);
+        continue;
+      }
+      if (!sched.isPassenger || sched.stops.length < 2) continue;
       this.applySchedule(sched, now);
     }
 
@@ -134,7 +250,7 @@ export class TrainStateStore {
       svc.liveLoadingUpdatedAt = now;
 
       if (loading.tiploc && loading.totalLoadingPct != null) {
-        const stop = svc.stops.get(loading.tiploc);
+        const stop = svc.stops.find((s) => s.tiploc === loading.tiploc);
         if (stop) {
           stop.loadingPct = loading.totalLoadingPct;
         }
@@ -147,9 +263,7 @@ export class TrainStateStore {
       const svc = this.services.get(rid);
       if (svc) {
         svc.deactivated = true;
-        if (svc.status === "running" || svc.status === "scheduled") {
-          svc.status = svc.isCancelled ? "cancelled" : "completed";
-        }
+        this.recomputeServiceMetrics(svc);
         svc.lastUpdatedAt = now;
         this.dirtyRids.add(rid);
       }
@@ -194,36 +308,70 @@ export class TrainStateStore {
     svc.defectCount = alloc.defectCount;
   }
 
+  private applyDeletedSchedule(sched: DarwinScheduleEvent, now: Date): void {
+    const svc = this.services.get(sched.rid);
+    if (!svc) {
+      this.pendingTsByRid.delete(sched.rid);
+      return;
+    }
+    for (const stop of svc.stops) {
+      stop.isCancelled = true;
+    }
+    if (sched.cancelReasonCode != null) {
+      svc.cancelReasonCode = sched.cancelReasonCode;
+    }
+    svc.isCancelled = true;
+    svc.isPartCancelled = false;
+    svc.status = "cancelled";
+    svc.stopsReplaced = true;
+    this.recomputeServiceMetrics(svc);
+    svc.lastUpdatedAt = now;
+    this.dirtyRids.add(svc.rid);
+  }
+
   private applySchedule(sched: DarwinScheduleEvent, now: Date): void {
     const first = sched.stops[0];
     const last = sched.stops[sched.stops.length - 1];
     const originTiploc = first.tiploc;
     const destTiploc = last.tiploc;
 
-    const existing = this.services.get(sched.rid);
-    const stops = existing?.stops ?? new Map<string, ActiveStopState>();
+    // A circular route must have at least 3 calling points (e.g. OR -> IP -> DT)
+    if (originTiploc === destTiploc && sched.stops.length < 3) {
+      return;
+    }
 
-    for (const s of sched.stops) {
-      const prev = stops.get(s.tiploc);
-      stops.set(s.tiploc, {
+    const existing = this.services.get(sched.rid);
+    const prevStops = existing?.stops ?? [];
+    const usedPrevIndices = new Set<number>();
+
+    const nextStops: ActiveStopState[] = sched.stops.map((s) => {
+      const prev = findBestPreviousStop(
+        prevStops,
+        usedPrevIndices,
+        s.tiploc,
+        s.stopType,
+        s.scheduledDep ?? s.scheduledArr,
+      );
+      const actualArr = prev?.actualArr ?? null;
+      const actualDep = prev?.actualDep ?? null;
+      return {
         stopSeq: s.stopSeq,
         tiploc: s.tiploc,
         stopType: s.stopType,
         scheduledArr: s.scheduledArr,
         scheduledDep: s.scheduledDep,
-        actualArr: prev?.actualArr ?? null,
-        actualDep: prev?.actualDep ?? null,
-        delayArrMin: prev?.delayArrMin ?? null,
-        delayDepMin: prev?.delayDepMin ?? null,
+        actualArr,
+        actualDep,
+        delayArrMin: diffMinutes(actualArr, s.scheduledArr ?? s.scheduledDep),
+        delayDepMin: diffMinutes(actualDep, s.scheduledDep ?? s.scheduledArr),
         platform: prev?.platform ?? null,
-        isCancelled: s.isCancelled || (prev?.isCancelled ?? false),
+        isCancelled: s.isCancelled,
         loadingPct: prev?.loadingPct ?? null,
-      });
-    }
+      };
+    });
 
-    const allCancelled =
-      sched.stops.length > 0 && sched.stops.every((s) => s.isCancelled);
-    const anyCancelled = sched.stops.some((s) => s.isCancelled);
+    const allCancelled = nextStops.every((s) => s.isCancelled);
+    const anyCancelled = nextStops.some((s) => s.isCancelled);
 
     const svc: ActiveServiceState = existing ?? {
       rid: sched.rid,
@@ -257,45 +405,67 @@ export class TrainStateStore {
       liveLoadingTiploc: null,
       liveLoadingUpdatedAt: null,
       status: allCancelled ? "cancelled" : "scheduled",
-      stops,
+      stops: nextStops,
+      stopsReplaced: true,
       deactivated: false,
       lastUpdatedAt: now,
     };
 
+    const oldJoinKey = existing
+      ? buildJoinKey(
+          existing.serviceDate,
+          existing.headcode,
+          existing.originTiploc,
+          existing.destTiploc,
+        )
+      : null;
+
     svc.uid = sched.uid;
     svc.headcode = sched.headcode ?? svc.headcode;
-    svc.tocCode = sched.tocCode;
+    svc.tocCode = sched.tocCode !== "UNK" ? sched.tocCode : svc.tocCode;
     svc.originTiploc = originTiploc;
     svc.destTiploc = destTiploc;
     svc.scheduledDeparture =
       first.scheduledDep ?? first.scheduledArr ?? svc.scheduledDeparture;
     svc.scheduledArrival =
       last.scheduledArr ?? last.scheduledDep ?? svc.scheduledArrival;
-    svc.cancelReasonCode = sched.cancelReasonCode ?? svc.cancelReasonCode;
-    if (allCancelled) {
-      svc.isCancelled = true;
-      svc.isPartCancelled = false;
-      svc.status = "cancelled";
-    } else if (anyCancelled) {
-      svc.isPartCancelled = true;
-    }
+    svc.cancelReasonCode =
+      sched.cancelReasonCode ??
+      (allCancelled || anyCancelled ? svc.cancelReasonCode : null);
+    svc.stops = nextStops;
+    svc.stopsReplaced = true;
 
     this.recomputeServiceMetrics(svc);
     svc.lastUpdatedAt = now;
 
     this.services.set(svc.rid, svc);
-    const joinKey = buildJoinKey(
+
+    const newJoinKey = buildJoinKey(
       svc.serviceDate,
       svc.headcode,
       svc.originTiploc,
       svc.destTiploc,
     );
-    if (joinKey) {
-      this.ridByJoinKey.set(joinKey, svc.rid);
-      const pending = this.pendingConsists.get(joinKey);
+    if (oldJoinKey && oldJoinKey !== newJoinKey) {
+      if (this.ridByJoinKey.get(oldJoinKey) === svc.rid) {
+        this.ridByJoinKey.delete(oldJoinKey);
+      }
+    }
+    if (newJoinKey) {
+      this.ridByJoinKey.set(newJoinKey, svc.rid);
+      const pending = this.pendingConsists.get(newJoinKey);
       if (pending) {
         this.mergeConsistIntoService(svc, pending);
-        this.pendingConsists.delete(joinKey);
+        this.pendingConsists.delete(newJoinKey);
+      }
+    }
+
+    // Replay any TS updates that arrived before this schedule
+    const pendingTs = this.pendingTsByRid.get(svc.rid);
+    if (pendingTs) {
+      this.pendingTsByRid.delete(svc.rid);
+      for (const bufferedTs of pendingTs.events) {
+        this.applyTrainStatus(bufferedTs, now);
       }
     }
 
@@ -303,72 +473,28 @@ export class TrainStateStore {
   }
 
   private applyTrainStatus(ts: DarwinTrainStatusEvent, now: Date): void {
-    let svc = this.services.get(ts.rid);
-    if (!svc && ts.locations.length === 0) return;
-
+    const svc = this.services.get(ts.rid);
     if (!svc) {
-      const first = ts.locations[0];
-      const last = ts.locations[ts.locations.length - 1];
-      const stops = new Map<string, ActiveStopState>();
-      ts.locations.forEach((loc, idx) => {
-        stops.set(loc.tiploc, {
-          stopSeq: idx,
-          tiploc: loc.tiploc,
-          stopType:
-            idx === 0
-              ? "OR"
-              : idx === ts.locations.length - 1
-                ? "DT"
-                : "IP",
-          scheduledArr: loc.scheduledArr,
-          scheduledDep: loc.scheduledDep,
-          actualArr: loc.actualArr,
-          actualDep: loc.actualDep,
-          delayArrMin: diffMinutes(loc.actualArr, loc.scheduledArr),
-          delayDepMin: diffMinutes(loc.actualDep, loc.scheduledDep),
-          platform: loc.platform,
-          isCancelled: loc.isCancelled,
-          loadingPct: null,
-        });
-      });
-
-      svc = {
-        rid: ts.rid,
-        uid: ts.uid ?? ts.rid,
-        headcode: null,
-        serviceDate: ts.ssd,
-        tocCode: "UNK",
-        originTiploc: first.tiploc,
-        destTiploc: last.tiploc,
-        scheduledDeparture: first.scheduledDep ?? first.scheduledArr,
-        scheduledArrival: last.scheduledArr ?? last.scheduledDep,
-        actualDeparture: first.actualDep ?? first.actualArr,
-        actualArrival: last.actualArr ?? last.actualDep,
-        delayMin: null,
-        maxDelayMin: null,
-        isCancelled: false,
-        isPartCancelled: false,
-        cancelReasonCode: ts.cancelReasonCode,
-        lateReasonCode: ts.lateReasonCode,
-        delayRepayTier: "none",
-        delayRepayEligible: false,
-        carriageCount: null,
-        totalSeats: null,
-        totalLengthMm: null,
-        fleetId: null,
-        trainClass: null,
-        unitNumbers: null,
-        defectCount: 0,
-        liveLoadingPct: null,
-        liveLoadingCoaches: null,
-        liveLoadingTiploc: null,
-        liveLoadingUpdatedAt: null,
-        status: "running",
-        stops,
-        deactivated: false,
-        lastUpdatedAt: now,
-      };
-      this.services.set(svc.rid, svc);
+      // Never fabricate an orphan service or same-station route from a TS-only update.
+      // Buffer briefly in case the matching schedule arrives shortly after.
+      if (
+        ts.locations.length > 0 ||
+        ts.lateReasonCode != null ||
+        ts.cancelReasonCode != null
+      ) {
+        const existingBuf = this.pendingTsByRid.get(ts.rid);
+        if (existingBuf) {
+          if (existingBuf.events.length < MAX_PENDING_TS_EVENTS_PER_RID) {
+            existingBuf.events.push(ts);
+          }
+        } else if (this.pendingTsByRid.size < MAX_PENDING_TS_RIDS) {
+          this.pendingTsByRid.set(ts.rid, {
+            events: [ts],
+            firstSeenMs: now.getTime(),
+          });
+        }
+      }
+      return;
     }
 
     if (ts.lateReasonCode != null) {
@@ -377,44 +503,93 @@ export class TrainStateStore {
     if (ts.cancelReasonCode != null) {
       svc.cancelReasonCode = ts.cancelReasonCode;
     }
+    if (ts.maxLength != null && ts.maxLength > 0) {
+      if (svc.carriageCount == null || svc.carriageCount < ts.maxLength) {
+        svc.carriageCount = ts.maxLength;
+      }
+    }
 
     for (const loc of ts.locations) {
-      let stop = svc.stops.get(loc.tiploc);
-      if (!stop) {
-        stop = {
-          stopSeq: svc.stops.size,
-          tiploc: loc.tiploc,
-          stopType: "IP",
-          scheduledArr: loc.scheduledArr,
-          scheduledDep: loc.scheduledDep,
-          actualArr: null,
-          actualDep: null,
-          delayArrMin: null,
-          delayDepMin: null,
-          platform: null,
-          isCancelled: loc.isCancelled,
-          loadingPct: null,
-        };
-        svc.stops.set(loc.tiploc, stop);
-      }
-
-      if (loc.scheduledArr) stop.scheduledArr = loc.scheduledArr;
-      if (loc.scheduledDep) stop.scheduledDep = loc.scheduledDep;
-      if (loc.actualArr) {
-        stop.actualArr = loc.actualArr;
-        stop.delayArrMin = diffMinutes(loc.actualArr, stop.scheduledArr);
-      }
-      if (loc.actualDep) {
-        stop.actualDep = loc.actualDep;
-        stop.delayDepMin = diffMinutes(loc.actualDep, stop.scheduledDep);
-      }
-      if (loc.platform) stop.platform = loc.platform;
-      if (loc.isCancelled) stop.isCancelled = true;
       if (loc.length != null && loc.length > 0) {
         if (svc.carriageCount == null || svc.carriageCount < loc.length) {
           svc.carriageCount = loc.length;
         }
       }
+
+      const stop = findMatchingStop(svc, loc);
+      if (!stop) {
+        // Ignore non-schedule operational locations and passing points
+        continue;
+      }
+
+      const stopAnchor =
+        stop.scheduledDep ?? stop.scheduledArr ?? svc.scheduledDeparture;
+
+      if (loc.scheduledArrRaw) {
+        const parsedSchedArr = parseDarwinTime(
+          svc.serviceDate,
+          loc.scheduledArrRaw,
+          stopAnchor,
+        );
+        if (
+          parsedSchedArr &&
+          (!stop.scheduledArr ||
+            Math.abs(parsedSchedArr.getTime() - stop.scheduledArr.getTime()) <=
+              2 * 3600_000)
+        ) {
+          stop.scheduledArr = parsedSchedArr;
+        }
+      }
+      if (loc.scheduledDepRaw) {
+        const parsedSchedDep = parseDarwinTime(
+          svc.serviceDate,
+          loc.scheduledDepRaw,
+          stopAnchor,
+        );
+        if (
+          parsedSchedDep &&
+          (!stop.scheduledDep ||
+            Math.abs(parsedSchedDep.getTime() - stop.scheduledDep.getTime()) <=
+              2 * 3600_000)
+        ) {
+          stop.scheduledDep = parsedSchedDep;
+        }
+      }
+
+      if (loc.arrAtRemoved) {
+        stop.actualArr = null;
+        stop.delayArrMin = null;
+      } else if (loc.isArrActual) {
+        const actualArr = loc.actualArrRaw
+          ? parseDarwinTime(svc.serviceDate, loc.actualArrRaw, stopAnchor)
+          : loc.actualArr;
+        if (actualArr) {
+          stop.actualArr = actualArr;
+          stop.delayArrMin = diffMinutes(
+            actualArr,
+            stop.scheduledArr ?? stop.scheduledDep,
+          );
+        }
+      }
+
+      if (loc.depAtRemoved) {
+        stop.actualDep = null;
+        stop.delayDepMin = null;
+      } else if (loc.isDepActual) {
+        const actualDep = loc.actualDepRaw
+          ? parseDarwinTime(svc.serviceDate, loc.actualDepRaw, stopAnchor)
+          : loc.actualDep;
+        if (actualDep) {
+          stop.actualDep = actualDep;
+          stop.delayDepMin = diffMinutes(
+            actualDep,
+            stop.scheduledDep ?? stop.scheduledArr,
+          );
+        }
+      }
+
+      if (loc.platform) stop.platform = loc.platform;
+      if (loc.isCancelled) stop.isCancelled = true;
     }
 
     this.recomputeServiceMetrics(svc);
@@ -423,55 +598,60 @@ export class TrainStateStore {
   }
 
   private recomputeServiceMetrics(svc: ActiveServiceState): void {
-    const orderedStops = Array.from(svc.stops.values()).sort(
-      (a, b) => a.stopSeq - b.stopSeq,
+    if (svc.stops.length === 0) return;
+
+    const first = svc.stops[0];
+    const last = svc.stops[svc.stops.length - 1];
+
+    const hasAnyActual = svc.stops.some(
+      (s) => s.actualArr != null || s.actualDep != null,
     );
-    if (orderedStops.length === 0) return;
+    const allCancelled = svc.stops.every((s) => s.isCancelled);
+    const anyCancelled = svc.stops.some((s) => s.isCancelled);
 
-    const first = orderedStops[0];
-    const last = orderedStops[orderedStops.length - 1];
+    if (svc.deactivated && !hasAnyActual && svc.cancelReasonCode != null) {
+      svc.isCancelled = true;
+      svc.isPartCancelled = false;
+    } else {
+      svc.isCancelled = allCancelled;
+      svc.isPartCancelled = !allCancelled && anyCancelled;
+    }
 
-    svc.actualDeparture = first.actualDep ?? first.actualArr ?? svc.actualDeparture;
-    svc.actualArrival = last.actualArr ?? last.actualDep ?? svc.actualArrival;
+    svc.actualDeparture = !first.isCancelled
+      ? (first.actualDep ?? first.actualArr)
+      : null;
+    svc.actualArrival = !last.isCancelled
+      ? (last.actualArr ?? last.actualDep)
+      : null;
 
-    const allCancelled = orderedStops.every((s) => s.isCancelled);
-    const anyCancelled = orderedStops.some((s) => s.isCancelled);
-    svc.isCancelled = allCancelled;
-    svc.isPartCancelled = !allCancelled && anyCancelled;
-
-    // Delay at destination, or latest recorded stop delay if still running
-    let destDelay = diffMinutes(
-      last.actualArr ?? last.actualDep,
-      last.scheduledArr ?? last.scheduledDep,
-    );
+    if (!svc.isCancelled && !last.isCancelled && svc.actualArrival != null) {
+      svc.delayMin = diffMinutes(
+        svc.actualArrival,
+        last.scheduledArr ?? last.scheduledDep,
+      );
+    } else {
+      svc.delayMin = null;
+    }
 
     let maxStopDelay: number | null = null;
-    let hasAnyActual = false;
-    for (const s of orderedStops) {
-      if (s.actualArr || s.actualDep) {
-        hasAnyActual = true;
-      }
+    for (const s of svc.stops) {
+      if (s.isCancelled) continue;
       for (const d of [s.delayArrMin, s.delayDepMin]) {
-        if (d != null) {
-          if (destDelay == null) destDelay = d;
-          if (maxStopDelay == null || d > maxStopDelay) {
-            maxStopDelay = d;
-          }
+        if (d != null && (maxStopDelay == null || d > maxStopDelay)) {
+          maxStopDelay = d;
         }
       }
     }
+    svc.maxDelayMin = maxStopDelay;
 
-    svc.delayMin = destDelay ?? svc.delayMin;
-    svc.maxDelayMin = maxStopDelay ?? svc.maxDelayMin;
-
-    if (allCancelled) {
+    if (svc.isCancelled) {
       svc.status = "cancelled";
-    } else if (last.actualArr && last.actualArr.getTime() <= Date.now() + 60_000) {
-      svc.status = "completed";
-    } else if (svc.deactivated) {
+    } else if (svc.actualArrival != null) {
       svc.status = "completed";
     } else if (hasAnyActual) {
       svc.status = "running";
+    } else {
+      svc.status = "scheduled";
     }
 
     const dr = computeDelayRepay(
@@ -532,6 +712,12 @@ export class TrainStateStore {
       const dateMs = Date.parse(`${alloc.serviceDate}T00:00:00Z`);
       if (!Number.isNaN(dateMs) && nowMs - dateMs > thirtySixHoursMs) {
         this.pendingConsists.delete(key);
+      }
+    }
+
+    for (const [rid, buf] of this.pendingTsByRid.entries()) {
+      if (nowMs - buf.firstSeenMs > PENDING_TS_TTL_MS) {
+        this.pendingTsByRid.delete(rid);
       }
     }
 

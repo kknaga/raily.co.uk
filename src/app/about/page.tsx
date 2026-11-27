@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Methodology, Delay Repay & Open Data Licences",
   description:
-    "How raily.co.uk ingests National Rail Darwin PushPort and Network Rail Consist telemetry, calculates punctuality and Delay Repay eligibility, and attributes open rail data.",
+    "Data sources, validation rules, punctuality and cancellation definitions, Delay Repay thresholds, and open data licences for raily.co.uk.",
 };
 
 export default function AboutPage() {
@@ -14,46 +14,140 @@ export default function AboutPage() {
           Methodology &amp; Data Sources
         </h1>
         <p className="text-base leading-relaxed text-[var(--text-muted)]">
-          raily.co.uk publishes public UK rail statistics from two live Rail
-          Data Marketplace (RDM) feeds. Fares, track distances, and external
-          static timetable feeds are not included in V1.
+          raily.co.uk publishes public Great Britain rail performance statistics
+          from official real-time industry feeds. Fares and ticket pricing are
+          not included.
         </p>
       </div>
 
       <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">1. Live Data Feeds</h2>
+        <h2 className="text-lg font-semibold">1. Official Data Sources</h2>
         <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[var(--text-muted)]">
           <li>
             <strong className="text-[var(--text-primary)]">
-              Darwin Real Time Train Information (v2.0, JSON):
+              National Rail Darwin Real Time Train Information:
             </strong>{" "}
-            Rail Delivery Group PushPort v18 messages containing passenger
-            schedules, calling points, actual and estimated arrival/departure
-            times, cancellations, delay/cancellation reason codes, and operator
-            coach loading percentages where published.
+            Passenger timetables, calling points, actual arrival and departure
+            times, cancellations, industry delay/cancellation reason codes, and
+            carriage loading where supplied by operators.
           </li>
           <li>
             <strong className="text-[var(--text-primary)]">
-              NWR Passenger Train Allocation and Consist (v1.0, XML):
+              Network Rail Passenger Train Allocation and Consist:
             </strong>{" "}
-            Network Rail TAF/TSI 5.3 / LINX allocation messages providing unit
-            numbers, fleet IDs, train classes, vehicle counts, seating
-            capacities, train lengths, maximum speeds, and logged vehicle
-            defects.
+            Rolling stock allocations providing unit numbers, train classes,
+            carriage counts, seating capacities, train lengths, maximum speeds,
+            and logged vehicle defects.
           </li>
         </ul>
       </section>
 
       <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">2. Metric Definitions</h2>
-        <dl className="space-y-3 text-sm text-[var(--text-muted)]">
+        <h2 className="text-lg font-semibold">
+          2. Data Quality &amp; Record Validation
+        </h2>
+        <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[var(--text-muted)]">
+          <li>
+            <strong className="text-[var(--text-primary)]">
+              Passenger trains only:
+            </strong>{" "}
+            Freight movements, empty coaching stock, and rail-replacement bus
+            services are excluded. Routes are formed strictly from published
+            origin-to-destination passenger schedules, with circular loop
+            services flagged separately.
+          </li>
+          <li>
+            <strong className="text-[var(--text-primary)]">
+              Confirmed actuals over forecasts:
+            </strong>{" "}
+            Historical punctuality, delay, and journey duration metrics are
+            calculated strictly from confirmed actual arrival and departure
+            reports rather than live forecast estimates. All UK timetable and
+            running times are normalised to UK local time (GMT/BST), including
+            overnight services crossing midnight.
+          </li>
+          <li>
+            <strong className="text-[var(--text-primary)]">
+              Concluded services denominator:
+            </strong>{" "}
+            Punctuality and cancellation rates are measured across concluded
+            services (trains with a confirmed destination arrival, or full or
+            part cancellations). Future scheduled trains and in-progress
+            services are excluded until they finish or are cancelled so they do
+            not dilute rates.
+          </li>
+          <li>
+            <strong className="text-[var(--text-primary)]">
+              Direct journey durations:
+            </strong>{" "}
+            Average journey times include only completed, non-part-cancelled
+            end-to-end runs, excluding curtailed journeys and implausible feed
+            outliers.
+          </li>
+        </ul>
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <h2 className="text-lg font-semibold">
+          3. Metric Definitions &amp; Comparison with ORR
+        </h2>
+        <dl className="space-y-3.5 text-sm text-[var(--text-muted)]">
           <div>
             <dt className="font-semibold text-[var(--text-primary)]">
-              On Time (≤3 minutes) &amp; PPM (≤5 minutes)
+              Public Performance Measure (PPM)
             </dt>
             <dd>
-              Calculated from actual arrival vs. public/working scheduled
-              arrival at the service&apos;s destination station.
+              Percentage of concluded services completing their full planned
+              route and arriving at their final destination{" "}
+              <strong className="text-[var(--text-primary)]">
+                within 5 minutes
+              </strong>{" "}
+              (less than 5 minutes late) for London &amp; South East, Regional,
+              Scotland, and Wales operators, or{" "}
+              <strong className="text-[var(--text-primary)]">
+                within 10 minutes
+              </strong>{" "}
+              (less than 10 minutes late) for Long Distance operators (Avanti
+              West Coast, LNER, CrossCountry, East Midlands Railway, Great
+              Western Railway, TransPennine Express, Caledonian Sleeper, Grand
+              Central, Hull Trains, Lumo, and Eurostar). Multi-sector operators
+              (such as GWR and EMR) are evaluated at their Long Distance
+              threshold. Full and part cancellations both count as PPM failures.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-[var(--text-primary)]">
+              Within 3 Minutes &amp; Within 1 Minute (Destination)
+            </dt>
+            <dd>
+              Share of concluded services arriving at their final destination
+              within 3 minutes (or within 1 minute / early) without full or part
+              cancellation.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-[var(--text-primary)]">
+              Cancellations
+            </dt>
+            <dd>
+              Follows the Office of Rail and Road (ORR) Cancellations Score
+              weighting: full cancellations count as 1 and part-cancelled
+              services (skipping or terminating short of scheduled stops) count
+              as 0.5, divided by concluded services. Full and part cancellation
+              counts are also displayed separately.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-[var(--text-primary)]">
+              How Raily Compares with Official ORR Statistics
+            </dt>
+            <dd>
+              raily.co.uk provides near-real-time analytics from National Rail
+              Darwin, where public timings are rounded to the whole minute and
+              measured primarily at the final destination. The ORR publishes
+              official quarterly statistics retrospectively using Network Rail
+              TRUST data, which captures sub-minute timings at every scheduled
+              intermediate stop.
             </dd>
           </div>
           <div>
@@ -75,10 +169,10 @@ export default function AboutPage() {
               Live Passenger Loading %
             </dt>
             <dd>
-              Displayed verbatim when operators transmit Darwin formation
-              loading telemetry (such as Thameslink, Southern, Great Northern,
-              Gatwick Express, GWR, SWR, Southeastern, and WMR/LNR). Operators
-              that do not publish loading data are never estimated.
+              Displayed verbatim when operators supply carriage loading figures
+              (such as Thameslink, Southern, Great Northern, Gatwick Express,
+              GWR, SWR, Southeastern, and WMR/LNR). Operators that do not
+              publish loading data are never estimated.
             </dd>
           </div>
           <div>
@@ -86,16 +180,16 @@ export default function AboutPage() {
               Data Retention
             </dt>
             <dd>
-              Granular per-stop timings and consist allocation snapshots are
-              retained on a 90-day rolling window; daily route, operator,
-              station, fleet, and service-run summaries are retained long-term.
+              Detailed per-stop timings and train formation records are retained
+              for 90 days; daily route, operator, station, fleet, and
+              service-run summaries are retained longer term.
             </dd>
           </div>
         </dl>
       </section>
 
       <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">3. Open Data Attribution</h2>
+        <h2 className="text-lg font-semibold">4. Open Data Attribution</h2>
         <p className="text-sm leading-relaxed text-[var(--text-muted)]">
           Contains Network Rail Passenger Train Allocation and Consist data
           licensed under the{" "}

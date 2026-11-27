@@ -63,3 +63,15 @@ test("computeDelayRepay enforces TOC-specific thresholds", () => {
   assert.equal(lner35.tier, "30");
   assert.equal(lner35.eligible, true);
 });
+
+test("resolveOperator assigns ORR PPM sector thresholds", () => {
+  assert.equal(resolveOperator("VT").ppmThresholdMin, 10);
+  assert.equal(resolveOperator("EC").ppmThresholdMin, 10);
+  assert.equal(resolveOperator("XC").ppmThresholdMin, 10);
+  assert.equal(resolveOperator("GW").ppmThresholdMin, 10);
+
+  assert.equal(resolveOperator("SW").ppmThresholdMin, 5);
+  assert.equal(resolveOperator("TL").ppmThresholdMin, 5);
+  assert.equal(resolveOperator("SR").ppmThresholdMin, 5);
+  assert.equal(resolveOperator("NT").ppmThresholdMin, 5);
+});

@@ -20,7 +20,7 @@ export async function generateMetadata({
 
   return {
     title: `${profile.operator.name} (${profile.operator.code}) Punctuality & Delays`,
-    description: `${profile.operator.name} performance summary: ${profile.summary.onTime3mPct}% on time, ${profile.summary.avgDelayMin}m average delay, ${profile.summary.cancelRatePct}% cancellation rate, and Delay Repay ${profile.operator.delayRepayMin}+ min details.`,
+    description: `${profile.operator.name} performance summary: ${profile.summary.ppmPct}% PPM, ${profile.summary.onTime3mPct}% within 3m, ${profile.summary.avgDelayMin}m average delay, ${profile.summary.cancelRatePct}% cancellation rate, and Delay Repay ${profile.operator.delayRepayMin}+ min details.`,
   };
 }
 
@@ -68,22 +68,22 @@ export default async function OperatorProfilePage({
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
-          label="Tracked Services"
-          value={summary.totalRuns.toLocaleString()}
-          subtext={`Max observed delay: +${summary.maxDelayMin}m`}
+          label="Concluded Services"
+          value={summary.evaluatedRuns.toLocaleString()}
+          subtext={`${summary.totalRuns.toLocaleString()} scheduled · Max delay +${summary.maxDelayMin}m`}
         />
         <MetricCard
-          label="On Time (≤3m)"
-          value={`${summary.onTime3mPct.toFixed(1)}%`}
-          tone={summary.onTime3mPct >= 80 ? "good" : "default"}
-          barPct={summary.onTime3mPct}
-          subtext={`Within 5m: ${summary.onTime5mPct.toFixed(1)}%`}
+          label={`PPM (<${operator.ppmThresholdMin}m)`}
+          value={`${summary.ppmPct.toFixed(1)}%`}
+          tone={summary.ppmPct >= 85 ? "good" : "default"}
+          barPct={summary.ppmPct}
+          subtext={`Within 3m: ${summary.onTime3mPct.toFixed(1)}% · Within 1m: ${summary.onTime1mPct.toFixed(1)}%`}
         />
         <MetricCard
           label="Avg Delay & Cancellations"
           value={`${summary.avgDelayMin.toFixed(1)} min`}
           tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
-          subtext={`Cancelled: ${summary.cancelRatePct.toFixed(1)}% (${summary.cancelledRuns})`}
+          subtext={`Cancelled: ${summary.cancelRatePct.toFixed(1)}% (${summary.cancelledRuns} full${summary.partCancelledRuns > 0 ? `, ${summary.partCancelledRuns} part` : ""})`}
         />
         <MetricCard
           label="Delay Repay Eligible"
