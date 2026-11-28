@@ -299,3 +299,56 @@ test("TrainStateStore ignores forecast-only TS times, preserves circular routes,
   assert.equal(svc.stops.length, 3);
   assert.equal(svc.stopsReplaced, true);
 });
+
+test("parseDarwinMessage and TrainStateStore ignore OR arrival and DT departure times", () => {
+  const store = new TrainStateStore();
+  const msg = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T06:00:00Z",
+      uR: {
+        schedule: {
+          rid: "202611286735325",
+          uid: "C35325",
+          trainId: "2Y15",
+          ssd: "2026-11-28",
+          toc: "XR",
+          OR: { tpl: "HTRWTM5", wta: "00:37", ptd: "00:07" },
+          DT: { tpl: "PADTON", pta: "00:37", wtd: "00:45" },
+        },
+        TS: {
+          rid: "202611286735325",
+          ssd: "2026-11-28",
+          Location: [
+            {
+              tpl: "HTRWTM5",
+              pta: "00:37",
+              ptd: "00:07",
+              arr: { at: "00:37" },
+              dep: { at: "00:07" },
+            },
+            {
+              tpl: "PADTON",
+              pta: "00:37",
+              ptd: "00:45",
+              arr: { at: "00:39" },
+              dep: { at: "00:46" },
+            },
+          ],
+        },
+      },
+    }),
+  )!;
+
+  assert.equal(msg.schedules[0].stops[0].scheduledArr, null);
+  assert.equal(msg.schedules[0].stops[1].scheduledDep, null);
+
+  store.applyDarwinEvents(msg);
+  const svc = store.getService("202611286735325")!;
+  assert.equal(svc.stops[0].scheduledArr, null);
+  assert.equal(svc.stops[0].actualArr, null);
+  assert.equal(svc.stops[0].delayArrMin, null);
+  assert.equal(svc.stops[1].scheduledDep, null);
+  assert.equal(svc.stops[1].actualDep, null);
+  assert.equal(svc.stops[1].delayDepMin, null);
+  assert.equal(svc.delayMin, 2);
+});

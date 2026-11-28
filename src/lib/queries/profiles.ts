@@ -770,7 +770,7 @@ export async function getOperatorProfile(
         WHERE d.toc_code = ${code} AND d.stat_date >= ${cutoff}
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
         HAVING SUM(d.evaluated_runs) >= 1
-        ORDER BY (SUM(d.ppm_runs)::float / GREATEST(SUM(d.evaluated_runs), 1)) DESC
+        ORDER BY (SUM(d.ppm_runs)::float / GREATEST(SUM(d.evaluated_runs), 1)) DESC, SUM(d.evaluated_runs) DESC
         LIMIT 15
       `),
       db.execute(sql`
@@ -952,7 +952,7 @@ export async function getStationProfile(
       db.execute(sql`
         SELECT
           r.id AS route_id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular,
-          MAX(d.toc_code) AS toc_code,
+          (ARRAY_AGG(d.toc_code ORDER BY d.total_runs DESC))[1] AS toc_code,
           SUM(d.total_runs)::int AS total_runs,
           SUM(d.evaluated_runs)::int AS evaluated_runs,
           SUM(d.completed_runs)::int AS completed_runs,
@@ -983,6 +983,7 @@ export async function getStationProfile(
           OR r.dest_tiploc IN (${sql.join(tiplocs.map((t) => sql`${t}`), sql`, `)})
         )
           AND d.stat_date >= ${cutoff}
+          AND d.toc_code <> 'UNK'
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 25

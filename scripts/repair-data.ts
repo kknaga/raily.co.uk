@@ -1,12 +1,13 @@
 import "dotenv/config";
 import { eq, sql } from "drizzle-orm";
 import { closeDb, db } from "@/db";
-import { serviceRuns, serviceStops } from "@/db/schema";
+import { serviceRuns, serviceStops, type ServiceStopRow } from "@/db/schema";
 import { computeDelayRepay } from "@/lib/rail/operators";
-import { resolveStation } from "@/lib/rail/stations";
 import { refreshDailyRollups } from "@/worker/aggregator";
 import {
   actualDurationMinutes,
+  backfillStoredStationNames,
+  ensureRouteIdsForPairs,
   scheduledDurationMinutes,
 } from "@/worker/flusher";
 
@@ -23,11 +24,34 @@ function diffMinutes(actual: Date | null, scheduled: Date | null): number | null
   return Math.round((actual.getTime() - scheduled.getTime()) / 60_000);
 }
 
+function stopTypeRank(stopType: string): number {
+  if (stopType === "OR") return 0;
+  if (stopType === "IP") return 1;
+  return 2;
+}
+
+function sortCleanedStops(stops: ServiceStopRow[]): ServiceStopRow[] {
+  return [...stops].sort((a, b) => {
+    const rankDiff = stopTypeRank(a.stopType) - stopTypeRank(b.stopType);
+    if (rankDiff !== 0) return rankDiff;
+    const timeA = (a.scheduledDep ?? a.scheduledArr)?.getTime() ?? 0;
+    const timeB = (b.scheduledDep ?? b.scheduledArr)?.getTime() ?? 0;
+    if (timeA !== timeB) return timeA - timeB;
+    return a.stopSeq - b.stopSeq;
+  });
+}
+
 async function runDryRun() {
   const stats = await db.execute(sql`
     SELECT
       (SELECT COUNT(*)::int FROM service_runs) AS total_runs,
       (SELECT COUNT(*)::int FROM service_runs WHERE toc_code = 'UNK') AS unk_runs,
+      (SELECT COUNT(*)::int FROM service_runs WHERE toc_code <> 'UNK' AND route_id IS NULL) AS runs_missing_route_id,
+      (SELECT COUNT(*)::int FROM service_runs sr
+       INNER JOIN routes r ON r.id = sr.route_id
+       WHERE sr.toc_code <> 'UNK'
+         AND (sr.origin_tiploc <> r.origin_tiploc OR sr.dest_tiploc <> r.dest_tiploc)
+      ) AS runs_mismatched_route_id,
       (SELECT COUNT(*)::int FROM service_runs sr
        WHERE sr.origin_tiploc = sr.dest_tiploc
          AND (SELECT COUNT(*) FROM service_stops st WHERE st.rid = sr.rid) < 3
@@ -87,7 +111,7 @@ async function runApply() {
   `);
   console.log(`[db:repair] Deleted ${deletedRuns.rowCount ?? 0} invalid service_runs.`);
 
-  console.log("[db:repair] Step 2/5: Pruning corrupted and trailing passing-point stops...");
+  console.log("[db:repair] Step 2/5: Pruning corrupted, trailing, and spurious OR/DT stop times...");
   const deletedNullStops = await db.execute(sql`
     DELETE FROM service_stops
     WHERE scheduled_arr IS NULL AND scheduled_dep IS NULL
@@ -99,134 +123,191 @@ async function runApply() {
       WHERE dt.rid = st.rid AND dt.stop_type = 'DT' AND st.stop_seq > dt.stop_seq
     )
   `);
+  const clearedOrArr = await db.execute(sql`
+    UPDATE service_stops
+    SET scheduled_arr = NULL, actual_arr = NULL, delay_arr_min = NULL
+    WHERE stop_type = 'OR'
+      AND scheduled_dep IS NOT NULL
+      AND (scheduled_arr IS NOT NULL OR actual_arr IS NOT NULL)
+  `);
+  const clearedDtDep = await db.execute(sql`
+    UPDATE service_stops
+    SET scheduled_dep = NULL, actual_dep = NULL, delay_dep_min = NULL
+    WHERE stop_type = 'DT'
+      AND scheduled_arr IS NOT NULL
+      AND (scheduled_dep IS NOT NULL OR actual_dep IS NOT NULL)
+  `);
   console.log(
-    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops and ${deletedTrailingStops.rowCount ?? 0} trailing stops.`,
+    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops, ${deletedTrailingStops.rowCount ?? 0} trailing stops; cleared ${clearedOrArr.rowCount ?? 0} OR arrivals and ${clearedDtDep.rowCount ?? 0} DT departures.`,
   );
 
-  console.log("[db:repair] Step 3/5: Recomputing service_runs metrics from cleaned stops...");
-  const allRuns = await db.select().from(serviceRuns);
+  console.log("[db:repair] Step 3/5: Recomputing service_runs metrics and repairing route_id by date...");
+  const dateRows = await db.execute(sql`
+    SELECT DISTINCT service_date
+    FROM service_runs
+    ORDER BY service_date ASC
+  `);
+  const rawDates = (dateRows.rows as Array<{ service_date: string }>).map(
+    (r) => r.service_date,
+  );
+
   let updatedCount = 0;
+  let prunedShortCount = 0;
 
-  for (const run of allRuns) {
-    const stops = await db
-      .select()
-      .from(serviceStops)
-      .where(eq(serviceStops.rid, run.rid))
-      .orderBy(serviceStops.stopSeq);
+  for (const serviceDate of rawDates) {
+    const [runsForDate, stopsForDate] = await Promise.all([
+      db
+        .select()
+        .from(serviceRuns)
+        .where(eq(serviceRuns.serviceDate, serviceDate)),
+      db
+        .select()
+        .from(serviceStops)
+        .where(eq(serviceStops.serviceDate, serviceDate)),
+    ]);
 
-    if (stops.length < 2) {
-      await db.delete(serviceRuns).where(eq(serviceRuns.rid, run.rid));
-      continue;
-    }
-
-    const first = stops[0];
-    const last = stops[stops.length - 1];
-    const allCancelled = stops.every((s) => s.isCancelled);
-    const anyCancelled = stops.some((s) => s.isCancelled);
-    const hasAnyActual = stops.some(
-      (s) => s.actualArr != null || s.actualDep != null,
-    );
-
-    const isCancelled = allCancelled;
-    const isPartCancelled = !allCancelled && anyCancelled;
-
-    const actualDeparture = !first.isCancelled
-      ? (first.actualDep ?? first.actualArr)
-      : null;
-    const actualArrival = !last.isCancelled
-      ? (last.actualArr ?? last.actualDep)
-      : null;
-
-    const scheduledDeparture =
-      first.scheduledDep ?? first.scheduledArr ?? run.scheduledDeparture;
-    const scheduledArrival =
-      last.scheduledArr ?? last.scheduledDep ?? run.scheduledArrival;
-
-    const delayMin =
-      !isCancelled && actualArrival != null
-        ? diffMinutes(actualArrival, last.scheduledArr ?? last.scheduledDep)
-        : null;
-
-    let maxDelayMin: number | null = null;
-    for (const s of stops) {
-      if (s.isCancelled) continue;
-      for (const d of [s.delayArrMin, s.delayDepMin]) {
-        if (d != null && (maxDelayMin == null || d > maxDelayMin)) {
-          maxDelayMin = d;
-        }
+    const stopsByRid = new Map<string, ServiceStopRow[]>();
+    for (const stop of stopsForDate) {
+      const list = stopsByRid.get(stop.rid);
+      if (list) {
+        list.push(stop);
+      } else {
+        stopsByRid.set(stop.rid, [stop]);
       }
     }
 
-    const schedDuration = scheduledDurationMinutes(
-      scheduledDeparture,
-      scheduledArrival,
-    );
-    const actDuration = actualDurationMinutes(
-      { isCancelled, isPartCancelled, actualDeparture, actualArrival },
-      schedDuration,
-    );
+    const surviving: Array<{
+      run: (typeof runsForDate)[number];
+      stops: ServiceStopRow[];
+    }> = [];
+    const pairs: Array<{ originTiploc: string; destTiploc: string }> = [];
 
-    const status = isCancelled
-      ? "cancelled"
-      : actualArrival != null
-        ? "completed"
-        : hasAnyActual
-          ? "running"
-          : "scheduled";
+    for (const run of runsForDate) {
+      const rawStops = stopsByRid.get(run.rid) ?? [];
+      const stops = sortCleanedStops(rawStops);
+      if (
+        stops.length < 2 ||
+        (stops[0].tiploc === stops[stops.length - 1].tiploc && stops.length < 3)
+      ) {
+        await db.delete(serviceRuns).where(eq(serviceRuns.rid, run.rid));
+        prunedShortCount += 1;
+        continue;
+      }
 
-    const dr = computeDelayRepay(
-      delayMin,
-      isCancelled || isPartCancelled,
-      run.tocCode,
-    );
+      surviving.push({ run, stops });
+      pairs.push({
+        originTiploc: stops[0].tiploc,
+        destTiploc: stops[stops.length - 1].tiploc,
+      });
+    }
 
-    await db
-      .update(serviceRuns)
-      .set({
-        originTiploc: first.tiploc,
-        destTiploc: last.tiploc,
+    const routeIdByPair = await ensureRouteIdsForPairs(pairs);
+    const now = new Date();
+
+    for (const { run, stops } of surviving) {
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      const allCancelled = stops.every((s) => s.isCancelled);
+      const anyCancelled = stops.some((s) => s.isCancelled);
+      const hasAnyActual = stops.some(
+        (s) => s.actualArr != null || s.actualDep != null,
+      );
+
+      const isCancelled = allCancelled;
+      const isPartCancelled = !allCancelled && anyCancelled;
+
+      const actualDeparture = !first.isCancelled
+        ? (first.actualDep ?? first.actualArr)
+        : null;
+      const actualArrival = !last.isCancelled
+        ? (last.actualArr ?? last.actualDep)
+        : null;
+
+      const scheduledDeparture =
+        first.scheduledDep ?? first.scheduledArr ?? run.scheduledDeparture;
+      const scheduledArrival =
+        last.scheduledArr ?? last.scheduledDep ?? run.scheduledArrival;
+
+      const delayMin =
+        !isCancelled && actualArrival != null
+          ? diffMinutes(actualArrival, last.scheduledArr ?? last.scheduledDep)
+          : null;
+
+      let maxDelayMin: number | null = null;
+      for (const s of stops) {
+        if (s.isCancelled) continue;
+        for (const d of [s.delayArrMin, s.delayDepMin]) {
+          if (d != null && (maxDelayMin == null || d > maxDelayMin)) {
+            maxDelayMin = d;
+          }
+        }
+      }
+
+      const schedDuration = scheduledDurationMinutes(
         scheduledDeparture,
         scheduledArrival,
-        actualDeparture,
-        actualArrival,
-        scheduledDurationMin: schedDuration,
-        actualDurationMin: actDuration,
+      );
+      const actDuration = actualDurationMinutes(
+        { isCancelled, isPartCancelled, actualDeparture, actualArrival },
+        schedDuration,
+      );
+
+      const status = isCancelled
+        ? "cancelled"
+        : actualArrival != null
+          ? "completed"
+          : hasAnyActual
+            ? "running"
+            : "scheduled";
+
+      const dr = computeDelayRepay(
         delayMin,
-        maxDelayMin,
-        isCancelled,
-        isPartCancelled,
-        delayRepayTier: dr.tier,
-        delayRepayEligible: dr.eligible,
-        status,
-        updatedAt: new Date(),
-      })
-      .where(eq(serviceRuns.rid, run.rid));
+        isCancelled || isPartCancelled,
+        run.tocCode,
+      );
 
-    updatedCount += 1;
-  }
-  console.log(`[db:repair] Recomputed ${updatedCount} service_runs.`);
+      const routeId =
+        routeIdByPair.get(`${first.tiploc}|${last.tiploc}`) ?? null;
 
-  console.log("[db:repair] Step 4/5: Flagging circular routes and removing empty routes...");
-  const routeRows = await db.execute(sql`
-    SELECT id, origin_tiploc, dest_tiploc FROM routes
-  `);
-  for (const r of routeRows.rows as Array<{
-    id: number;
-    origin_tiploc: string;
-    dest_tiploc: string;
-  }>) {
-    const o = resolveStation(r.origin_tiploc);
-    const d = resolveStation(r.dest_tiploc);
-    const circular = r.origin_tiploc === r.dest_tiploc || o.name === d.name;
-    await db.execute(sql`
-      UPDATE routes SET is_circular = ${circular} WHERE id = ${r.id}
-    `);
+      await db
+        .update(serviceRuns)
+        .set({
+          routeId,
+          originTiploc: first.tiploc,
+          destTiploc: last.tiploc,
+          scheduledDeparture,
+          scheduledArrival,
+          actualDeparture,
+          actualArrival,
+          scheduledDurationMin: schedDuration,
+          actualDurationMin: actDuration,
+          delayMin,
+          maxDelayMin,
+          isCancelled,
+          isPartCancelled,
+          delayRepayTier: dr.tier,
+          delayRepayEligible: dr.eligible,
+          status,
+          updatedAt: now,
+        })
+        .where(eq(serviceRuns.rid, run.rid));
+
+      updatedCount += 1;
+    }
   }
+  console.log(
+    `[db:repair] Recomputed ${updatedCount} service_runs (pruned ${prunedShortCount} invalid runs).`,
+  );
+
+  console.log("[db:repair] Step 4/5: Removing empty routes and backfilling station metadata...");
   const deletedRoutes = await db.execute(sql`
     DELETE FROM routes r
     WHERE NOT EXISTS (SELECT 1 FROM service_runs sr WHERE sr.route_id = r.id)
   `);
-  console.log(`[db:repair] Deleted ${deletedRoutes.rowCount ?? 0} empty routes.`);
+  const backfilled = await backfillStoredStationNames();
+  console.log(
+    `[db:repair] Deleted ${deletedRoutes.rowCount ?? 0} empty routes; updated ${backfilled.routesUpdated} route metadata rows.`,
+  );
 
   console.log("[db:repair] Step 5/5: Rebuilding all daily rollup tables...");
   await db.execute(sql`

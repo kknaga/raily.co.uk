@@ -461,7 +461,7 @@ export async function getRouteLeaderboard(
         r.origin_crs,
         r.dest_crs,
         r.is_circular,
-        MAX(d.toc_code) AS toc_code,
+        (ARRAY_AGG(d.toc_code ORDER BY d.total_runs DESC))[1] AS toc_code,
         SUM(d.total_runs)::int AS total_runs,
         SUM(d.evaluated_runs)::int AS evaluated_runs,
         SUM(d.completed_runs)::int AS completed_runs,
@@ -488,6 +488,7 @@ export async function getRouteLeaderboard(
       FROM daily_route_stats d
       INNER JOIN routes r ON r.id = d.route_id
       WHERE d.stat_date >= ${cutoff}
+        AND d.toc_code <> 'UNK'
       GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
       HAVING SUM(d.evaluated_runs) >= ${minRuns}
       ${orderSql}
@@ -844,7 +845,7 @@ export async function getJourneyDurationLeaderboard(
         r.origin_crs,
         r.dest_crs,
         r.is_circular,
-        MAX(d.toc_code) AS toc_code,
+        (ARRAY_AGG(d.toc_code ORDER BY d.total_runs DESC))[1] AS toc_code,
         SUM(d.total_runs)::int AS total_runs,
         COALESCE(
           ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
@@ -856,6 +857,7 @@ export async function getJourneyDurationLeaderboard(
       FROM daily_route_stats d
       INNER JOIN routes r ON r.id = d.route_id
       WHERE d.stat_date >= ${cutoff}
+        AND d.toc_code <> 'UNK'
         AND (d.duration_runs > 0 OR d.avg_scheduled_duration_min > 0)
         ${circularFilter}
       GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
@@ -1433,7 +1435,9 @@ export async function getPopularQuickLinks(): Promise<
         SELECT r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
-        WHERE NOT r.is_circular AND r.origin_tiploc <> r.dest_tiploc
+        WHERE NOT r.is_circular
+          AND r.origin_tiploc <> r.dest_tiploc
+          AND d.toc_code <> 'UNK'
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 3

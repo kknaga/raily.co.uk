@@ -172,7 +172,7 @@ export function RouteLeaderboardTable({
       caption={caption}
       rows={rows}
       columns={columns}
-      rowKey={(r) => String(r.routeId)}
+      rowKey={(r) => `${r.routeId}-${r.tocCode}`}
       initialSortKey={initialSortKey}
       initialDirection="descending"
     />
@@ -495,7 +495,7 @@ export function JourneyDurationTable({
       caption={caption}
       rows={rows}
       columns={columns}
-      rowKey={(r) => String(r.routeId)}
+      rowKey={(r) => `${r.routeId}-${r.tocCode}`}
       initialSortKey="avgDuration"
       initialDirection={initialDirection}
     />
