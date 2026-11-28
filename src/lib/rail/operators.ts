@@ -11,6 +11,7 @@ export interface RailOperator {
   claimUrl: string;
   accentHex: string;
   publishesLoading: boolean;
+  logoPath: string | null;
 }
 
 export const LONG_DISTANCE_TOC_CODES = [
@@ -25,6 +26,7 @@ export const LONG_DISTANCE_TOC_CODES = [
   "GC",
   "HT",
   "LD",
+  "LF",
   "ES",
 ] as const;
 
@@ -46,6 +48,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.avantiwestcoast.co.uk/help/delay-repay",
     accentHex: "#004650",
     publishesLoading: false,
+    logoPath: "/logos/operators/avanti-west-coast.svg",
   },
   CC: {
     code: "CC",
@@ -57,6 +60,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.c2c-online.co.uk/help-feedback/delay-repay/",
     accentHex: "#B5007D",
     publishesLoading: false,
+    logoPath: "/logos/operators/c2c.svg",
   },
   CS: {
     code: "CS",
@@ -68,6 +72,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.sleeper.scot/delay-repay/",
     accentHex: "#1C355E",
     publishesLoading: false,
+    logoPath: "/logos/operators/caledonian-sleeper.svg",
   },
   CH: {
     code: "CH",
@@ -79,6 +84,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.chilternrailways.co.uk/delayrepay15",
     accentHex: "#00B2E3",
     publishesLoading: false,
+    logoPath: "/logos/operators/chiltern-railways.svg",
   },
   XC: {
     code: "XC",
@@ -90,6 +96,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.crosscountrytrains.co.uk/customer-service/delay-repay",
     accentHex: "#660F21",
     publishesLoading: false,
+    logoPath: "/logos/operators/crosscountry.svg",
   },
   EM: {
     code: "EM",
@@ -101,6 +108,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.eastmidlandsrailway.co.uk/delay-repay",
     accentHex: "#4E244F",
     publishesLoading: false,
+    logoPath: "/logos/operators/east-midlands-railway.svg",
   },
   XR: {
     code: "XR",
@@ -112,6 +120,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://tfl.gov.uk/fares/refunds-and-replacements",
     accentHex: "#6950A1",
     publishesLoading: false,
+    logoPath: "/logos/operators/elizabeth-line.svg",
   },
   ES: {
     code: "ES",
@@ -123,6 +132,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.eurostar.com/uk-en/travel-info/service-information/claiming-compensation",
     accentHex: "#003B5C",
     publishesLoading: false,
+    logoPath: "/logos/operators/eurostar.svg",
   },
   GX: {
     code: "GX",
@@ -134,6 +144,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.gatwickexpress.com/help-and-support/delay-repay",
     accentHex: "#D71920",
     publishesLoading: true,
+    logoPath: "/logos/operators/gatwick-express.svg",
   },
   GC: {
     code: "GC",
@@ -145,6 +156,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.grandcentralrail.com/help/delay-repay",
     accentHex: "#F58220",
     publishesLoading: false,
+    logoPath: "/logos/operators/grand-central.svg",
   },
   GN: {
     code: "GN",
@@ -156,6 +168,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.greatnorthernrail.com/help-and-support/delay-repay",
     accentHex: "#0073CF",
     publishesLoading: true,
+    logoPath: "/logos/operators/great-northern.svg",
   },
   GW: {
     code: "GW",
@@ -167,6 +180,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.gwr.com/help-and-support/refunds-and-compensation/delay-repay",
     accentHex: "#0A493E",
     publishesLoading: true,
+    logoPath: "/logos/operators/gwr.svg",
   },
   GA: {
     code: "GA",
@@ -178,6 +192,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.greateranglia.co.uk/about-us/our-performance/delay-repay",
     accentHex: "#D70428",
     publishesLoading: false,
+    logoPath: "/logos/operators/greater-anglia.svg",
   },
   LE: {
     code: "LE",
@@ -189,6 +204,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.greateranglia.co.uk/about-us/our-performance/delay-repay",
     accentHex: "#D70428",
     publishesLoading: false,
+    logoPath: "/logos/operators/greater-anglia.svg",
   },
   HX: {
     code: "HX",
@@ -200,6 +216,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.heathrowexpress.com/customer-support/delay-repay",
     accentHex: "#532E63",
     publishesLoading: false,
+    logoPath: "/logos/operators/heathrow-express.svg",
   },
   HT: {
     code: "HT",
@@ -211,6 +228,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.hulltrains.co.uk/customer-service/delay-repay",
     accentHex: "#DE005C",
     publishesLoading: false,
+    logoPath: "/logos/operators/hull-trains.svg",
   },
   IL: {
     code: "IL",
@@ -222,6 +240,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.southwesternrailway.com/contact-and-help/delay-repay",
     accentHex: "#0092CB",
     publishesLoading: false,
+    logoPath: "/logos/operators/island-line.svg",
   },
   GR: {
     code: "GR",
@@ -233,6 +252,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.lner.co.uk/support/refunds-and-delay-repay/",
     accentHex: "#CE0E2D",
     publishesLoading: false,
+    logoPath: "/logos/operators/lner.svg",
   },
   EC: {
     code: "EC",
@@ -244,6 +264,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.lner.co.uk/support/refunds-and-delay-repay/",
     accentHex: "#CE0E2D",
     publishesLoading: false,
+    logoPath: "/logos/operators/lner.svg",
   },
   LM: {
     code: "LM",
@@ -255,6 +276,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.londonnorthwesternrailway.co.uk/about-us/delay-repay",
     accentHex: "#005E5D",
     publishesLoading: true,
+    logoPath: "/logos/operators/london-northwestern-railway.svg",
   },
   LN: {
     code: "LN",
@@ -266,6 +288,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.londonnorthwesternrailway.co.uk/about-us/delay-repay",
     accentHex: "#005E5D",
     publishesLoading: true,
+    logoPath: "/logos/operators/london-northwestern-railway.svg",
   },
   LO: {
     code: "LO",
@@ -277,6 +300,19 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://tfl.gov.uk/fares/refunds-and-replacements",
     accentHex: "#EE7C0E",
     publishesLoading: false,
+    logoPath: "/logos/operators/london-overground.svg",
+  },
+  LT: {
+    code: "LT",
+    name: "London Underground",
+    shortName: "Underground",
+    delayRepayMin: 15,
+    ppmSector: "lse",
+    ppmThresholdMin: 5,
+    claimUrl: "https://tfl.gov.uk/fares/refunds-and-replacements/tube-and-dlr-delays",
+    accentHex: "#DC241F",
+    publishesLoading: false,
+    logoPath: "/logos/operators/london-underground.svg",
   },
   LD: {
     code: "LD",
@@ -288,6 +324,19 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.lumo.co.uk/plan-your-journey/delay-repay",
     accentHex: "#1E32FA",
     publishesLoading: false,
+    logoPath: "/logos/operators/lumo.svg",
+  },
+  LF: {
+    code: "LF",
+    name: "Lumo",
+    shortName: "Lumo",
+    delayRepayMin: 30,
+    ppmSector: "long_distance",
+    ppmThresholdMin: 10,
+    claimUrl: "https://www.lumo.co.uk/plan-your-journey/delay-repay",
+    accentHex: "#1E32FA",
+    publishesLoading: false,
+    logoPath: "/logos/operators/lumo.svg",
   },
   ME: {
     code: "ME",
@@ -299,6 +348,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.merseyrail.org/contact-us/refunds-and-compensation/",
     accentHex: "#FFD100",
     publishesLoading: false,
+    logoPath: "/logos/operators/merseyrail.svg",
   },
   NT: {
     code: "NT",
@@ -310,6 +360,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.northernrailway.co.uk/delayrepay",
     accentHex: "#0B2D6D",
     publishesLoading: false,
+    logoPath: "/logos/operators/northern.svg",
   },
   SR: {
     code: "SR",
@@ -321,6 +372,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.scotrail.co.uk/plan-your-journey/our-delay-repay-guarantee",
     accentHex: "#1A3768",
     publishesLoading: false,
+    logoPath: "/logos/operators/scotrail.svg",
   },
   SW: {
     code: "SW",
@@ -332,6 +384,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.southwesternrailway.com/contact-and-help/delay-repay",
     accentHex: "#0092CB",
     publishesLoading: true,
+    logoPath: "/logos/operators/south-western-railway.svg",
   },
   SE: {
     code: "SE",
@@ -343,6 +396,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.southeasternrailway.co.uk/help/refunds-and-compensation/delay-repay",
     accentHex: "#002B5C",
     publishesLoading: true,
+    logoPath: "/logos/operators/southeastern.svg",
   },
   SN: {
     code: "SN",
@@ -354,6 +408,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.southernrailway.com/help-and-support/delay-repay",
     accentHex: "#007B3D",
     publishesLoading: true,
+    logoPath: "/logos/operators/southern.svg",
   },
   TL: {
     code: "TL",
@@ -365,6 +420,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.thameslinkrailway.com/help-and-support/delay-repay",
     accentHex: "#E9428A",
     publishesLoading: true,
+    logoPath: "/logos/operators/thameslink.svg",
   },
   TP: {
     code: "TP",
@@ -376,6 +432,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.tpexpress.co.uk/help/delay-repay-compensation",
     accentHex: "#00A1DE",
     publishesLoading: false,
+    logoPath: "/logos/operators/transpennine-express.svg",
   },
   AW: {
     code: "AW",
@@ -387,6 +444,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://tfw.wales/help-and-contact/rail/delay-repay",
     accentHex: "#E4002B",
     publishesLoading: false,
+    logoPath: "/logos/operators/transport-for-wales.svg",
   },
   TF: {
     code: "TF",
@@ -398,6 +456,19 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://tfw.wales/help-and-contact/rail/delay-repay",
     accentHex: "#E4002B",
     publishesLoading: false,
+    logoPath: "/logos/operators/transport-for-wales.svg",
+  },
+  TW: {
+    code: "TW",
+    name: "Tyne and Wear Metro",
+    shortName: "Tyne & Wear Metro",
+    delayRepayMin: 15,
+    ppmSector: "regional",
+    ppmThresholdMin: 5,
+    claimUrl: "https://www.nexus.org.uk/metro/guide-using-metro/refunds",
+    accentHex: "#FFB81C",
+    publishesLoading: false,
+    logoPath: "/logos/operators/tyne-and-wear-metro.svg",
   },
   WM: {
     code: "WM",
@@ -409,6 +480,7 @@ const OPERATORS: Record<string, RailOperator> = {
     claimUrl: "https://www.westmidlandsrailway.co.uk/about-us/delay-repay",
     accentHex: "#F38020",
     publishesLoading: true,
+    logoPath: "/logos/operators/west-midlands-railway.svg",
   },
 };
 
@@ -427,6 +499,7 @@ export function resolveOperator(tocCode: string | null | undefined): RailOperato
     claimUrl: "https://www.nationalrail.co.uk/help-and-assistance/compensation-and-refunds/",
     accentHex: "#003875",
     publishesLoading: false,
+    logoPath: null,
   };
 }
 
@@ -436,6 +509,18 @@ export function getAllOperators(): RailOperator[] {
   for (const op of Object.values(OPERATORS)) {
     if (!seen.has(op.code)) {
       seen.add(op.code);
+      list.push(op);
+    }
+  }
+  return list.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function getCanonicalOperators(): RailOperator[] {
+  const seen = new Set<string>();
+  const list: RailOperator[] = [];
+  for (const op of Object.values(OPERATORS)) {
+    if (!seen.has(op.name)) {
+      seen.add(op.name);
       list.push(op);
     }
   }

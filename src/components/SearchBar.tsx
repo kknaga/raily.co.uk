@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import type { SearchResultItem } from "@/lib/queries/search";
+import { OperatorLogo } from "./OperatorLogo";
 
 export function SearchBar({
   placeholder = "Search routes, stations (e.g. Paddington or PAD), operators, or train classes...",
@@ -108,13 +109,18 @@ export function SearchBar({
                     href={item.href}
                     className="flex items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-[var(--bg-subtle)]"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-[var(--text-primary)]">
-                        {item.title}
-                      </p>
-                      <p className="truncate text-xs text-[var(--text-muted)]">
-                        {item.subtitle}
-                      </p>
+                    <div className="flex min-w-0 items-center gap-3">
+                      {item.tocCode ? (
+                        <OperatorLogo tocCode={item.tocCode} size="xs" />
+                      ) : null}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          {item.title}
+                        </p>
+                        <p className="truncate text-xs text-[var(--text-muted)]">
+                          {item.subtitle}
+                        </p>
+                      </div>
                     </div>
                     <span className="shrink-0 rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                       {item.kind}

@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { OperatorLeaderboardTable } from "@/components/LeaderboardTables";
+import { OperatorLogo } from "@/components/OperatorLogo";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   getOperatorLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
-import { getAllOperators } from "@/lib/rail/operators";
+import { getCanonicalOperators } from "@/lib/rail/operators";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export default async function OperatorsPage({
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
   const operators = await getOperatorLeaderboard(window, "punctual");
-  const directory = getAllOperators();
+  const directory = getCanonicalOperators();
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
@@ -62,16 +63,19 @@ export default async function OperatorsPage({
               key={op.code}
               className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5"
             >
-              <div className="min-w-0">
-                <Link
-                  href={`/operator/${op.code}`}
-                  className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:text-[#003875] hover:underline dark:hover:text-[#60A5FA]"
-                >
-                  {op.name}
-                </Link>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Delay Repay from {op.delayRepayMin} min
-                </p>
+              <div className="flex min-w-0 items-center gap-3">
+                <OperatorLogo tocCode={op.code} size="sm" />
+                <div className="min-w-0">
+                  <Link
+                    href={`/operator/${op.code}`}
+                    className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:text-[#003875] hover:underline dark:hover:text-[#60A5FA]"
+                  >
+                    {op.name}
+                  </Link>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Delay Repay from {op.delayRepayMin} min
+                  </p>
+                </div>
               </div>
               <a
                 href={op.claimUrl}

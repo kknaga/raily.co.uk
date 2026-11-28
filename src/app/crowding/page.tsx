@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LiveLoadingTable } from "@/components/LeaderboardTables";
+import { OperatorLogo } from "@/components/OperatorLogo";
 import { getLiveLoadingServices } from "@/lib/queries/leaderboards";
-import { getAllOperators } from "@/lib/rail/operators";
+import { getCanonicalOperators } from "@/lib/rail/operators";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,9 @@ export const metadata: Metadata = {
 
 export default async function CrowdingPage() {
   const rows = await getLiveLoadingServices(60);
-  const loadingOperators = getAllOperators().filter((op) => op.publishesLoading);
+  const loadingOperators = getCanonicalOperators().filter(
+    (op) => op.publishesLoading,
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
@@ -35,9 +38,10 @@ export default async function CrowdingPage() {
             <Link
               key={op.code}
               href={`/operator/${op.code}`}
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-0.5 pl-1 pr-2.5 transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
             >
-              {op.shortName}
+              <OperatorLogo tocCode={op.code} size="xs" />
+              <span>{op.shortName}</span>
             </Link>
           ))}
         </div>

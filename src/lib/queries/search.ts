@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { trainClassToSlug } from "@/lib/format";
-import { getAllOperators } from "@/lib/rail/operators";
+import { getCanonicalOperators } from "@/lib/rail/operators";
 import {
   displayStationName,
   resolveStation,
@@ -13,6 +13,7 @@ export interface SearchResultItem {
   title: string;
   subtitle: string;
   href: string;
+  tocCode?: string;
 }
 
 export async function searchRailEntities(
@@ -25,7 +26,7 @@ export async function searchRailEntities(
   const qLower = q.toLowerCase();
 
   // 1. Operators (in-memory, instant)
-  for (const op of getAllOperators()) {
+  for (const op of getCanonicalOperators()) {
     if (
       op.name.toLowerCase().includes(qLower) ||
       op.shortName.toLowerCase().includes(qLower) ||
@@ -36,6 +37,7 @@ export async function searchRailEntities(
         title: op.name,
         subtitle: `Operator · Delay Repay ${op.delayRepayMin}+ min`,
         href: `/operator/${op.code}`,
+        tocCode: op.code,
       });
     }
     if (results.length >= 3) break;
@@ -125,6 +127,7 @@ export async function searchRailEntities(
           : `Service ${row.uid}`,
         subtitle: `Train history · Latest ${row.service_date}`,
         href: `/train/${encodeURIComponent(String(row.uid))}`,
+        tocCode: row.toc_code ? String(row.toc_code) : undefined,
       });
     }
   } catch {

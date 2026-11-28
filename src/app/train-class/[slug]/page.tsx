@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { TocBadge } from "@/components/Badges";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
+import { OperatorLogo } from "@/components/OperatorLogo";
 import { TrainClassRunsTable } from "@/components/ProfileTables";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { WindowTabs } from "@/components/WindowTabs";
@@ -44,15 +44,23 @@ export default async function TrainClassPage({
 
   const { trainClass, fleetIds, operators, summary, topRoutes, recentRuns, recentDefects } =
     profile;
+  const uniqueOperators = operators.filter(
+    (op, idx, arr) => arr.findIndex((other) => other.name === op.name) === idx,
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            {operators.map((op) => (
-              <Link key={op.code} href={`/operator/${op.code}`}>
-                <TocBadge code={op.code} label={op.shortName} />
+            {uniqueOperators.map((op) => (
+              <Link
+                key={op.code}
+                href={`/operator/${op.code}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[#003875]/40 dark:hover:border-[#60A5FA]/40"
+              >
+                <OperatorLogo tocCode={op.code} size="xs" priority />
+                <span>{op.shortName}</span>
               </Link>
             ))}
           </div>

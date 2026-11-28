@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { computeDelayRepay, resolveOperator } from "./operators";
+import {
+  computeDelayRepay,
+  getAllOperators,
+  getCanonicalOperators,
+  resolveOperator,
+} from "./operators";
 import { resolveReason } from "./reasons";
 import { buildRouteSlug, resolveStation, searchStations } from "./stations";
 
@@ -74,4 +81,36 @@ test("resolveOperator assigns ORR PPM sector thresholds", () => {
   assert.equal(resolveOperator("TL").ppmThresholdMin, 5);
   assert.equal(resolveOperator("SR").ppmThresholdMin, 5);
   assert.equal(resolveOperator("NT").ppmThresholdMin, 5);
+});
+
+test("all operators have valid local SVG logos and canonical codes", () => {
+  const all = getAllOperators();
+  assert.ok(all.length >= 37);
+
+  for (const op of all) {
+    assert.ok(op.logoPath, `Missing logoPath for ${op.code} (${op.name})`);
+    const diskPath = path.join(process.cwd(), "public", op.logoPath.replace(/^\//, ""));
+    assert.ok(fs.existsSync(diskPath), `Logo file missing on disk: ${diskPath}`);
+    const svg = fs.readFileSync(diskPath, "utf8");
+    assert.match(svg, /<svg\b/i, `${op.logoPath} must contain <svg`);
+    assert.match(svg, /viewBox=/i, `${op.logoPath} must define viewBox`);
+  }
+
+  const lf = resolveOperator("LF");
+  assert.equal(lf.name, "Lumo");
+  assert.equal(lf.ppmThresholdMin, 10);
+
+  const lt = resolveOperator("LT");
+  assert.equal(lt.name, "London Underground");
+  assert.equal(lt.ppmThresholdMin, 5);
+
+  const tw = resolveOperator("TW");
+  assert.equal(tw.name, "Tyne and Wear Metro");
+  assert.equal(tw.ppmThresholdMin, 5);
+
+  const canonical = getCanonicalOperators();
+  const names = canonical.map((op) => op.name);
+  assert.equal(new Set(names).size, names.length);
+
+  assert.equal(resolveOperator("ZZ").logoPath, null);
 });

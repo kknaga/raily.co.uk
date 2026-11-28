@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { MetricCard } from "@/components/MetricCard";
+import { OperatorLogo } from "@/components/OperatorLogo";
 import { RouteRunsExplorer } from "@/components/RouteRunsExplorer";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { WindowTabs } from "@/components/WindowTabs";
@@ -132,13 +133,14 @@ export default async function RouteProfilePage({
           </h1>
 
           <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-muted)]">
-            <span>
-              Operated by{" "}
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span>Operated by</span>
               <Link
                 href={`/operator/${primaryOperator.code}`}
-                className="font-medium text-[var(--text-primary)] underline underline-offset-2"
+                className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] underline underline-offset-2"
               >
-                {primaryOperator.name}
+                <OperatorLogo tocCode={primaryOperator.code} size="xs" priority />
+                <span>{primaryOperator.name}</span>
               </Link>
             </span>
             {route.isCircular ? (
@@ -226,18 +228,21 @@ export default async function RouteProfilePage({
 
       {/* Delay Repay Action Card */}
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-        <div className="space-y-1">
-          <p className="text-sm font-semibold text-[var(--text-primary)]">
-            Delay Repay on this route starts at {primaryOperator.delayRepayMin}{" "}
-            minutes
-          </p>
-          <p className="text-xs text-[var(--text-muted)]">
-            {primaryOperator.delayRepayMin === 15
-              ? "15-29m late: 25% single fare · 30-59m: 50% · 60-119m: 100% · 120m+: 100% return"
-              : primaryOperator.delayRepayMin === 30
-                ? "30-59m late: 50% single fare · 60-119m: 100% · 120m+: 100% return"
-                : "Compensation starts at 60+ minutes late or full cancellation"}
-          </p>
+        <div className="flex items-center gap-4">
+          <OperatorLogo tocCode={primaryOperator.code} size="md" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              Delay Repay on this route starts at {primaryOperator.delayRepayMin}{" "}
+              minutes
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {primaryOperator.delayRepayMin === 15
+                ? "15-29m late: 25% single fare · 30-59m: 50% · 60-119m: 100% · 120m+: 100% return"
+                : primaryOperator.delayRepayMin === 30
+                  ? "30-59m late: 50% single fare · 60-119m: 100% · 120m+: 100% return"
+                  : "Compensation starts at 60+ minutes late or full cancellation"}
+            </p>
+          </div>
         </div>
         <a
           href={primaryOperator.claimUrl}

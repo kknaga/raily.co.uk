@@ -17,22 +17,56 @@ import {
   formatTimeHm,
   trainClassToSlug,
 } from "@/lib/format";
+import { resolveOperator } from "@/lib/rail/operators";
 import {
   DelayRepayBadge,
   LoadingBar,
   StatusBadge,
-  TocBadge,
 } from "./Badges";
+import { OperatorLogo } from "./OperatorLogo";
 import { SortableTable, type SortableColumn } from "./SortableTable";
+
+function OperatorInlineLink({
+  tocCode,
+  label,
+}: {
+  tocCode: string;
+  label: string;
+}) {
+  return (
+    <Link
+      href={`/operator/${tocCode}`}
+      className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)]"
+    >
+      <OperatorLogo tocCode={tocCode} size="xs" />
+      <span>{label}</span>
+    </Link>
+  );
+}
+
+function getUniqueOperatorCodes(tocCodes: string[]): string[] {
+  const seenNames = new Set<string>();
+  const unique: string[] = [];
+  for (const code of tocCodes) {
+    const name = resolveOperator(code).name;
+    if (!seenNames.has(name)) {
+      seenNames.add(name);
+      unique.push(code);
+    }
+  }
+  return unique;
+}
 
 export function RouteLeaderboardTable({
   caption,
   rows,
   mode = "delays",
+  hideOperatorLogo = false,
 }: {
   caption: string;
   rows: RouteLeaderboardRow[];
   mode?: "delays" | "cancellations" | "punctuality" | "delay_repay";
+  hideOperatorLogo?: boolean;
 }) {
   const columns: SortableColumn<RouteLeaderboardRow>[] = [
     {
@@ -49,7 +83,7 @@ export function RouteLeaderboardTable({
           >
             {r.originName} → {r.destName}
           </Link>
-          <div className="mt-1 flex items-center gap-2 text-xs text-[var(--text-muted)]">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             {r.originCrs && r.destCrs ? (
               <span className="font-mono">
                 {r.originCrs}–{r.destCrs}
@@ -60,12 +94,19 @@ export function RouteLeaderboardTable({
                 Circular
               </span>
             ) : null}
-            <Link
-              href={`/operator/${r.tocCode}`}
-              className="hover:text-[var(--text-primary)]"
-            >
-              {r.operatorShortName}
-            </Link>
+            {hideOperatorLogo ? (
+              <Link
+                href={`/operator/${r.tocCode}`}
+                className="hover:text-[var(--text-primary)]"
+              >
+                {r.operatorShortName}
+              </Link>
+            ) : (
+              <OperatorInlineLink
+                tocCode={r.tocCode}
+                label={r.operatorShortName}
+              />
+            )}
           </div>
         </div>
       ),
@@ -196,8 +237,8 @@ export function OperatorLeaderboardTable({
       sortable: true,
       sortValue: (r) => r.name,
       render: (r) => (
-        <div className="flex items-center gap-2.5">
-          <TocBadge code={r.tocCode} />
+        <div className="flex items-center gap-3">
+          <OperatorLogo tocCode={r.tocCode} size="sm" />
           <div>
             <Link
               href={`/operator/${r.tocCode}`}
@@ -206,7 +247,8 @@ export function OperatorLeaderboardTable({
               {r.name}
             </Link>
             <p className="text-xs text-[var(--text-muted)]">
-              Delay Repay {r.delayRepayMin}+m · PPM &lt;{r.ppmThresholdMin}m
+              <span className="font-mono">{r.tocCode}</span> · Delay Repay{" "}
+              {r.delayRepayMin}+m · PPM &lt;{r.ppmThresholdMin}m
             </p>
           </div>
         </div>
@@ -343,16 +385,14 @@ export function DelayedServicesTable({
               {r.originName} → {r.destName}
             </span>
           )}
-          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            <Link
-              href={`/operator/${r.tocCode}`}
-              className="hover:text-[var(--text-primary)]"
-            >
-              {r.operatorShortName}
-            </Link>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <OperatorInlineLink
+              tocCode={r.tocCode}
+              label={r.operatorShortName}
+            />
             {r.trainClass ? (
               <>
-                {" · "}
+                <span>·</span>
                 <Link
                   href={`/train-class/${trainClassToSlug(r.trainClass)}`}
                   className="hover:text-[var(--text-primary)]"
@@ -361,8 +401,8 @@ export function DelayedServicesTable({
                 </Link>
               </>
             ) : null}
-            {r.reasonText ? ` · ${r.reasonText}` : ""}
-          </p>
+            {r.reasonText ? <span>· {r.reasonText}</span> : null}
+          </div>
         </div>
       ),
     },
@@ -428,15 +468,17 @@ export function JourneyDurationTable({
           >
             {r.originName} → {r.destName}
           </Link>
-          <p className="text-xs text-[var(--text-muted)]">
-            <Link
-              href={`/operator/${r.tocCode}`}
-              className="hover:text-[var(--text-primary)]"
-            >
-              {r.operatorShortName}
-            </Link>
-            {r.originCrs && r.destCrs ? ` · ${r.originCrs}–${r.destCrs}` : ""}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <OperatorInlineLink
+              tocCode={r.tocCode}
+              label={r.operatorShortName}
+            />
+            {r.originCrs && r.destCrs ? (
+              <span className="font-mono">
+                · {r.originCrs}–{r.destCrs}
+              </span>
+            ) : null}
+          </div>
         </div>
       ),
     },
@@ -532,13 +574,11 @@ export function TrainSizeTable({
               {r.originName} → {r.destName}
             </span>
           )}
-          <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--text-muted)]">
-            <Link
-              href={`/operator/${r.tocCode}`}
-              className="hover:text-[var(--text-primary)]"
-            >
-              {r.operatorShortName}
-            </Link>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <OperatorInlineLink
+              tocCode={r.tocCode}
+              label={r.operatorShortName}
+            />
             <span>·</span>
             <Link
               href={`/train/${encodeURIComponent(r.rid)}`}
@@ -636,20 +676,56 @@ export function FleetReliabilityTable({
       type: "text",
       sortable: true,
       sortValue: (r) => r.trainClass,
-      render: (r) => (
-        <div>
-          <Link
-            href={`/train-class/${trainClassToSlug(r.trainClass)}`}
-            className="font-semibold text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
-          >
-            {r.trainClass}
-          </Link>
-          <p className="text-xs text-[var(--text-muted)]">
-            {r.tocCodes.join(", ") || "-"}
-            {r.fleetIds.length > 0 ? ` · ${r.fleetIds.join(", ")}` : ""}
-          </p>
-        </div>
-      ),
+      render: (r) => {
+        const uniqueCodes = getUniqueOperatorCodes(r.tocCodes);
+        const visibleCodes = uniqueCodes.slice(0, 4);
+        const extraCount = uniqueCodes.length - visibleCodes.length;
+        return (
+          <div>
+            <Link
+              href={`/train-class/${trainClassToSlug(r.trainClass)}`}
+              className="font-semibold text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+            >
+              {r.trainClass}
+            </Link>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+              {visibleCodes.length > 0 ? (
+                <>
+                  {visibleCodes.map((code) => {
+                    const op = resolveOperator(code);
+                    return (
+                      <Link
+                        key={code}
+                        href={`/operator/${code}`}
+                        title={op.name}
+                        className="inline-flex transition-opacity hover:opacity-80"
+                      >
+                        <OperatorLogo
+                          tocCode={code}
+                          size="xs"
+                          decorative={false}
+                        />
+                      </Link>
+                    );
+                  })}
+                  {extraCount > 0 ? (
+                    <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium">
+                      +{extraCount}
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                <span>-</span>
+              )}
+              {r.fleetIds.length > 0 ? (
+                <span className="font-mono text-[11px]">
+                  · {r.fleetIds.join(", ")}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        );
+      },
     },
     {
       key: "runs",
@@ -755,7 +831,14 @@ export function LiveLoadingTable({
       render: (r) => (
         <div>
           <div className="flex items-center gap-2">
-            <TocBadge code={r.tocCode} label={r.operatorShortName} />
+            <Link
+              href={`/operator/${r.tocCode}`}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              <OperatorLogo tocCode={r.tocCode} size="xs" />
+              <span>{r.operatorShortName}</span>
+            </Link>
+            <span className="text-xs text-[var(--text-muted)]">·</span>
             <Link
               href={`/train/${encodeURIComponent(r.rid)}`}
               className="text-xs font-semibold text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"

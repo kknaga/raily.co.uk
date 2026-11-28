@@ -4,6 +4,7 @@ import { AdSlot } from "@/components/AdSlot";
 import { TocBadge } from "@/components/Badges";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
+import { OperatorLogo } from "@/components/OperatorLogo";
 import { WindowTabs } from "@/components/WindowTabs";
 import { parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getOperatorProfile } from "@/lib/queries/profiles";
@@ -46,22 +47,25 @@ export default async function OperatorProfilePage({
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-2">
-          <TocBadge code={operator.code} label={`Delay Repay ${operator.delayRepayMin}+ min`} />
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-            {operator.name}
-          </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Punctuality, cancellation rates, and route performance.{" "}
-            <a
-              href={operator.claimUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
-            >
-              Official Delay Repay portal →
-            </a>
-          </p>
+        <div className="flex items-center gap-4">
+          <OperatorLogo tocCode={operator.code} size="lg" priority />
+          <div className="space-y-2">
+            <TocBadge code={operator.code} label={`Delay Repay ${operator.delayRepayMin}+ min`} />
+            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+              {operator.name}
+            </h1>
+            <p className="text-sm text-[var(--text-muted)]">
+              Punctuality, cancellation rates, and route performance.{" "}
+              <a
+                href={operator.claimUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+              >
+                Official Delay Repay portal →
+              </a>
+            </p>
+          </div>
         </div>
 
         <WindowTabs basePath={`/operator/${operator.code}`} current={window} />
@@ -101,6 +105,7 @@ export default async function OperatorProfilePage({
           caption={`Most delayed routes operated by ${operator.name}`}
           rows={topDelayedRoutes}
           mode="delays"
+          hideOperatorLogo
         />
       </section>
 
@@ -114,6 +119,7 @@ export default async function OperatorProfilePage({
           caption={`Most punctual routes operated by ${operator.name}`}
           rows={topPunctualRoutes}
           mode="punctuality"
+          hideOperatorLogo
         />
       </section>
 

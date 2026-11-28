@@ -9,6 +9,7 @@ import type {
 } from "@/lib/queries/profiles";
 import { formatDuration, formatTimeHm, trainClassToSlug } from "@/lib/format";
 import { DelayRepayBadge, StatusBadge } from "./Badges";
+import { OperatorLogo } from "./OperatorLogo";
 import { SortableTable, type SortableColumn } from "./SortableTable";
 
 type RouteRun = RouteProfileData["recentRuns"][number];
@@ -49,11 +50,12 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
         <div>
           <Link
             href={`/operator/${r.tocCode}`}
-            className="font-medium hover:underline"
+            className="inline-flex items-center gap-1.5 font-medium hover:underline"
           >
-            {r.operatorShortName}
+            <OperatorLogo tocCode={r.tocCode} size="xs" />
+            <span>{r.operatorShortName}</span>
           </Link>
-          <p className="text-xs text-[var(--text-muted)]">
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
             {r.trainClass ? (
               <Link
                 href={`/train-class/${trainClassToSlug(r.trainClass)}`}
@@ -260,13 +262,17 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
               {c.originName} → {c.destName}
             </span>
           )}
-          <p className="text-xs text-[var(--text-muted)]">
-            <Link href={`/operator/${c.tocCode}`} className="hover:underline">
-              {c.operatorShortName}
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <Link
+              href={`/operator/${c.tocCode}`}
+              className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] hover:underline"
+            >
+              <OperatorLogo tocCode={c.tocCode} size="xs" />
+              <span>{c.operatorShortName}</span>
             </Link>
             {c.trainClass ? (
               <>
-                {" · "}
+                <span>·</span>
                 <Link
                   href={`/train-class/${trainClassToSlug(c.trainClass)}`}
                   className="hover:underline"
@@ -275,7 +281,7 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
                 </Link>
               </>
             ) : null}
-          </p>
+          </div>
         </div>
       ),
     },
@@ -372,11 +378,19 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
               {r.originName} → {r.destName}
             </span>
           )}
-          <p className="text-xs text-[var(--text-muted)]">
-            {r.operatorShortName}
-            {r.carriageCount ? ` · ${r.carriageCount} carriages` : ""}
-            {r.totalSeats ? ` · ${r.totalSeats} seats` : ""}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <Link
+              href={`/operator/${r.tocCode}`}
+              className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] hover:underline"
+            >
+              <OperatorLogo tocCode={r.tocCode} size="xs" />
+              <span>{r.operatorShortName}</span>
+            </Link>
+            {r.carriageCount ? (
+              <span>· {r.carriageCount} carriages</span>
+            ) : null}
+            {r.totalSeats ? <span>· {r.totalSeats} seats</span> : null}
+          </div>
         </div>
       ),
     },

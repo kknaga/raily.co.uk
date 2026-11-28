@@ -6,9 +6,9 @@ import {
   DelayRepayBadge,
   LoadingBar,
   StatusBadge,
-  TocBadge,
 } from "@/components/Badges";
 import { MetricCard } from "@/components/MetricCard";
+import { OperatorLogo } from "@/components/OperatorLogo";
 import { TrainStopsTable } from "@/components/ProfileTables";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import {
@@ -57,8 +57,15 @@ export default async function TrainProfilePage({
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Link href={`/operator/${operator.code}`}>
-            <TocBadge code={operator.code} label={operator.name} />
+          <Link
+            href={`/operator/${operator.code}`}
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[#003875]/40 dark:hover:border-[#60A5FA]/40"
+          >
+            <OperatorLogo tocCode={operator.code} size="sm" priority />
+            <span>{operator.name}</span>
+            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+              ({operator.code})
+            </span>
           </Link>
           {latestRun.trainClass ? (
             <Link

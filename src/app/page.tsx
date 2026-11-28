@@ -3,6 +3,7 @@ import { ArrowRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { DelayRepayBadge, LoadingBar, StatusBadge } from "@/components/Badges";
 import { MetricCard } from "@/components/MetricCard";
+import { OperatorLogo } from "@/components/OperatorLogo";
 import { SearchBar } from "@/components/SearchBar";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
@@ -265,38 +266,41 @@ export default async function HomePage({
                   key={d.rid}
                   className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-[var(--bg-subtle)]/45"
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                      <Link
-                        href={`/train/${encodeURIComponent(d.rid)}`}
-                        className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
-                      >
-                        {formatTimeHm(d.scheduledDeparture)}
-                      </Link>
-                      {d.routeSlug ? (
+                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                    <OperatorLogo tocCode={d.tocCode} size="sm" />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
                         <Link
-                          href={`/route/${d.routeSlug}`}
-                          className="truncate font-medium text-[var(--text-primary)] hover:underline"
+                          href={`/train/${encodeURIComponent(d.rid)}`}
+                          className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
                         >
-                          {d.originName} → {d.destName}
+                          {formatTimeHm(d.scheduledDeparture)}
                         </Link>
-                      ) : (
-                        <span className="truncate font-medium text-[var(--text-primary)]">
-                          {d.originName} → {d.destName}
-                        </span>
-                      )}
+                        {d.routeSlug ? (
+                          <Link
+                            href={`/route/${d.routeSlug}`}
+                            className="truncate font-medium text-[var(--text-primary)] hover:underline"
+                          >
+                            {d.originName} → {d.destName}
+                          </Link>
+                        ) : (
+                          <span className="truncate font-medium text-[var(--text-primary)]">
+                            {d.originName} → {d.destName}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {d.serviceDate} ·{" "}
+                        <Link
+                          href={`/operator/${d.tocCode}`}
+                          className="hover:text-[var(--text-primary)]"
+                        >
+                          {d.operatorShortName}
+                        </Link>
+                        {d.trainClass ? ` · ${d.trainClass}` : ""}
+                        {d.reasonText ? ` · ${d.reasonText}` : ""}
+                      </p>
                     </div>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {d.serviceDate} ·{" "}
-                      <Link
-                        href={`/operator/${d.tocCode}`}
-                        className="hover:text-[var(--text-primary)]"
-                      >
-                        {d.operatorShortName}
-                      </Link>
-                      {d.trainClass ? ` · ${d.trainClass}` : ""}
-                      {d.reasonText ? ` · ${d.reasonText}` : ""}
-                    </p>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2.5">
@@ -369,8 +373,11 @@ export default async function HomePage({
                       >
                         {r.originName} → {r.destName}
                       </Link>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {r.operatorShortName} · {r.delayedRuns} of {r.totalRuns} delayed
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                        <OperatorLogo tocCode={r.tocCode} size="xs" />
+                        <span>
+                          {r.operatorShortName} · {r.delayedRuns} of {r.totalRuns} delayed
+                        </span>
                       </p>
                     </div>
                   </div>
@@ -432,9 +439,12 @@ export default async function HomePage({
                         >
                           {r.originName} → {r.destName}
                         </Link>
-                        <p className="text-xs text-[var(--text-muted)]">
-                          15+: {r.dr15Runs} · 30+: {r.dr30Runs} · 60+:{" "}
-                          {r.dr60Runs}
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                          <OperatorLogo tocCode={r.tocCode} size="xs" />
+                          <span>
+                            {r.operatorShortName} · 15+: {r.dr15Runs} · 30+:{" "}
+                            {r.dr30Runs} · 60+: {r.dr60Runs}
+                          </span>
                         </p>
                       </div>
                     </div>
@@ -493,10 +503,13 @@ export default async function HomePage({
                       >
                         {r.originName} → {r.destName}
                       </Link>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {r.operatorShortName} · {r.cancelledRuns} full
-                        {r.partCancelledRuns > 0 ? ` · ${r.partCancelledRuns} part` : ""} of{" "}
-                        {r.evaluatedRuns}
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                        <OperatorLogo tocCode={r.tocCode} size="xs" />
+                        <span>
+                          {r.operatorShortName} · {r.cancelledRuns} full
+                          {r.partCancelledRuns > 0 ? ` · ${r.partCancelledRuns} part` : ""} of{" "}
+                          {r.evaluatedRuns}
+                        </span>
                       </p>
                     </div>
                   </div>
@@ -538,10 +551,11 @@ export default async function HomePage({
                   key={op.tocCode}
                   className="flex items-center justify-between gap-4 py-3"
                 >
-                  <div className="flex min-w-0 items-baseline gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
                     <span className="w-4 shrink-0 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
                       {idx + 1}
                     </span>
+                    <OperatorLogo tocCode={op.tocCode} size="xs" />
                     <div className="min-w-0">
                       <Link
                         href={`/operator/${op.tocCode}`}
