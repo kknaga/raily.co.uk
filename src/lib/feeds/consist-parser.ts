@@ -1,5 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import type { ConsistDefectEntry } from "@/db/schema";
+import { parseDarwinTime } from "./darwin-parser";
 
 export interface ParsedConsistAllocation {
   allocationKey: string;
@@ -49,6 +50,10 @@ function asString(val: unknown): string | null {
   if (typeof val === "number" && Number.isFinite(val)) {
     return String(val);
   }
+  const obj = asObject(val);
+  if (obj) {
+    return asString(obj["#text"] ?? obj.value);
+  }
   return null;
 }
 
@@ -58,17 +63,39 @@ function asNumber(val: unknown): number | null {
     const n = Number(val.trim());
     return Number.isFinite(n) ? n : null;
   }
+  const obj = asObject(val);
+  if (obj) {
+    return asNumber(obj["#text"] ?? obj.value);
+  }
   return null;
 }
 
 function extractTiploc(locNode: unknown): string | null {
   const obj = asObject(locNode);
   if (!obj) return null;
-  const sub = asObject(obj.LocationSubsidiaryIdentification);
-  if (sub) {
-    const code = asString(sub.LocationSubsidiaryCode);
-    if (code) return code.toUpperCase();
+
+  const subs = asArray<unknown>(obj.LocationSubsidiaryIdentification);
+  let firstSubCode: string | null = null;
+  for (const rawSub of subs) {
+    const sub = asObject(rawSub);
+    if (!sub) continue;
+    const codeVal = sub.LocationSubsidiaryCode;
+    const code = asString(codeVal);
+    if (!code) continue;
+
+    const codeObj = asObject(codeVal);
+    if (
+      codeObj &&
+      String(codeObj["@_LocationSubsidiaryTypeCode"] ?? "") === "0"
+    ) {
+      return code.toUpperCase();
+    }
+    firstSubCode ??= code;
   }
+  if (firstSubCode) {
+    return firstSubCode.toUpperCase();
+  }
+
   const direct = asString(obj.LocationPrimaryCode) ?? asString(obj.LocationCode);
   return direct ? direct.toUpperCase() : null;
 }
@@ -76,6 +103,10 @@ function extractTiploc(locNode: unknown): string | null {
 function parseDate(val: unknown): Date | null {
   const s = asString(val);
   if (!s) return null;
+  const naiveIso = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2})?)$/.exec(s);
+  if (naiveIso) {
+    return parseDarwinTime(naiveIso[1], naiveIso[2]);
+  }
   const ms = Date.parse(s);
   return Number.isNaN(ms) ? null : new Date(ms);
 }

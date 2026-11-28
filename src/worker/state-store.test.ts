@@ -352,3 +352,104 @@ test("parseDarwinMessage and TrainStateStore ignore OR arrival and DT departure 
   assert.equal(svc.stops[1].delayDepMin, null);
   assert.equal(svc.delayMin, 2);
 });
+
+test("TrainStateStore joins attributed Consist XML on TIPLOC and picks representative loading from schedule avgLoading, serviceLoading[], and formationLoading", () => {
+  const store = new TrainStateStore();
+
+  const consist = parseConsistXml(`<?xml version="1.0" encoding="UTF-8"?>
+    <PassengerTrainConsistMessage xmlns="http://www.era.europa.eu/schemes/TAFTSI/5.3" xmlns:n1="http://www.era.europa.eu/schemes/TAFTSI/5.3">
+      <TrainOperationalIdentification>
+        <TransportOperationalIdentifiers>
+          <StartDate>2026-11-28</StartDate>
+        </TransportOperationalIdentifiers>
+      </TrainOperationalIdentification>
+      <OperationalTrainNumberIdentifier>
+        <OperationalTrainNumber>1P08</OperationalTrainNumber>
+      </OperationalTrainNumberIdentifier>
+      <ResponsibleRU>0070</ResponsibleRU>
+      <Allocation>
+        <TrainOriginDateTime>2026-11-28T05:09:00</TrainOriginDateTime>
+        <TrainOriginLocation>
+          <LocationPrimaryCode>89411</LocationPrimaryCode>
+          <LocationSubsidiaryIdentification>
+            <LocationSubsidiaryCode n1:LocationSubsidiaryTypeCode="0">DOVERP</LocationSubsidiaryCode>
+          </LocationSubsidiaryIdentification>
+        </TrainOriginLocation>
+        <TrainDestLocation>
+          <LocationPrimaryCode>87200</LocationPrimaryCode>
+          <LocationSubsidiaryIdentification>
+            <LocationSubsidiaryCode n1:LocationSubsidiaryTypeCode="0">VICTRIE</LocationSubsidiaryCode>
+          </LocationSubsidiaryIdentification>
+        </TrainDestLocation>
+        <ResourceGroup>
+          <ResourceGroupId>375601</ResourceGroupId>
+          <FleetId>375/6</FleetId>
+          <Vehicle><VehicleId>74501</VehicleId><Length>20000</Length><Weight>40</Weight><NumberOfSeats>56</NumberOfSeats></Vehicle>
+          <Vehicle><VehicleId>74502</VehicleId><Length>20000</Length><Weight>40</Weight><NumberOfSeats>64</NumberOfSeats></Vehicle>
+        </ResourceGroup>
+      </Allocation>
+    </PassengerTrainConsistMessage>`);
+  store.applyConsistAllocations(consist);
+
+  const darwin = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T07:09:21Z",
+      version: "18.0",
+      uR: {
+        schedule: {
+          rid: "202611288086110",
+          uid: "P86110",
+          trainId: "1P08",
+          ssd: "2026-11-28",
+          toc: "SE",
+          OR: { tpl: "DOVERP", ptd: "05:09", avgLoading: "3" },
+          IP: [
+            { tpl: "KSNY", pta: "05:13", ptd: "05:13", avgLoading: "4" },
+            { tpl: "BROMLYS", pta: "07:02", ptd: "07:03", avgLoading: "32" },
+          ],
+          DT: { tpl: "VICTRIE", pta: "07:21", avgLoading: "18" },
+        },
+        serviceLoading: [
+          { rid: "202611288086110", tpl: "DOVERP", ptd: "05:09", loadingPercentage: "3" },
+          { rid: "202611288086110", tpl: "KSNY", pta: "05:13", loadingPercentage: "4" },
+          { rid: "202611288086110", tpl: "BROMLYS", pta: "07:02", loadingPercentage: "32" },
+          { rid: "202611288086110", tpl: "VICTRIE", pta: "07:21", loadingPercentage: "18" },
+        ],
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(darwin);
+
+  const svc = store.getService("202611288086110")!;
+  assert.equal(svc.trainClass, "Class 375");
+  assert.equal(svc.totalSeats, 120);
+  assert.deepEqual(svc.unitNumbers, ["375601"]);
+  assert.equal(svc.stops[2].loadingPct, 32);
+  // At 07:09:21Z, BROMLYS (07:03) is the latest stop <= now, before VICTRIE (07:21)
+  assert.equal(svc.liveLoadingPct, 32);
+  assert.equal(svc.liveLoadingTiploc, "BROMLYS");
+
+  const coachMsg = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T07:10:00Z",
+      version: "18.0",
+      uR: {
+        formationLoading: {
+          rid: "202611288086110",
+          tpl: "BROMLYS",
+          loading: [
+            { coachNumber: "1", value: 45 },
+            { coachNumber: "2", "#text": "65" },
+          ],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(coachMsg);
+  assert.deepEqual(svc.liveLoadingCoaches, [
+    { coachNumber: "1", loadingPct: 45 },
+    { coachNumber: "2", loadingPct: 65 },
+  ]);
+  assert.equal(svc.liveLoadingPct, 55);
+  assert.equal(svc.liveLoadingTiploc, "BROMLYS");
+});

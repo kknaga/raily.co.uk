@@ -6,6 +6,7 @@ import { computeDelayRepay } from "@/lib/rail/operators";
 import { refreshDailyRollups } from "@/worker/aggregator";
 import {
   actualDurationMinutes,
+  backfillConsistAllocations,
   backfillStoredStationNames,
   ensureRouteIdsForPairs,
   scheduledDurationMinutes,
@@ -71,6 +72,9 @@ async function runDryRun() {
       (SELECT COUNT(*)::int FROM routes r
        WHERE NOT EXISTS (SELECT 1 FROM service_runs sr WHERE sr.route_id = r.id)
       ) AS empty_routes,
+      (SELECT COUNT(*)::int FROM consist_allocations
+       WHERE rid IS NULL AND (origin_tiploc ~ '^[0-9]+$' OR dest_tiploc ~ '^[0-9]+$')
+      ) AS numeric_stanox_consists,
       (SELECT COUNT(DISTINCT service_date)::int FROM service_runs WHERE toc_code <> 'UNK') AS valid_dates
   `);
 
@@ -307,6 +311,16 @@ async function runApply() {
   const backfilled = await backfillStoredStationNames();
   console.log(
     `[db:repair] Deleted ${deletedRoutes.rowCount ?? 0} empty routes; updated ${backfilled.routesUpdated} route metadata rows.`,
+  );
+
+  const deletedStanoxConsists = await db.execute(sql`
+    DELETE FROM consist_allocations
+    WHERE rid IS NULL
+      AND (origin_tiploc ~ '^[0-9]+$' OR dest_tiploc ~ '^[0-9]+$')
+  `);
+  await backfillConsistAllocations();
+  console.log(
+    `[db:repair] Deleted ${deletedStanoxConsists.rowCount ?? 0} unlinked numeric-STANOX consist rows and backfilled consist allocations.`,
   );
 
   console.log("[db:repair] Step 5/5: Rebuilding all daily rollup tables...");

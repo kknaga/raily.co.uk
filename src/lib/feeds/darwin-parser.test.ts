@@ -187,3 +187,63 @@ test("parseDarwinTime handles GMT, BST, post-midnight rollover, and early pre-mi
   const earlyActual = parseDarwinTime("2026-11-28", "23:59", earlyAnchor)!;
   assert.equal(earlyActual.toISOString(), "2026-11-27T23:59:00.000Z");
 });
+
+test("parseDarwinMessage parses schedule avgLoading, serviceLoading[], and formationLoading.loading[]", () => {
+  const payload = JSON.stringify({
+    ts: "2026-11-28T07:09:21.4455423+00:00",
+    version: "18.0",
+    uR: {
+      updateOrigin: "CIS",
+      schedule: {
+        rid: "202611288086110",
+        uid: "P86110",
+        trainId: "1P08",
+        ssd: "2026-11-28",
+        toc: "SE",
+        OR: { tpl: "DOVERP", ptd: "05:09", avgLoading: "3", wtd: "05:09" },
+        IP: [
+          { tpl: "KSNY", pta: "05:13", ptd: "05:13", avgLoading: "4" },
+          { tpl: "BROMLYS", pta: "07:02", ptd: "07:03", avgLoading: "32" },
+        ],
+        DT: { tpl: "VICTRIE", pta: "07:21", avgLoading: "32" },
+      },
+      serviceLoading: [
+        { rid: "202611288086110", tpl: "DOVERP", wtd: "05:09", ptd: "05:09", loadingPercentage: "3" },
+        { rid: "202611288086110", tpl: "KSNY", wta: "05:13", pta: "05:13", loadingPercentage: "4" },
+        { rid: "202611288086110", tpl: "BROMLYS", pta: "07:02", ptd: "07:03", loadingPercentage: "32" },
+        { rid: "202611288086110", tpl: "VICTRIE", pta: "07:21", loadingPercentage: "32" },
+      ],
+      formationLoading: {
+        rid: "202611288086110",
+        tpl: "BROMLYS",
+        loading: [
+          { coachNumber: "1", value: 45 },
+          { coachNumber: "2", "#text": "65" },
+        ],
+      },
+    },
+  });
+
+  const parsed = parseDarwinMessage(payload)!;
+  assert.equal(parsed.schedules.length, 1);
+  assert.deepEqual(
+    parsed.schedules[0].stops.map((s) => ({ tpl: s.tiploc, loadingPct: s.loadingPct })),
+    [
+      { tpl: "DOVERP", loadingPct: 3 },
+      { tpl: "KSNY", loadingPct: 4 },
+      { tpl: "BROMLYS", loadingPct: 32 },
+      { tpl: "VICTRIE", loadingPct: 32 },
+    ],
+  );
+
+  assert.equal(parsed.loadings.length, 5);
+  assert.equal(parsed.loadings[0].coaches.length, 2);
+  assert.equal(parsed.loadings[0].coaches[0].coachNumber, "1");
+  assert.equal(parsed.loadings[0].coaches[0].loadingPct, 45);
+  assert.equal(parsed.loadings[0].coaches[1].loadingPct, 65);
+  assert.equal(parsed.loadings[0].totalLoadingPct, 55);
+  assert.equal(parsed.loadings[1].tiploc, "DOVERP");
+  assert.equal(parsed.loadings[1].totalLoadingPct, 3);
+  assert.equal(parsed.loadings[3].tiploc, "BROMLYS");
+  assert.equal(parsed.loadings[3].totalLoadingPct, 32);
+});

@@ -166,6 +166,63 @@ function findMatchingStop(
   return candidates[0];
 }
 
+function pickRepresentativeLoadingStop(
+  svc: ActiveServiceState,
+  now: Date,
+): ActiveStopState | null {
+  const withLoading = svc.stops.filter(
+    (s) => !s.isCancelled && s.loadingPct != null,
+  );
+  if (withLoading.length === 0) return null;
+
+  const actualStops = withLoading.filter(
+    (s) => s.actualArr != null || s.actualDep != null,
+  );
+  if (actualStops.length > 0) {
+    return actualStops[actualStops.length - 1];
+  }
+
+  const nowMs = now.getTime();
+  const pastScheduled = withLoading.filter((s) => {
+    const t = s.scheduledDep ?? s.scheduledArr;
+    return t != null && t.getTime() <= nowMs;
+  });
+  if (pastScheduled.length > 0) {
+    return pastScheduled[pastScheduled.length - 1];
+  }
+
+  return withLoading[0];
+}
+
+function findStopForLoading(
+  svc: ActiveServiceState,
+  tiploc: string,
+  scheduledTime: Date | null,
+): ActiveStopState | null {
+  const candidates = svc.stops.filter((s) => s.tiploc === tiploc);
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+
+  if (scheduledTime) {
+    let best: ActiveStopState | null = null;
+    let bestDiff = Number.POSITIVE_INFINITY;
+    for (const c of candidates) {
+      const cTime = c.scheduledDep ?? c.scheduledArr;
+      if (!cTime) continue;
+      const diff = Math.abs(cTime.getTime() - scheduledTime.getTime());
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = c;
+      }
+    }
+    if (best && bestDiff <= 20 * 60_000) {
+      return best;
+    }
+  }
+
+  return candidates[0];
+}
+
 export class TrainStateStore {
   private readonly services = new Map<string, ActiveServiceState>();
   private readonly ridByJoinKey = new Map<string, string>();
@@ -237,24 +294,58 @@ export class TrainStateStore {
       }
     }
 
+    const loadingsByRid = new Map<string, ParsedDarwinEvents["loadings"]>();
     for (const loading of events.loadings) {
-      const svc = this.services.get(loading.rid);
-      if (!svc) continue;
-      if (loading.totalLoadingPct != null) {
-        svc.liveLoadingPct = loading.totalLoadingPct;
+      const list = loadingsByRid.get(loading.rid);
+      if (list) {
+        list.push(loading);
+      } else {
+        loadingsByRid.set(loading.rid, [loading]);
       }
-      if (loading.coaches.length > 0) {
-        svc.liveLoadingCoaches = loading.coaches;
-      }
-      svc.liveLoadingTiploc = loading.tiploc ?? svc.liveLoadingTiploc;
-      svc.liveLoadingUpdatedAt = now;
+    }
 
-      if (loading.tiploc && loading.totalLoadingPct != null) {
-        const stop = svc.stops.find((s) => s.tiploc === loading.tiploc);
-        if (stop) {
-          stop.loadingPct = loading.totalLoadingPct;
+    for (const [rid, list] of loadingsByRid.entries()) {
+      const svc = this.services.get(rid);
+      if (!svc) continue;
+
+      for (const loading of list) {
+        if (loading.coaches.length > 0) {
+          svc.liveLoadingCoaches = loading.coaches;
+        }
+        if (loading.tiploc && loading.totalLoadingPct != null) {
+          const stop = findStopForLoading(
+            svc,
+            loading.tiploc,
+            loading.scheduledTime,
+          );
+          if (stop) {
+            stop.loadingPct = loading.totalLoadingPct;
+          }
         }
       }
+
+      if (list.length === 1) {
+        if (list[0].totalLoadingPct != null) {
+          svc.liveLoadingPct = list[0].totalLoadingPct;
+        }
+        svc.liveLoadingTiploc = list[0].tiploc ?? svc.liveLoadingTiploc;
+      } else {
+        const rep = pickRepresentativeLoadingStop(svc, now);
+        if (rep && rep.loadingPct != null) {
+          svc.liveLoadingPct = rep.loadingPct;
+          svc.liveLoadingTiploc = rep.tiploc;
+        } else {
+          for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i].totalLoadingPct != null) {
+              svc.liveLoadingPct = list[i].totalLoadingPct;
+              svc.liveLoadingTiploc = list[i].tiploc ?? svc.liveLoadingTiploc;
+              break;
+            }
+          }
+        }
+      }
+
+      svc.liveLoadingUpdatedAt = now;
       svc.lastUpdatedAt = now;
       this.dirtyRids.add(svc.rid);
     }
@@ -366,7 +457,7 @@ export class TrainStateStore {
         delayDepMin: diffMinutes(actualDep, s.scheduledDep ?? s.scheduledArr),
         platform: prev?.platform ?? null,
         isCancelled: s.isCancelled,
-        loadingPct: prev?.loadingPct ?? null,
+        loadingPct: s.loadingPct ?? prev?.loadingPct ?? null,
       };
     });
 
@@ -436,6 +527,14 @@ export class TrainStateStore {
     svc.stopsReplaced = true;
 
     this.recomputeServiceMetrics(svc);
+    if (sched.stops.some((s) => s.loadingPct != null)) {
+      const rep = pickRepresentativeLoadingStop(svc, now);
+      if (rep && rep.loadingPct != null) {
+        svc.liveLoadingPct = rep.loadingPct;
+        svc.liveLoadingTiploc = rep.tiploc;
+        svc.liveLoadingUpdatedAt = now;
+      }
+    }
     svc.lastUpdatedAt = now;
 
     this.services.set(svc.rid, svc);

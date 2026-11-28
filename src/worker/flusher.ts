@@ -391,36 +391,7 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
 
   // Backfill any newly stored consist allocations onto matching recent service_runs
   if (batch.consists.length > 0 || validServices.length > 0) {
-    await db.execute(sql`
-      UPDATE service_runs sr
-      SET
-        carriage_count = COALESCE(ca.carriage_count, sr.carriage_count),
-        total_seats = COALESCE(ca.total_seats, sr.total_seats),
-        total_length_mm = COALESCE(ca.total_length_mm, sr.total_length_mm),
-        fleet_id = COALESCE(ca.fleet_id, sr.fleet_id),
-        train_class = COALESCE(ca.train_class, sr.train_class),
-        unit_numbers = COALESCE(ca.unit_numbers, sr.unit_numbers),
-        defect_count = GREATEST(sr.defect_count, ca.defect_count),
-        updated_at = NOW()
-      FROM consist_allocations ca
-      WHERE sr.service_date = ca.service_date
-        AND sr.headcode = ca.headcode
-        AND sr.origin_tiploc = ca.origin_tiploc
-        AND sr.dest_tiploc = ca.dest_tiploc
-        AND sr.total_seats IS NULL
-        AND ca.total_seats IS NOT NULL
-    `);
-
-    await db.execute(sql`
-      UPDATE consist_allocations ca
-      SET rid = sr.rid
-      FROM service_runs sr
-      WHERE ca.rid IS NULL
-        AND sr.service_date = ca.service_date
-        AND sr.headcode = ca.headcode
-        AND sr.origin_tiploc = ca.origin_tiploc
-        AND sr.dest_tiploc = ca.dest_tiploc
-    `);
+    await backfillConsistAllocations();
   }
 
   return {
@@ -428,6 +399,76 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
     stopsFlushed: stopValues.length,
     consistsFlushed: batch.consists.length,
   };
+}
+
+export async function backfillConsistAllocations(): Promise<void> {
+  await db.execute(sql`
+    UPDATE service_runs sr
+    SET
+      carriage_count = COALESCE(ca.carriage_count, sr.carriage_count),
+      total_seats = COALESCE(ca.total_seats, sr.total_seats),
+      total_length_mm = COALESCE(ca.total_length_mm, sr.total_length_mm),
+      fleet_id = COALESCE(ca.fleet_id, sr.fleet_id),
+      train_class = COALESCE(ca.train_class, sr.train_class),
+      unit_numbers = COALESCE(ca.unit_numbers, sr.unit_numbers),
+      defect_count = GREATEST(sr.defect_count, ca.defect_count),
+      updated_at = NOW()
+    FROM consist_allocations ca
+    WHERE sr.service_date = ca.service_date
+      AND sr.headcode = ca.headcode
+      AND sr.origin_tiploc = ca.origin_tiploc
+      AND sr.dest_tiploc = ca.dest_tiploc
+      AND (sr.train_class IS NULL OR sr.total_seats IS NULL)
+      AND (ca.train_class IS NOT NULL OR ca.total_seats IS NOT NULL)
+  `);
+
+  await db.execute(sql`
+    UPDATE consist_allocations ca
+    SET rid = sr.rid
+    FROM service_runs sr
+    WHERE ca.rid IS NULL
+      AND sr.service_date = ca.service_date
+      AND sr.headcode = ca.headcode
+      AND sr.origin_tiploc = ca.origin_tiploc
+      AND sr.dest_tiploc = ca.dest_tiploc
+  `);
+
+  // Secondary fallback for truncated/part-cancelled runs where origin or dest shifted
+  await db.execute(sql`
+    UPDATE service_runs sr
+    SET
+      carriage_count = COALESCE(ca.carriage_count, sr.carriage_count),
+      total_seats = COALESCE(ca.total_seats, sr.total_seats),
+      total_length_mm = COALESCE(ca.total_length_mm, sr.total_length_mm),
+      fleet_id = COALESCE(ca.fleet_id, sr.fleet_id),
+      train_class = COALESCE(ca.train_class, sr.train_class),
+      unit_numbers = COALESCE(ca.unit_numbers, sr.unit_numbers),
+      defect_count = GREATEST(sr.defect_count, ca.defect_count),
+      updated_at = NOW()
+    FROM consist_allocations ca
+    WHERE ca.rid IS NULL
+      AND sr.service_date = ca.service_date
+      AND sr.headcode = ca.headcode
+      AND (sr.origin_tiploc = ca.origin_tiploc OR sr.dest_tiploc = ca.dest_tiploc)
+      AND ca.origin_date_time IS NOT NULL
+      AND sr.scheduled_departure IS NOT NULL
+      AND ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) <= 300
+      AND (sr.train_class IS NULL OR sr.total_seats IS NULL)
+      AND (ca.train_class IS NOT NULL OR ca.total_seats IS NOT NULL)
+  `);
+
+  await db.execute(sql`
+    UPDATE consist_allocations ca
+    SET rid = sr.rid
+    FROM service_runs sr
+    WHERE ca.rid IS NULL
+      AND sr.service_date = ca.service_date
+      AND sr.headcode = ca.headcode
+      AND (sr.origin_tiploc = ca.origin_tiploc OR sr.dest_tiploc = ca.dest_tiploc)
+      AND ca.origin_date_time IS NOT NULL
+      AND sr.scheduled_departure IS NOT NULL
+      AND ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) <= 300
+  `);
 }
 
 /**

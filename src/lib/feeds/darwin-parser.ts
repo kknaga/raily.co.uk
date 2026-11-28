@@ -7,6 +7,7 @@ export interface DarwinScheduleStop {
   scheduledArr: Date | null;
   scheduledDep: Date | null;
   isCancelled: boolean;
+  loadingPct: number | null;
 }
 
 export interface DarwinScheduleEvent {
@@ -182,6 +183,22 @@ function extractReasonCode(val: unknown): number | null {
     );
   }
   return null;
+}
+
+function extractLoadingPct(val: unknown): number | null {
+  if (val == null) return null;
+  let pct: number | null = null;
+  if (typeof val === "number" || typeof val === "string") {
+    pct = asInt(val);
+  } else if (isObject(val)) {
+    pct =
+      asInt(val.value) ??
+      asInt(val["#text"]) ??
+      asInt(val.loadingPercentage) ??
+      asInt(val.percentage) ??
+      asInt(val.loading);
+  }
+  return pct != null && pct >= 0 && pct <= 200 ? pct : null;
 }
 
 /**
@@ -379,6 +396,7 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
     const scheduledDep = parseDarwinTime(ssd, depStr, anchor);
     if (!anchor && scheduledDep) anchor = scheduledDep;
     const stopCancelled = asBool(pt.node.can) || asBool(pt.node.canc);
+    const loadingPct = extractLoadingPct(pt.node.avgLoading);
 
     stops.push({
       stopSeq: stops.length,
@@ -387,6 +405,7 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
       scheduledArr,
       scheduledDep,
       isCancelled: stopCancelled || deleted || status === "C",
+      loadingPct,
     });
   }
 
@@ -526,6 +545,7 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
   const results: DarwinLoadingEvent[] = [];
   const loadingBlocks = [
     ...asArray<unknown>(container.formationLoading),
+    ...asArray<unknown>(container.serviceLoading),
     ...asArray<unknown>(container.loading),
   ];
 
@@ -539,21 +559,34 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
         ? `${rid.slice(0, 4)}-${rid.slice(4, 6)}-${rid.slice(6, 8)}`
         : null;
     const timeStr =
-      asString(block.pta) ?? asString(block.ptd) ?? asString(block.wta);
+      asString(block.pta) ??
+      asString(block.ptd) ??
+      asString(block.wta) ??
+      asString(block.wtd);
     const scheduledTime = ssd ? parseDarwinTime(ssd, timeStr) : null;
 
     const coaches: CoachLoadingEntry[] = [];
-    for (const cl of asArray<unknown>(block.coachLoading)) {
+    const coachEntries = [
+      ...asArray<unknown>(block.loading),
+      ...asArray<unknown>(block.coachLoading),
+    ];
+    for (const cl of coachEntries) {
       if (!isObject(cl)) continue;
-      const coachNumber = asString(cl.coachNumber) ?? asString(cl.coach) ?? "?";
-      const pct = asInt(cl.value) ?? asInt(cl["#text"]) ?? asInt(cl.loading);
-      if (pct != null && pct >= 0 && pct <= 200) {
+      const coachNumber =
+        asString(cl.coachNumber) ??
+        asString(cl.coach) ??
+        asString(cl.number) ??
+        "?";
+      const pct = extractLoadingPct(cl);
+      if (pct != null) {
         coaches.push({ coachNumber, loadingPct: pct });
       }
     }
 
     let totalLoadingPct =
-      asInt(block.loadingPercentage) ?? asInt(block.percentage);
+      extractLoadingPct(block.loadingPercentage) ??
+      extractLoadingPct(block.percentage) ??
+      extractLoadingPct(block.avgLoading);
     if (totalLoadingPct == null && coaches.length > 0) {
       const sum = coaches.reduce((acc, c) => acc + c.loadingPct, 0);
       totalLoadingPct = Math.round(sum / coaches.length);
@@ -593,7 +626,13 @@ export function parseDarwinMessage(
   const containers: JsonObject[] = [];
   if (isObject(payload.uR)) containers.push(payload.uR);
   if (isObject(payload.sR)) containers.push(payload.sR);
-  if (containers.length === 0 && (payload.TS || payload.schedule)) {
+  if (
+    containers.length === 0 &&
+    (payload.TS ||
+      payload.schedule ||
+      payload.serviceLoading ||
+      payload.formationLoading)
+  ) {
     containers.push(payload);
   }
 
