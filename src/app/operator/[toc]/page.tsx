@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
 import { TocBadge } from "@/components/Badges";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
@@ -8,6 +8,7 @@ import { OperatorLogo } from "@/components/OperatorLogo";
 import { WindowTabs } from "@/components/WindowTabs";
 import { parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getOperatorProfile } from "@/lib/queries/profiles";
+import { canonicalizeTocCode } from "@/lib/rail/operators";
 
 export const dynamic = "force-dynamic";
 
@@ -37,12 +38,19 @@ export default async function OperatorProfilePage({
     params,
     searchParams,
   ]);
+  const rawCode = toc.trim().toUpperCase();
+  const canonicalCode = canonicalizeTocCode(rawCode);
+  if (rawCode !== canonicalCode) {
+    const qs = rawWindow ? `?window=${encodeURIComponent(rawWindow)}` : "";
+    redirect(`/operator/${canonicalCode}${qs}`);
+  }
   const window = parseTimeWindow(rawWindow);
-  const profile = await getOperatorProfile(toc, window);
+  const profile = await getOperatorProfile(canonicalCode, window);
   if (!profile) notFound();
 
   const { operator, summary, topDelayedRoutes, topPunctualRoutes, reasons } =
     profile;
+  const cancelledTotal = summary.cancelledRuns + summary.partCancelledRuns;
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
@@ -50,7 +58,10 @@ export default async function OperatorProfilePage({
         <div className="flex items-center gap-4">
           <OperatorLogo tocCode={operator.code} size="lg" priority />
           <div className="space-y-2">
-            <TocBadge code={operator.code} label={`Delay Repay ${operator.delayRepayMin}+ min`} />
+            <TocBadge
+              code={operator.code}
+              label={`${operator.compensationScheme} ${operator.delayRepayMin}+ min`}
+            />
             <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
               {operator.name}
             </h1>
@@ -62,7 +73,7 @@ export default async function OperatorProfilePage({
                 rel="noopener noreferrer"
                 className="font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
               >
-                Official Delay Repay portal →
+                Official {operator.compensationScheme} portal →
               </a>
             </p>
           </div>
@@ -91,9 +102,9 @@ export default async function OperatorProfilePage({
           subtext={`Cancelled: ${summary.cancelRatePct.toFixed(1)}% (${summary.cancelledRuns} full${summary.partCancelledRuns > 0 ? `, ${summary.partCancelledRuns} part` : ""})`}
         />
         <MetricCard
-          label="Delay Repay Eligible"
+          label={operator.participatesInDelayRepay ? "Delay Repay Eligible" : "Compensation Eligible"}
           value={summary.drEligibleRuns.toLocaleString()}
-          subtext={`15+: ${summary.dr15Runs} · 30+: ${summary.dr30Runs} · 60+: ${summary.dr60Runs}`}
+          subtext={`15+: ${summary.dr15Runs} · 30+: ${summary.dr30Runs} · 60+: ${summary.dr60Runs}${cancelledTotal > 0 ? ` · Canc: ${cancelledTotal}` : ""}`}
         />
       </section>
 

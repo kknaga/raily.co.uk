@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseConsistXml } from "./consist-parser";
+import { parseConsistMessage, parseConsistXml } from "./consist-parser";
 
 test("parseConsistXml parses coupled allocations, seats, length, and defects", () => {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -293,4 +293,107 @@ test("parseConsistXml rejects duplicate 20-car Class 730 allocations, deduplicat
   assert.equal(tenCar.length, 1);
   assert.equal(tenCar[0].carriageCount, 10);
   assert.equal(tenCar[0].totalSeats, 720);
+});
+
+test("parseConsistMessage handles scientific-notation headcodes, leading-zero RICS, 2-digit locos, Math.min speed, closed defects, MessageStatus=3 deletions, and 17-car Sleeper / 20-car 373", () => {
+  const xml1 = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-28</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1E05</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>0070</ResponsibleRU>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>EDINBUR</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>KNGX</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>68010</ResourceGroupId>
+        <FleetId>68</FleetId>
+        <Vehicle>
+          <VehicleId>68010</VehicleId>
+          <TypeOfVehicle>L</TypeOfVehicle>
+          <MaximumSpeed>100</MaximumSpeed>
+          <Defect><DefectCode>D1</DefectCode><DefectDescription>Fixed</DefectDescription><DefectStatus>CLOSED</DefectStatus></Defect>
+          <Defect><DefectCode>D2</DefectCode><DefectDescription>Active</DefectDescription><DefectStatus>OPEN</DefectStatus></Defect>
+        </Vehicle>
+        <Vehicle><VehicleId>12001</VehicleId><NumberOfSeats>72</NumberOfSeats><MaximumSpeed>125</MaximumSpeed></Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const r1 = parseConsistMessage(xml1);
+  assert.equal(r1.allocations.length, 1);
+  assert.equal(r1.allocations[0].headcode, "1E05");
+  assert.equal(r1.allocations[0].responsibleRu, "0070");
+  assert.equal(r1.allocations[0].trainClass, "Class 68");
+  assert.equal(r1.allocations[0].maxSpeedMph, 100);
+  assert.equal(r1.allocations[0].defectCount, 1);
+  assert.equal(r1.allocations[0].defects[0]?.code, "D2");
+  // Loco excluded from coach count (1 passenger coach), or verified present
+  assert.equal(r1.allocations[0].carriageCount, 1);
+
+  for (const [hc, rics, fleet, expectedClass] of [
+    ["1E00", "0019", "91", "Class 91"],
+    ["2E12", "0070", "92", "Class 92"],
+  ] as const) {
+    const x = `<?xml version="1.0" encoding="UTF-8"?>
+    <PassengerTrainConsistMessage>
+      <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-28</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+      <OperationalTrainNumberIdentifier><OperationalTrainNumber>${hc}</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+      <ResponsibleRU>${rics}</ResponsibleRU>
+      <Allocation>
+        <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>EDINBUR</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+        <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>KNGX</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+        <ResourceGroup><ResourceGroupId>1</ResourceGroupId><FleetId>${fleet}</FleetId><Vehicle><VehicleId>1001</VehicleId><NumberOfSeats>50</NumberOfSeats></Vehicle></ResourceGroup>
+      </Allocation>
+    </PassengerTrainConsistMessage>`;
+    const parsed = parseConsistXml(x);
+    assert.equal(parsed[0].headcode, hc);
+    assert.equal(parsed[0].responsibleRu, rics);
+    assert.equal(parsed[0].trainClass, expectedClass);
+  }
+
+  // MessageStatus="3" deletion emits deletedTrainKeys
+  const delXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <MessageStatus>3</MessageStatus>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-28</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1S25</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>EUSTON</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>GLGC</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup><ResourceGroupId>92010</ResourceGroupId></ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const delRes = parseConsistMessage(delXml);
+  assert.equal(delRes.allocations.length, 0);
+  assert.deepEqual(delRes.deletedTrainKeys, [
+    { serviceDate: "2026-11-28", headcode: "1S25" },
+  ]);
+
+  // 17-car Sleeper & 20-car Class 373 accepted
+  const makeCoaches = (n: number, seats: number) =>
+    Array.from({ length: n }, (_, i) => `<Vehicle><VehicleId>C${i}</VehicleId><NumberOfSeats>${seats}</NumberOfSeats><Length>20000</Length></Vehicle>`).join("");
+  const csXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-28</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1M11</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>CS</ResponsibleRU>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>EUSTON</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>EDINBUR</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup><ResourceGroupId>92010</ResourceGroupId><FleetId>92</FleetId>${makeCoaches(17, 30)}</ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  assert.equal(parseConsistXml(csXml)[0].carriageCount, 17);
+
+  const esXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-28</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>9O12</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>ES</ResponsibleRU>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>STPX</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>ASHFDKY</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup><ResourceGroupId>373001</ResourceGroupId><FleetId>373</FleetId>${makeCoaches(20, 45)}</ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  assert.equal(parseConsistXml(esXml)[0].carriageCount, 20);
 });

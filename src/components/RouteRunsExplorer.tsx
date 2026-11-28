@@ -15,7 +15,7 @@ export function RouteRunsExplorer({ runs }: { runs: RouteRun[] }) {
     let delayed15 = 0;
     let cancelled = 0;
     for (const r of runs) {
-      if (r.delayRepayEligible) claimable += 1;
+      if (!r.isFuture && r.delayRepayEligible) claimable += 1;
       if (!r.isCancelled && (r.delayMin ?? 0) >= 15) delayed15 += 1;
       if (r.isCancelled || r.isPartCancelled) cancelled += 1;
     }
@@ -23,7 +23,9 @@ export function RouteRunsExplorer({ runs }: { runs: RouteRun[] }) {
   }, [runs]);
 
   const filtered = useMemo(() => {
-    if (filter === "claimable") return runs.filter((r) => r.delayRepayEligible);
+    if (filter === "claimable") {
+      return runs.filter((r) => !r.isFuture && r.delayRepayEligible);
+    }
     if (filter === "delayed15") {
       return runs.filter((r) => !r.isCancelled && (r.delayMin ?? 0) >= 15);
     }

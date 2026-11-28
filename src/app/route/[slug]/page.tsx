@@ -232,15 +232,18 @@ export default async function RouteProfilePage({
           <OperatorLogo tocCode={primaryOperator.code} size="md" />
           <div className="space-y-1">
             <p className="text-sm font-semibold text-[var(--text-primary)]">
-              Delay Repay on this route starts at {primaryOperator.delayRepayMin}{" "}
-              minutes
+              {primaryOperator.participatesInDelayRepay
+                ? `${primaryOperator.compensationScheme} on this route`
+                : `${primaryOperator.name}: ${primaryOperator.compensationScheme}`}
             </p>
             <p className="text-xs text-[var(--text-muted)]">
-              {primaryOperator.delayRepayMin === 15
-                ? "15-29m late: 25% single fare · 30-59m: 50% · 60-119m: 100% · 120m+: 100% return"
-                : primaryOperator.delayRepayMin === 30
-                  ? "30-59m late: 50% single fare · 60-119m: 100% · 120m+: 100% return"
-                  : "Compensation starts at 60+ minutes late or full cancellation"}
+              {primaryOperator.participatesInDelayRepay
+                ? primaryOperator.delayRepayMin === 15
+                  ? "15-29m late: 25% single fare · 30-59m: 50% · 60-119m: 100% · 120m+: 100% return"
+                  : primaryOperator.delayRepayMin === 30
+                    ? "30-59m late: 50% single fare · 60-119m: 100% · 120m+: 100% return"
+                    : "Compensation starts at 60+ minutes late or full cancellation"
+                : "Follows operator-specific Passenger's Charter or refund rules for cancellations and severe disruption."}
             </p>
           </div>
         </div>

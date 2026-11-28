@@ -1,5 +1,8 @@
 import type { CoachLoadingEntry } from "@/db/schema";
-import type { ParsedConsistAllocation } from "@/lib/feeds/consist-parser";
+import type {
+  ParsedConsistAllocation,
+  ParsedConsistMessage,
+} from "@/lib/feeds/consist-parser";
 import {
   parseDarwinTime,
   type DarwinLocationUpdate,
@@ -69,15 +72,23 @@ export interface ActiveServiceState {
 export interface DrainedBatch {
   services: ActiveServiceState[];
   consists: ParsedConsistAllocation[];
+  deletedRids: string[];
+  deletedAllocationKeys: string[];
+  deletedTrainKeys: Array<{ serviceDate: string; headcode: string }>;
 }
 
 const MAX_PENDING_TS_RIDS = 5000;
 const MAX_PENDING_TS_EVENTS_PER_RID = 20;
 const PENDING_TS_TTL_MS = 30 * 60_000;
 
+/**
+ * Computes whole-minute delay by truncating sub-minute residuals toward zero
+ * so +0m30s / +4m30s / +9m30s working-timetable offsets do not round upward
+ * into false ORR On-Time or PPM failures.
+ */
 function diffMinutes(actual: Date | null, scheduled: Date | null): number | null {
   if (!actual || !scheduled) return null;
-  return Math.round((actual.getTime() - scheduled.getTime()) / 60_000);
+  return Math.trunc((actual.getTime() - scheduled.getTime()) / 60_000);
 }
 
 function buildJoinKey(
@@ -237,13 +248,25 @@ export class TrainStateStore {
   >();
   private readonly dirtyRids = new Set<string>();
   private readonly dirtyConsists = new Map<string, ParsedConsistAllocation>();
+  private readonly deletedRids = new Set<string>();
+  private readonly deletedAllocationKeys = new Set<string>();
+  private readonly deletedTrainKeys = new Map<
+    string,
+    { serviceDate: string; headcode: string }
+  >();
 
   get activeCount(): number {
     return this.services.size;
   }
 
   get dirtyCount(): number {
-    return this.dirtyRids.size + this.dirtyConsists.size;
+    return (
+      this.dirtyRids.size +
+      this.dirtyConsists.size +
+      this.deletedRids.size +
+      this.deletedAllocationKeys.size +
+      this.deletedTrainKeys.size
+    );
   }
 
   get pendingTsCount(): number {
@@ -276,9 +299,10 @@ export class TrainStateStore {
 
     for (const sched of events.schedules) {
       if (sched.deleted) {
-        this.applyDeletedSchedule(sched, now);
+        this.applyDeletedSchedule(sched);
         continue;
       }
+      if (!sched.isActive && !this.services.has(sched.rid)) continue;
       if (!sched.isPassenger || sched.stops.length < 2) continue;
       this.applySchedule(sched, now);
     }
@@ -315,7 +339,27 @@ export class TrainStateStore {
       const svc = this.services.get(rid);
       if (!svc) continue;
 
+      let touched = false;
       for (const loading of list) {
+        if (loading.clear) {
+          if (loading.tiploc) {
+            const stop = findStopForLoading(
+              svc,
+              loading.tiploc,
+              loading.scheduledTime,
+            );
+            if (stop) {
+              stop.loadingPct = null;
+            }
+          }
+          svc.liveLoadingCoaches = null;
+          const rep = pickRepresentativeLoadingStop(svc, now);
+          svc.liveLoadingPct = rep?.loadingPct ?? null;
+          svc.liveLoadingTiploc = rep?.tiploc ?? null;
+          touched = true;
+          continue;
+        }
+
         if (loading.coaches.length > 0) {
           svc.liveLoadingCoaches = loading.coaches;
         }
@@ -329,23 +373,27 @@ export class TrainStateStore {
             stop.loadingPct = loading.totalLoadingPct;
           }
         }
+        touched = true;
       }
 
-      if (list.length === 1) {
-        if (list[0].totalLoadingPct != null) {
-          svc.liveLoadingPct = list[0].totalLoadingPct;
+      if (!touched) continue;
+
+      const nonClear = list.filter((l) => !l.clear);
+      if (nonClear.length === 1) {
+        if (nonClear[0].totalLoadingPct != null) {
+          svc.liveLoadingPct = nonClear[0].totalLoadingPct;
         }
-        svc.liveLoadingTiploc = list[0].tiploc ?? svc.liveLoadingTiploc;
-      } else {
+        svc.liveLoadingTiploc = nonClear[0].tiploc ?? svc.liveLoadingTiploc;
+      } else if (nonClear.length > 1) {
         const rep = pickRepresentativeLoadingStop(svc, now);
         if (rep && rep.loadingPct != null) {
           svc.liveLoadingPct = rep.loadingPct;
           svc.liveLoadingTiploc = rep.tiploc;
         } else {
-          for (let i = list.length - 1; i >= 0; i--) {
-            if (list[i].totalLoadingPct != null) {
-              svc.liveLoadingPct = list[i].totalLoadingPct;
-              svc.liveLoadingTiploc = list[i].tiploc ?? svc.liveLoadingTiploc;
+          for (let i = nonClear.length - 1; i >= 0; i--) {
+            if (nonClear[i].totalLoadingPct != null) {
+              svc.liveLoadingPct = nonClear[i].totalLoadingPct;
+              svc.liveLoadingTiploc = nonClear[i].tiploc ?? svc.liveLoadingTiploc;
               break;
             }
           }
@@ -368,8 +416,53 @@ export class TrainStateStore {
     }
   }
 
+  applyConsistMessage(msg: ParsedConsistMessage): void {
+    for (const key of msg.deletedAllocationKeys) {
+      this.dirtyConsists.delete(key);
+      this.pendingConsists.delete(key);
+      this.deletedAllocationKeys.add(key);
+
+      const matchedRid = this.ridByJoinKey.get(key);
+      if (matchedRid) {
+        const svc = this.services.get(matchedRid);
+        if (svc) {
+          this.clearConsistFromService(svc);
+          this.dirtyRids.add(svc.rid);
+        }
+      }
+    }
+
+    for (const trainKey of msg.deletedTrainKeys) {
+      const tk = `${trainKey.serviceDate}|${trainKey.headcode}`;
+      this.deletedTrainKeys.set(tk, trainKey);
+
+      for (const [allocKey] of this.dirtyConsists) {
+        if (allocKey.startsWith(`${tk}|`)) {
+          this.dirtyConsists.delete(allocKey);
+        }
+      }
+      for (const [allocKey] of this.pendingConsists) {
+        if (allocKey.startsWith(`${tk}|`)) {
+          this.pendingConsists.delete(allocKey);
+        }
+      }
+      for (const svc of this.services.values()) {
+        if (
+          svc.serviceDate === trainKey.serviceDate &&
+          svc.headcode?.toUpperCase() === trainKey.headcode
+        ) {
+          this.clearConsistFromService(svc);
+          this.dirtyRids.add(svc.rid);
+        }
+      }
+    }
+
+    this.applyConsistAllocations(msg.allocations);
+  }
+
   applyConsistAllocations(allocs: ParsedConsistAllocation[]): void {
     for (const alloc of allocs) {
+      this.deletedAllocationKeys.delete(alloc.allocationKey);
       this.dirtyConsists.set(alloc.allocationKey, alloc);
 
       const matchedRid = this.ridByJoinKey.get(alloc.allocationKey);
@@ -384,6 +477,16 @@ export class TrainStateStore {
 
       this.pendingConsists.set(alloc.allocationKey, alloc);
     }
+  }
+
+  private clearConsistFromService(svc: ActiveServiceState): void {
+    svc.carriageCount = null;
+    svc.totalSeats = null;
+    svc.totalLengthMm = null;
+    svc.fleetId = null;
+    svc.trainClass = null;
+    svc.unitNumbers = null;
+    svc.defectCount = 0;
   }
 
   private mergeConsistIntoService(
@@ -416,25 +519,28 @@ export class TrainStateStore {
     svc.defectCount = alloc.defectCount;
   }
 
-  private applyDeletedSchedule(sched: DarwinScheduleEvent, now: Date): void {
+  /**
+   * Per RDG RSPS5051 P75301004 §3.3.1, a schedule with deleted="true" was
+   * removed from public display and must be treated as if it does not exist,
+   * NOT counted as a passenger cancellation.
+   */
+  private applyDeletedSchedule(sched: DarwinScheduleEvent): void {
     const svc = this.services.get(sched.rid);
-    if (!svc) {
-      this.pendingTsByRid.delete(sched.rid);
-      return;
+    if (svc) {
+      const joinKey = buildJoinKey(
+        svc.serviceDate,
+        svc.headcode,
+        svc.originTiploc,
+        svc.destTiploc,
+      );
+      if (joinKey && this.ridByJoinKey.get(joinKey) === svc.rid) {
+        this.ridByJoinKey.delete(joinKey);
+      }
+      this.services.delete(sched.rid);
     }
-    for (const stop of svc.stops) {
-      stop.isCancelled = true;
-    }
-    if (sched.cancelReasonCode != null) {
-      svc.cancelReasonCode = sched.cancelReasonCode;
-    }
-    svc.isCancelled = true;
-    svc.isPartCancelled = false;
-    svc.status = "cancelled";
-    svc.stopsReplaced = true;
-    this.recomputeServiceMetrics(svc);
-    svc.lastUpdatedAt = now;
-    this.dirtyRids.add(svc.rid);
+    this.pendingTsByRid.delete(sched.rid);
+    this.dirtyRids.delete(sched.rid);
+    this.deletedRids.add(sched.rid);
   }
 
   private applySchedule(sched: DarwinScheduleEvent, now: Date): void {
@@ -447,6 +553,8 @@ export class TrainStateStore {
     if (originTiploc === destTiploc && sched.stops.length < 3) {
       return;
     }
+
+    this.deletedRids.delete(sched.rid);
 
     const existing = this.services.get(sched.rid);
     const prevStops = existing?.stops ?? [];
@@ -591,8 +699,6 @@ export class TrainStateStore {
   private applyTrainStatus(ts: DarwinTrainStatusEvent, now: Date): void {
     const svc = this.services.get(ts.rid);
     if (!svc) {
-      // Never fabricate an orphan service or same-station route from a TS-only update.
-      // Buffer briefly in case the matching schedule arrives shortly after.
       if (
         ts.locations.length > 0 ||
         ts.lateReasonCode != null ||
@@ -640,7 +746,6 @@ export class TrainStateStore {
 
       const stop = findMatchingStop(svc, loc);
       if (!stop) {
-        // Ignore non-schedule operational locations and passing points
         continue;
       }
 
@@ -648,7 +753,7 @@ export class TrainStateStore {
         stop.scheduledDep ?? stop.scheduledArr ?? svc.scheduledDeparture;
 
       if (stop.stopType !== "OR") {
-        if (loc.scheduledArrRaw) {
+        if (loc.scheduledArrRaw && (loc.hasPublicArr || !stop.scheduledArr)) {
           const parsedSchedArr = parseDarwinTime(
             svc.serviceDate,
             loc.scheduledArrRaw,
@@ -668,7 +773,7 @@ export class TrainStateStore {
         }
       }
       if (stop.stopType !== "DT") {
-        if (loc.scheduledDepRaw) {
+        if (loc.scheduledDepRaw && (loc.hasPublicDep || !stop.scheduledDep)) {
           const parsedSchedDep = parseDarwinTime(
             svc.serviceDate,
             loc.scheduledDepRaw,
@@ -724,7 +829,11 @@ export class TrainStateStore {
         }
       }
 
-      if (loc.platform) stop.platform = loc.platform;
+      if (loc.suppressed) {
+        stop.platform = null;
+      } else if (loc.platform) {
+        stop.platform = loc.platform;
+      }
       if (loc.isCancelled) stop.isCancelled = true;
     }
 
@@ -733,24 +842,37 @@ export class TrainStateStore {
     this.dirtyRids.add(svc.rid);
   }
 
-  private recomputeServiceMetrics(svc: ActiveServiceState): void {
+  recomputeServiceMetrics(svc: ActiveServiceState): void {
     if (svc.stops.length === 0) return;
 
     const first = svc.stops[0];
     const last = svc.stops[svc.stops.length - 1];
 
+    svc.scheduledDeparture =
+      first.scheduledDep ?? first.scheduledArr ?? svc.scheduledDeparture;
+    svc.scheduledArrival =
+      last.scheduledArr ?? last.scheduledDep ?? svc.scheduledArrival;
+
     const hasAnyActual = svc.stops.some(
       (s) => s.actualArr != null || s.actualDep != null,
     );
-    const allCancelled = svc.stops.every((s) => s.isCancelled);
-    const anyCancelled = svc.stops.some((s) => s.isCancelled);
 
     if (svc.deactivated && !hasAnyActual && svc.cancelReasonCode != null) {
+      for (const stop of svc.stops) {
+        stop.isCancelled = true;
+      }
       svc.isCancelled = true;
       svc.isPartCancelled = false;
     } else {
-      svc.isCancelled = allCancelled;
-      svc.isPartCancelled = !allCancelled && anyCancelled;
+      const allCancelled = svc.stops.every((s) => s.isCancelled);
+      const anyCancelled = svc.stops.some((s) => s.isCancelled);
+      const nonCancelledCount = svc.stops.filter((s) => !s.isCancelled).length;
+      // ORR Cancellations Score rule: running <50% of planned journey length = Full Cancellation
+      const lessThanHalfRan =
+        anyCancelled && nonCancelledCount < svc.stops.length / 2;
+
+      svc.isCancelled = allCancelled || lessThanHalfRan;
+      svc.isPartCancelled = !svc.isCancelled && anyCancelled;
     }
 
     svc.actualDeparture = !first.isCancelled
@@ -792,7 +914,7 @@ export class TrainStateStore {
 
     const dr = computeDelayRepay(
       svc.delayMin,
-      svc.isCancelled || svc.isPartCancelled,
+      svc.isCancelled || last.isCancelled,
       svc.tocCode,
     );
     svc.delayRepayTier = dr.tier;
@@ -810,7 +932,22 @@ export class TrainStateStore {
     const consists = Array.from(this.dirtyConsists.values());
     this.dirtyConsists.clear();
 
-    return { services, consists };
+    const deletedRids = Array.from(this.deletedRids);
+    this.deletedRids.clear();
+
+    const deletedAllocationKeys = Array.from(this.deletedAllocationKeys);
+    this.deletedAllocationKeys.clear();
+
+    const deletedTrainKeys = Array.from(this.deletedTrainKeys.values());
+    this.deletedTrainKeys.clear();
+
+    return {
+      services,
+      consists,
+      deletedRids,
+      deletedAllocationKeys,
+      deletedTrainKeys,
+    };
   }
 
   evictStale(nowMs = Date.now()): number {
@@ -819,17 +956,16 @@ export class TrainStateStore {
     let evicted = 0;
 
     for (const [rid, svc] of this.services.entries()) {
-      if (this.dirtyRids.has(rid)) continue;
-      const anchorMs =
+      const refMs =
         svc.scheduledArrival?.getTime() ??
         svc.scheduledDeparture?.getTime() ??
         svc.lastUpdatedAt.getTime();
-      const staleByArrival =
-        (svc.status === "completed" || svc.status === "cancelled") &&
-        nowMs - anchorMs > fourHoursMs;
-      const staleByAge = nowMs - svc.lastUpdatedAt.getTime() > thirtySixHoursMs;
+      const ageMs = nowMs - refMs;
 
-      if (staleByArrival || staleByAge) {
+      const isTerminal =
+        svc.status === "completed" || svc.status === "cancelled";
+      if ((isTerminal && ageMs > fourHoursMs) || ageMs > thirtySixHoursMs) {
+        this.services.delete(rid);
         const joinKey = buildJoinKey(
           svc.serviceDate,
           svc.headcode,
@@ -839,14 +975,14 @@ export class TrainStateStore {
         if (joinKey && this.ridByJoinKey.get(joinKey) === rid) {
           this.ridByJoinKey.delete(joinKey);
         }
-        this.services.delete(rid);
         evicted += 1;
       }
     }
 
-    for (const [key, alloc] of this.pendingConsists.entries()) {
-      const dateMs = Date.parse(`${alloc.serviceDate}T00:00:00Z`);
-      if (!Number.isNaN(dateMs) && nowMs - dateMs > thirtySixHoursMs) {
+    for (const [key, pending] of this.pendingConsists.entries()) {
+      const refMs =
+        pending.originDateTime?.getTime() ?? pending.destDateTime?.getTime();
+      if (refMs != null && nowMs - refMs > thirtySixHoursMs) {
         this.pendingConsists.delete(key);
       }
     }

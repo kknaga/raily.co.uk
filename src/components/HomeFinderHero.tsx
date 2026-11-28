@@ -10,6 +10,7 @@ import {
   MapPin,
   Route,
 } from "lucide-react";
+import { offsetUkDateStr } from "@/lib/rail/operators";
 import { StationCombobox, type StationOption } from "./StationCombobox";
 
 export interface HomePopularJourney {
@@ -20,13 +21,7 @@ export interface HomePopularJourney {
 }
 
 function getLondonDateString(offsetDays = 0): string {
-  const target = new Date(Date.now() + offsetDays * 86_400_000);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/London",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(target);
+  return offsetUkDateStr(offsetDays);
 }
 
 async function resolveFirstStationMatch(

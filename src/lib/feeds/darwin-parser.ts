@@ -29,6 +29,8 @@ export interface DarwinLocationUpdate {
   tiploc: string;
   scheduledArrRaw: string | null;
   scheduledDepRaw: string | null;
+  hasPublicArr: boolean;
+  hasPublicDep: boolean;
   actualArrRaw: string | null;
   actualDepRaw: string | null;
   estimatedArrRaw: string | null;
@@ -42,6 +44,7 @@ export interface DarwinLocationUpdate {
   isArrActual: boolean;
   isDepActual: boolean;
   platform: string | null;
+  suppressed: boolean;
   length: number | null;
   isCancelled: boolean;
 }
@@ -63,6 +66,7 @@ export interface DarwinLoadingEvent {
   scheduledTime: Date | null;
   totalLoadingPct: number | null;
   coaches: CoachLoadingEntry[];
+  clear?: boolean;
 }
 
 export interface DarwinFormationEvent {
@@ -80,6 +84,19 @@ export interface ParsedDarwinEvents {
 }
 
 type JsonObject = Record<string, unknown>;
+
+const PASSENGER_STATUSES = new Set(["P", "1"]);
+const PASSENGER_TRAIN_CATS = new Set([
+  "OL",
+  "OO",
+  "OW",
+  "XC",
+  "XD",
+  "XI",
+  "XR",
+  "XX",
+  "XZ",
+]);
 
 const LONDON_DTF = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/London",
@@ -113,7 +130,7 @@ function getLondonPartsAsUtcMs(date: Date): number {
 
 /**
  * Converts a Europe/London wall-clock date/time into the exact UTC Date instant,
- * handling both GMT (UTC+0) and BST (UTC+1) as well as DST transition boundaries.
+ * handling both GMT (UTC+0) and BST (UTC+1) as well as DST fallback ambiguity.
  */
 function ukLocalToUtc(
   year: number,
@@ -122,16 +139,30 @@ function ukLocalToUtc(
   hh: number,
   mm: number,
   ss: number,
+  referenceAnchor?: Date | null,
 ): Date {
   const targetAsUtcMs = Date.UTC(year, month - 1, day, hh, mm, ss);
   const guess = new Date(targetAsUtcMs);
   const offset1 = getLondonPartsAsUtcMs(guess) - targetAsUtcMs;
   const candidate1 = new Date(targetAsUtcMs - offset1);
   const offset2 = getLondonPartsAsUtcMs(candidate1) - targetAsUtcMs;
-  if (offset2 !== 0) {
-    return new Date(candidate1.getTime() - offset2);
+  const resolved =
+    offset2 !== 0 ? new Date(candidate1.getTime() - offset2) : candidate1;
+
+  // Disambiguate autumn DST fallback hour (01:00–01:59) using referenceAnchor
+  if (referenceAnchor) {
+    const earlier = new Date(resolved.getTime() - 3_600_000);
+    if (
+      getLondonPartsAsUtcMs(earlier) === targetAsUtcMs &&
+      earlier.getTime() >= referenceAnchor.getTime() - 10 * 60_000 &&
+      Math.abs(earlier.getTime() - referenceAnchor.getTime()) <
+        Math.abs(resolved.getTime() - referenceAnchor.getTime())
+    ) {
+      return earlier;
+    }
   }
-  return candidate1;
+
+  return resolved;
 }
 
 function isObject(val: unknown): val is JsonObject {
@@ -198,7 +229,7 @@ function extractLoadingPct(val: unknown): number | null {
       asInt(val.percentage) ??
       asInt(val.loading);
   }
-  return pct != null && pct >= 0 && pct <= 200 ? pct : null;
+  return pct != null && pct >= 0 && pct <= 100 ? pct : null;
 }
 
 /**
@@ -227,7 +258,15 @@ export function parseDarwinTime(
   const ss = Number(match[3] ?? "0");
   if (hh > 23 || mm > 59 || ss > 59) return null;
 
-  const candidate = ukLocalToUtc(year, month, day, hh, mm, ss);
+  const candidate = ukLocalToUtc(
+    year,
+    month,
+    day,
+    hh,
+    mm,
+    ss,
+    referenceAnchor,
+  );
   if (Number.isNaN(candidate.getTime())) return null;
 
   if (referenceAnchor) {
@@ -241,6 +280,7 @@ export function parseDarwinTime(
         hh,
         mm,
         ss,
+        referenceAnchor,
       );
     }
     if (diffMs > 18 * 3600 * 1000) {
@@ -252,6 +292,7 @@ export function parseDarwinTime(
         hh,
         mm,
         ss,
+        referenceAnchor,
       );
     }
   }
@@ -341,6 +382,7 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
 
   const trainCat = asString(rawSched.trainCat)?.toUpperCase() ?? null;
   const status = asString(rawSched.status)?.toUpperCase() ?? null;
+  const isCharter = asBool(rawSched.isCharter);
 
   const isPassengerRaw = rawSched.isPassengerSvc;
   const isPassengerFlag =
@@ -348,17 +390,26 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
     isPassengerRaw === true ||
     isPassengerRaw === "true";
 
-  // Exclude non-passenger schedules, rail-replacement buses, ships, and freight
+  // Strictly permit passenger schedules per RDG P75301004 / CIF Train Status & trainCat
   const isPassenger =
     isPassengerFlag &&
-    status !== "B" &&
-    status !== "S" &&
-    status !== "F" &&
-    trainCat !== "BR" &&
-    trainCat !== "BS";
+    !isCharter &&
+    (status == null || PASSENGER_STATUSES.has(status)) &&
+    (trainCat == null || PASSENGER_TRAIN_CATS.has(trainCat));
 
   const headcode = asString(rawSched.trainId);
-  const cancelReasonCode = extractReasonCode(rawSched.cancelReason);
+  let cancelReasonCode = extractReasonCode(rawSched.cancelReason);
+
+  // Establish overnight anchor from operational origin if present
+  let anchor: Date | null = null;
+  for (const opor of asArray<unknown>(rawSched.OPOR)) {
+    if (!isObject(opor)) continue;
+    const oporTime = asString(opor.wtd) ?? asString(opor.ptd);
+    if (oporTime) {
+      anchor = parseDarwinTime(ssd, oporTime);
+      if (anchor) break;
+    }
+  }
 
   // Collect public passenger calling points ONLY (no OPOR/OPIP/OPDT fallback)
   const rawPoints: Array<{ type: "OR" | "IP" | "DT"; node: JsonObject }> = [];
@@ -373,7 +424,6 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
   }
 
   const stops: DarwinScheduleStop[] = [];
-  let anchor: Date | null = null;
 
   // Sort raw points so OR is parsed first to establish the anchor for overnight trains
   const orderRank = (t: "OR" | "IP" | "DT") =>
@@ -383,6 +433,9 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
   for (const pt of rawPoints) {
     const tpl = asString(pt.node.tpl)?.toUpperCase();
     if (!tpl) continue;
+    if (cancelReasonCode == null) {
+      cancelReasonCode = extractReasonCode(pt.node.cancelReason);
+    }
     const arrStr =
       pt.type === "OR"
         ? null
@@ -404,7 +457,7 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
       stopType: pt.type,
       scheduledArr,
       scheduledDep,
-      isCancelled: stopCancelled || deleted || status === "C",
+      isCancelled: stopCancelled || deleted,
       loadingPct,
     });
   }
@@ -444,7 +497,7 @@ function parseTsNode(rawTs: unknown): DarwinTrainStatusEvent | null {
   if (!rid || !ssd) return null;
 
   const uid = asString(rawTs.uid);
-  const lateReasonCode =
+  let lateReasonCode =
     extractReasonCode(rawTs.LateReason) ?? extractReasonCode(rawTs.lateReason);
   const cancelReasonCode = extractReasonCode(rawTs.cancelReason);
 
@@ -457,13 +510,20 @@ function parseTsNode(rawTs: unknown): DarwinTrainStatusEvent | null {
     const tpl = asString(loc.tpl)?.toUpperCase();
     if (!tpl) continue;
 
+    if (lateReasonCode == null) {
+      lateReasonCode =
+        extractReasonCode(loc.LateReason) ?? extractReasonCode(loc.lateReason);
+    }
+
     const length = asInt(loc.length);
     if (length != null && length > 0) {
       maxLength = Math.max(maxLength ?? 0, length);
     }
 
-    const schedArrRaw = asString(loc.pta) ?? asString(loc.wta);
-    const schedDepRaw = asString(loc.ptd) ?? asString(loc.wtd);
+    const pubArrRaw = asString(loc.pta);
+    const pubDepRaw = asString(loc.ptd);
+    const schedArrRaw = pubArrRaw ?? asString(loc.wta);
+    const schedDepRaw = pubDepRaw ?? asString(loc.wtd);
     const hasCallingSchedule = Boolean(schedArrRaw || schedDepRaw);
     const hasCallingTimes = loc.arr != null || loc.dep != null;
 
@@ -480,15 +540,24 @@ function parseTsNode(rawTs: unknown): DarwinTrainStatusEvent | null {
     const arrInfo = extractTimeObject(loc.arr, ssd, anchor);
     const depInfo = extractTimeObject(loc.dep, ssd, anchor);
 
-    const platRaw = isObject(loc.plat)
-      ? asString(loc.plat.value) ?? asString(loc.plat["#text"])
-      : asString(loc.plat);
+    const suppressed = asBool(loc.suppr);
+    const platSuppressed =
+      suppressed ||
+      (isObject(loc.plat) &&
+        (asBool(loc.plat.platsup) || asBool(loc.plat.cisPlatsup)));
+    const platRaw = platSuppressed
+      ? null
+      : isObject(loc.plat)
+        ? asString(loc.plat.value) ?? asString(loc.plat["#text"])
+        : asString(loc.plat);
     const isCancelled = asBool(loc.canc) || asBool(loc.can);
 
     locations.push({
       tiploc: tpl,
       scheduledArrRaw: schedArrRaw,
       scheduledDepRaw: schedDepRaw,
+      hasPublicArr: Boolean(pubArrRaw),
+      hasPublicDep: Boolean(pubDepRaw),
       actualArrRaw: arrInfo.actualRaw,
       actualDepRaw: depInfo.actualRaw,
       estimatedArrRaw: arrInfo.estimatedRaw,
@@ -502,6 +571,7 @@ function parseTsNode(rawTs: unknown): DarwinTrainStatusEvent | null {
       isArrActual: arrInfo.isActual,
       isDepActual: depInfo.isActual,
       platform: platRaw,
+      suppressed,
       length,
       isCancelled,
     });
@@ -543,16 +613,25 @@ function parseFormationNodes(container: JsonObject): DarwinFormationEvent[] {
 
 function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
   const results: DarwinLoadingEvent[] = [];
-  const loadingBlocks = [
-    ...asArray<unknown>(container.formationLoading),
+  const formBlocks = asArray<unknown>(container.formationLoading).map((b) => ({
+    block: b,
+    isFormationLoading: true,
+  }));
+  const otherBlocks = [
     ...asArray<unknown>(container.serviceLoading),
     ...asArray<unknown>(container.loading),
-  ];
+  ].map((b) => ({ block: b, isFormationLoading: false }));
 
-  for (const block of loadingBlocks) {
+  let anchor: Date | null = null;
+  for (const { block, isFormationLoading } of [...formBlocks, ...otherBlocks]) {
     if (!isObject(block)) continue;
     const rid = asString(block.rid);
     if (!rid) continue;
+
+    // Ignore historic long-term "Typical" loading when explicit type is provided
+    const loadingType = asString(block.type)?.toLowerCase();
+    if (loadingType === "typical") continue;
+
     const tiploc = asString(block.tpl)?.toUpperCase() ?? null;
     const ssd =
       rid.length >= 8
@@ -563,7 +642,10 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
       asString(block.ptd) ??
       asString(block.wta) ??
       asString(block.wtd);
-    const scheduledTime = ssd ? parseDarwinTime(ssd, timeStr) : null;
+    const scheduledTime: Date | null = ssd
+      ? parseDarwinTime(ssd, timeStr, anchor)
+      : null;
+    if (!anchor && scheduledTime) anchor = scheduledTime;
 
     const coaches: CoachLoadingEntry[] = [];
     const coachEntries = [
@@ -600,6 +682,17 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
         scheduledTime,
         totalLoadingPct,
         coaches,
+      });
+    } else if (isFormationLoading && tiploc) {
+      // Empty formationLoading element clears previously reported loading at this location
+      results.push({
+        rid,
+        ssd,
+        tiploc,
+        scheduledTime,
+        totalLoadingPct: null,
+        coaches: [],
+        clear: true,
       });
     }
   }

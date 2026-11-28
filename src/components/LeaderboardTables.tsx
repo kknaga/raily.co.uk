@@ -256,8 +256,9 @@ export function OperatorLeaderboardTable({
               {r.name}
             </Link>
             <p className="text-xs text-[var(--text-muted)]">
-              <span className="font-mono">{r.tocCode}</span> · Delay Repay{" "}
-              {r.delayRepayMin}+m · PPM &lt;{r.ppmThresholdMin}m
+              <span className="font-mono">{r.tocCode}</span> ·{" "}
+              {resolveOperator(r.tocCode).compensationScheme} · PPM &lt;
+              {r.ppmThresholdMin}m
             </p>
           </div>
         </div>
@@ -350,6 +351,7 @@ export function OperatorLeaderboardTable({
       rowKey={(r) => r.tocCode}
       initialSortKey={initialSortKey}
       initialDirection="descending"
+      pinLast={(r) => Boolean(r.isLowSample)}
       emptyMessage={emptyMessage}
     />
   );
@@ -519,8 +521,12 @@ export function JourneyDurationTable({
           <span className="font-semibold text-[var(--text-primary)]">
             {formatDuration(r.avgDurationMin)}
           </span>
-          {r.avgScheduledDurationMin != null &&
-          r.avgScheduledDurationMin !== r.avgDurationMin ? (
+          {r.durationRuns === 0 ? (
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Scheduled time
+            </span>
+          ) : r.avgScheduledDurationMin != null &&
+            r.avgScheduledDurationMin !== r.avgDurationMin ? (
             <span className="text-[11px] text-[var(--text-muted)]">
               Sched {formatDuration(r.avgScheduledDurationMin)}
             </span>
@@ -535,7 +541,8 @@ export function JourneyDurationTable({
       align: "right",
       sortable: true,
       sortValue: (r) => r.minDurationMin,
-      render: (r) => formatDuration(r.minDurationMin),
+      render: (r) =>
+        r.minDurationMin != null ? formatDuration(r.minDurationMin) : "-",
     },
     {
       key: "maxDuration",
@@ -544,7 +551,8 @@ export function JourneyDurationTable({
       align: "right",
       sortable: true,
       sortValue: (r) => r.maxDurationMin,
-      render: (r) => formatDuration(r.maxDurationMin),
+      render: (r) =>
+        r.maxDurationMin != null ? formatDuration(r.maxDurationMin) : "-",
     },
     {
       key: "runs",

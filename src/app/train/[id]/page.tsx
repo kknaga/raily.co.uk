@@ -264,7 +264,7 @@ export default async function TrainProfilePage({
                     tier={h.delayRepayTier}
                     eligible={h.delayRepayEligible}
                     isCancelled={h.isCancelled || h.isPartCancelled}
-                    isFuture={isFutureService(h.serviceDate, null)}
+                    isFuture={isFutureService(h.serviceDate, h.scheduledDeparture)}
                   />
                 </div>
               </li>

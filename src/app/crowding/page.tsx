@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { CrowdingExplorer } from "@/components/SectionExplorers";
 import { getLiveLoadingServices } from "@/lib/queries/leaderboards";
-import { getCanonicalOperators } from "@/lib/rail/operators";
+import {
+  getCanonicalOperators,
+  resolveOperator,
+  type RailOperator,
+} from "@/lib/rail/operators";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +17,15 @@ export const metadata: Metadata = {
 
 export default async function CrowdingPage() {
   const rows = await getLiveLoadingServices(60);
-  const loadingOperators = getCanonicalOperators().filter(
-    (op) => op.publishesLoading,
-  );
+  const operatorMap = new Map<string, RailOperator>();
+  for (const op of getCanonicalOperators()) {
+    if (op.publishesLoading) operatorMap.set(op.code, op);
+  }
+  for (const r of rows) {
+    const op = resolveOperator(r.tocCode);
+    if (!operatorMap.has(op.code)) operatorMap.set(op.code, op);
+  }
+  const loadingOperators = Array.from(operatorMap.values());
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">

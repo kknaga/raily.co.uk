@@ -577,3 +577,95 @@ test("TrainStateStore rejects implausible 20-carriage formations from both Consi
   store.applyDarwinEvents(validTs);
   assert.equal(svc.carriageCount, 10);
 });
+
+test("TrainStateStore applies ORR >50% cancellation rule, deleted schedule removal, :30 truncation, and keeps pta on TS", () => {
+  const store = new TrainStateStore();
+
+  // 1. 4-stop service where 3 of 4 stops are cancelled -> >50% cancelled => full cancellation
+  const orrHalfXml = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T10:00:00Z",
+      uR: {
+        schedule: {
+          rid: "202611288800001",
+          uid: "G88001",
+          trainId: "1A88",
+          ssd: "2026-11-28",
+          toc: "GW",
+          OR: { tpl: "PADTON", ptd: "10:00" },
+          IP: [
+            { tpl: "SLOUGH", pta: "10:15", ptd: "10:16", can: true },
+            { tpl: "RDNGSTN", pta: "10:30", ptd: "10:32", can: true },
+          ],
+          DT: { tpl: "OXFD", pta: "10:55", can: true },
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(orrHalfXml);
+  const fullCancSvc = store.getService("202611288800001")!;
+  assert.equal(fullCancSvc.isCancelled, true);
+  assert.equal(fullCancSvc.isPartCancelled, false);
+  assert.equal(fullCancSvc.delayRepayTier, "cancelled");
+  assert.equal(fullCancSvc.delayRepayEligible, true);
+
+  // 2. Deleted schedule removes the service from store and tracks deletedRids
+  const deletedSched = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T10:05:00Z",
+      uR: {
+        schedule: {
+          rid: "202611288800001",
+          uid: "G88001",
+          ssd: "2026-11-28",
+          toc: "GW",
+          deleted: true,
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(deletedSched);
+  assert.equal(store.getService("202611288800001"), undefined);
+  assert.ok(store.drainDirtyBatch().deletedRids.includes("202611288800001"));
+
+  // 3. Passing TS with working times (wta/wtd) only must NOT erase public pta/ptd; 2m59s truncates to 2m
+  const retimedSvc = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T11:00:00Z",
+      uR: {
+        schedule: {
+          rid: "202611288800002",
+          uid: "G88002",
+          trainId: "1A89",
+          ssd: "2026-11-28",
+          toc: "GW",
+          OR: { tpl: "PADTON", ptd: "11:00" },
+          DT: { tpl: "DIDCOTP", pta: "11:40" },
+        },
+        TS: {
+          rid: "202611288800002",
+          ssd: "2026-11-28",
+          Location: [
+            { tpl: "DIDCOTP", wta: "11:39:30", arr: { at: "11:42:30" } },
+          ],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(retimedSvc);
+  const s2 = store.getService("202611288800002")!;
+  // Scheduled arrival stays at public pta 11:40, not overwritten by wta 11:39:30
+  assert.equal(s2.scheduledArrival?.getUTCMinutes(), 40);
+  // 11:42:30 - 11:40:00 = 2m30s -> Math.trunc -> 2 (not 3)
+  assert.equal(s2.delayMin, 2);
+
+  // 4. applyConsistMessage tracks deletions
+  store.applyConsistMessage({
+    allocations: [],
+    deletedAllocationKeys: ["2026-11-28|1A89|PADTON|DIDCOTP"],
+    deletedTrainKeys: [{ serviceDate: "2026-11-28", headcode: "1A89" }],
+  });
+  const dirty = store.drainDirtyBatch();
+  assert.deepEqual(dirty.deletedAllocationKeys, ["2026-11-28|1A89|PADTON|DIDCOTP"]);
+  assert.deepEqual(dirty.deletedTrainKeys, [{ serviceDate: "2026-11-28", headcode: "1A89" }]);
+});

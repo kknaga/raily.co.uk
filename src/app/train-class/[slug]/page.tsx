@@ -102,7 +102,7 @@ export default async function TrainClassPage({
           label="Logged Faults"
           value={summary.totalDefects.toLocaleString()}
           tone={summary.totalDefects > 0 ? "warn" : "good"}
-          subtext={`Across ${summary.runsWithDefects} service runs`}
+          subtext={`Across ${summary.runsWithDefects.toLocaleString()} runs (open defects in consist feeds)`}
         />
       </section>
 

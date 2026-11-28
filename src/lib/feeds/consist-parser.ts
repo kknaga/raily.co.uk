@@ -1,6 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import type { ConsistDefectEntry } from "@/db/schema";
 import { isPlausibleFormation } from "@/lib/rail/consist-validation";
+import { getTodayUkDateStr } from "@/lib/rail/operators";
 import { parseDarwinTime } from "./darwin-parser";
 
 export interface ParsedConsistAllocation {
@@ -25,10 +26,16 @@ export interface ParsedConsistAllocation {
   defects: ConsistDefectEntry[];
 }
 
+export interface ParsedConsistMessage {
+  allocations: ParsedConsistAllocation[];
+  deletedAllocationKeys: string[];
+  deletedTrainKeys: Array<{ serviceDate: string; headcode: string }>;
+}
+
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
   removeNSPrefix: true,
-  parseTagValue: true,
+  parseTagValue: false,
   trimValues: true,
 });
 
@@ -61,7 +68,9 @@ function asString(val: unknown): string | null {
 function asNumber(val: unknown): number | null {
   if (typeof val === "number" && Number.isFinite(val)) return val;
   if (typeof val === "string") {
-    const n = Number(val.trim());
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
     return Number.isFinite(n) ? n : null;
   }
   const obj = asObject(val);
@@ -112,24 +121,38 @@ function parseDate(val: unknown): Date | null {
   return Number.isNaN(ms) ? null : new Date(ms);
 }
 
+const TWO_DIGIT_LOCO_RE = /^(43|57|66|67|68|73|88|90|91|92)\d{3}$/;
+
 export function normalizeTrainClass(
   fleetId: string | null,
   unitNumbers: string[],
   specificTypes: string[],
 ): string | null {
   if (fleetId) {
-    const match = /^(\d{3})/.exec(fleetId.trim());
-    if (match) {
-      return `Class ${match[1]}`;
+    const trimmed = fleetId.trim();
+    const twoDigitSlash = /^(\d{2})(?:\/\d+)?$/.exec(trimmed);
+    if (twoDigitSlash) {
+      return `Class ${twoDigitSlash[1]}`;
     }
-    return fleetId.trim();
+    const fiveDigitLoco = TWO_DIGIT_LOCO_RE.exec(trimmed);
+    if (fiveDigitLoco) {
+      return `Class ${fiveDigitLoco[1]}`;
+    }
+    const threeDigit = /^(\d{3})(?:\/\d+)?$/.exec(trimmed) ?? /^(\d{3})/.exec(trimmed);
+    if (threeDigit) {
+      return `Class ${threeDigit[1]}`;
+    }
+    return trimmed;
   }
   for (const unit of unitNumbers) {
-    const m = /^(\d{3})\d{3}$/.exec(unit.trim());
+    const trimmed = unit.trim();
+    const locoMatch = TWO_DIGIT_LOCO_RE.exec(trimmed);
+    if (locoMatch) return `Class ${locoMatch[1]}`;
+    const m = /^(\d{3})\d{3}$/.exec(trimmed);
     if (m) return `Class ${m[1]}`;
   }
   for (const st of specificTypes) {
-    const m = /(?:Class\s*)?(\d{3})/i.exec(st);
+    const m = /(?:Class\s*)?(\d{2,3})/i.exec(st);
     if (m) return `Class ${m[1]}`;
   }
   return null;
@@ -148,6 +171,23 @@ const CANCELLED_STATUS_VALUES = new Set([
   "UNALLOCATED",
 ]);
 
+const CLOSED_DEFECT_STATUSES = new Set([
+  "C",
+  "CLOSED",
+  "CLEARED",
+  "R",
+  "RESOLVED",
+  "FIXED",
+]);
+
+const LOCO_VEHICLE_TYPES = new Set([
+  "L",
+  "LOCO",
+  "LOCOMOTIVE",
+  "POWER_CAR",
+  "DVT",
+]);
+
 function isCancelledStatus(obj: Record<string, unknown>, keys: string[]): boolean {
   for (const key of keys) {
     const raw = asString(obj[key]);
@@ -163,6 +203,7 @@ interface VehicleStats {
   lengthMm: number;
   weightTonnes: number;
   maxSpeedMph: number | null;
+  isLocomotive: boolean;
 }
 
 interface AllocationSlice {
@@ -281,31 +322,28 @@ function selectSimultaneousFormation(slices: AllocationSlice[]): CombinedFormati
   return bestCombined ?? combineSlices(slices);
 }
 
-export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[] {
+export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage {
+  const empty: ParsedConsistMessage = {
+    allocations: [],
+    deletedAllocationKeys: [],
+    deletedTrainKeys: [],
+  };
   const text = typeof raw === "string" ? raw : raw.toString("utf8");
-  if (!text.trim().startsWith("<")) return [];
+  if (!text.trim().startsWith("<")) return empty;
 
   let doc: Record<string, unknown>;
   try {
     const parsed = xmlParser.parse(text);
-    if (!asObject(parsed)) return [];
+    if (!asObject(parsed)) return empty;
     doc = parsed;
   } catch {
-    return [];
+    return empty;
   }
 
   const root =
     asObject(doc.PassengerTrainConsistMessage) ??
     asObject(doc.ConsistMessage) ??
     doc;
-
-  const msgHeader = asObject(root.MessageHeader);
-  if (
-    isCancelledStatus(root, ["MessageStatus"]) ||
-    (msgHeader && isCancelledStatus(msgHeader, ["MessageStatus"]))
-  ) {
-    return [];
-  }
 
   const toi = asObject(root.TrainOperationalIdentification);
   const identList = toi ? asArray<unknown>(toi.TransportOperationalIdentifiers) : [];
@@ -335,9 +373,23 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
     startDate = scheduledTransfer.slice(0, 10);
   }
 
+  const msgHeader = asObject(root.MessageHeader);
+  if (
+    isCancelledStatus(root, ["MessageStatus"]) ||
+    (msgHeader && isCancelledStatus(msgHeader, ["MessageStatus"]))
+  ) {
+    if (headcode && startDate) {
+      empty.deletedTrainKeys.push({
+        serviceDate: startDate,
+        headcode: headcode.toUpperCase(),
+      });
+    }
+    return empty;
+  }
+
   const responsibleRu = asString(root.ResponsibleRU);
   const allocations = asArray<unknown>(root.Allocation);
-  if (!headcode || allocations.length === 0) return [];
+  if (!headcode || allocations.length === 0) return empty;
 
   // Group allocations for the same train run (e.g. coupled multi-unit sets)
   const grouped = new Map<
@@ -354,13 +406,11 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
       slices: AllocationSlice[];
     }
   >();
+  const deletedKeys = new Set<string>();
 
   for (const rawAlloc of allocations) {
     const alloc = asObject(rawAlloc);
     if (!alloc) continue;
-    if (isCancelledStatus(alloc, ["AllocationStatus", "Status", "Action"])) {
-      continue;
-    }
 
     const originTiploc =
       extractTiploc(alloc.TrainOriginLocation) ??
@@ -383,10 +433,15 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
 
     const serviceDate =
       startDate ??
-      (originDateTime ? originDateTime.toISOString().slice(0, 10) : null);
+      (originDateTime ? getTodayUkDateStr(originDateTime) : null);
     if (!serviceDate) continue;
 
     const allocationKey = `${serviceDate}|${headcode.toUpperCase()}|${originTiploc}|${destTiploc}`;
+
+    if (isCancelledStatus(alloc, ["AllocationStatus", "Status", "Action"])) {
+      deletedKeys.add(allocationKey);
+      continue;
+    }
 
     let group = grouped.get(allocationKey);
     if (!group) {
@@ -452,6 +507,7 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
 
   const results: ParsedConsistAllocation[] = [];
   for (const [allocationKey, group] of grouped.entries()) {
+    deletedKeys.delete(allocationKey);
     const combined = selectSimultaneousFormation(group.slices);
     const allVehicles = [
       ...combined.vehiclesById.values(),
@@ -459,7 +515,9 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
     ];
     if (allVehicles.length === 0 && combined.unitSet.size === 0) continue;
 
-    const rawCarriageCount = allVehicles.length;
+    const passengerVehicles = allVehicles.filter((v) => !v.isLocomotive);
+    const rawCarriageCount =
+      passengerVehicles.length > 0 ? passengerVehicles.length : allVehicles.length;
     const rawTotalSeats = allVehicles.reduce((acc, v) => acc + v.seats, 0);
     const rawTotalLengthMm = allVehicles.reduce((acc, v) => acc + v.lengthMm, 0);
     const rawTotalWeightTonnes = Math.round(
@@ -468,7 +526,7 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
     const speeds = allVehicles
       .map((v) => v.maxSpeedMph)
       .filter((s): s is number => s != null);
-    const maxSpeedMph = speeds.length > 0 ? Math.max(...speeds) : null;
+    const maxSpeedMph = speeds.length > 0 ? Math.min(...speeds) : null;
 
     const unitNumbers = Array.from(combined.unitSet);
     const fleetId = combined.fleetIds[0] ?? null;
@@ -483,6 +541,7 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
       totalSeats: rawTotalSeats,
       totalLengthMm: rawTotalLengthMm,
       trainClass,
+      allowExtendedUnjoined: true,
     });
 
     results.push({
@@ -508,7 +567,15 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
     });
   }
 
-  return results;
+  return {
+    allocations: results,
+    deletedAllocationKeys: Array.from(deletedKeys),
+    deletedTrainKeys: [],
+  };
+}
+
+export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[] {
+  return parseConsistMessage(raw).allocations;
 }
 
 function ingestVehicle(
@@ -533,6 +600,13 @@ function ingestVehicle(
     group.specificTypes.push(specificType);
   }
 
+  const vehicleType = (
+    asString(v.TypeOfVehicle) ??
+    asString(v.VehicleType) ??
+    ""
+  ).toUpperCase();
+  const isLocomotive = LOCO_VEHICLE_TYPES.has(vehicleType);
+
   const seats = Math.max(0, Math.round(asNumber(v.NumberOfSeats) ?? 0));
   const lengthMm = Math.max(0, Math.round(asNumber(v.Length) ?? 0));
   const rawWeight = asNumber(v.Weight) ?? 0;
@@ -541,11 +615,12 @@ function ingestVehicle(
   const maxSpeedMph =
     v.MaximumSpeed != null ? Math.round(asNumber(v.MaximumSpeed) ?? 0) || null : null;
 
-  const vehicleStats = {
+  const vehicleStats: VehicleStats = {
     seats,
     lengthMm,
     weightTonnes,
     maxSpeedMph,
+    isLocomotive,
   };
 
   if (vehicleId) {
@@ -561,6 +636,9 @@ function ingestVehicle(
     const description = asString(d.DefectDescription);
     const status = asString(d.DefectStatus);
     if (!code && !description) continue;
+    if (status && CLOSED_DEFECT_STATUSES.has(status.toUpperCase())) {
+      continue;
+    }
     const dedupeKey = `${vehicleId ?? ""}|${code ?? ""}|${description ?? ""}`;
     if (!group.seenDefects.has(dedupeKey)) {
       group.seenDefects.add(dedupeKey);

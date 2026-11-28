@@ -2,8 +2,11 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { consistAllocations, routes, serviceRuns, serviceStops } from "@/db/schema";
 import {
+  canonicalizeTocCode,
   getTodayUkDateStr,
+  getTocCodesForCanonical,
   isExcludedToc,
+  isFutureService,
   isLongDistanceOperator,
   LONG_DISTANCE_TOC_CODES,
   resolveOperator,
@@ -23,6 +26,7 @@ import {
   getCutoffDateStr,
   mapRouteLeaderboardRow,
   sqlExcludedTocs,
+  windowToDays,
   type ReasonBreakdownRow,
   type RouteLeaderboardRow,
   type TimeWindow,
@@ -89,6 +93,7 @@ export interface RouteProfileData {
     trainClass: string | null;
     liveLoadingPct: number | null;
     status: string;
+    isFuture: boolean;
   }>;
 }
 
@@ -117,6 +122,9 @@ export async function getRouteProfile(
     const cutoff = getCutoffDateStr(window);
     const today = getTodayUkDateStr();
     const excludedTocs = sqlExcludedTocs();
+
+    const origTiplocs = getTiplocsForStationCode(route.originTiploc);
+    const destTiplocs = getTiplocsForStationCode(route.destTiploc);
 
     const [aggRes, classRes, runsRes, reverseRes, reasonRes] = await Promise.all([
       db.execute(sql`
@@ -151,9 +159,18 @@ export async function getRouteProfile(
             ROUND(SUM(total_duration_min)::numeric / NULLIF(SUM(duration_runs), 0))::int,
             ROUND(AVG(avg_scheduled_duration_min))::int
           ) AS avg_duration_min,
-          ROUND(AVG(avg_scheduled_duration_min))::int AS avg_scheduled_duration_min,
-          ROUND(AVG(avg_carriages))::int AS avg_carriages,
-          ROUND(AVG(avg_seats))::int AS avg_seats
+          CASE WHEN SUM(sched_duration_runs) > 0
+            THEN ROUND(SUM(sum_sched_duration_min)::numeric / SUM(sched_duration_runs))::int
+            ELSE ROUND(AVG(avg_scheduled_duration_min))::int
+          END AS avg_scheduled_duration_min,
+          CASE WHEN SUM(carriages_runs) > 0
+            THEN ROUND(SUM(sum_carriages)::numeric / SUM(carriages_runs))::int
+            ELSE ROUND(AVG(avg_carriages))::int
+          END AS avg_carriages,
+          CASE WHEN SUM(seats_runs) > 0
+            THEN ROUND(SUM(sum_seats)::numeric / SUM(seats_runs))::int
+            ELSE ROUND(AVG(avg_seats))::int
+          END AS avg_seats
         FROM daily_route_stats
         WHERE route_id = ${route.id}
           AND stat_date >= ${cutoff}
@@ -177,6 +194,7 @@ export async function getRouteProfile(
         .where(
           and(
             eq(serviceRuns.routeId, route.id),
+            sql`${serviceRuns.serviceDate} >= ${cutoff}`,
             sql`${serviceRuns.serviceDate} <= ${today}`,
             sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
           ),
@@ -184,27 +202,41 @@ export async function getRouteProfile(
         .orderBy(desc(serviceRuns.serviceDate), desc(serviceRuns.scheduledDeparture))
         .limit(60),
       db
-        .select({ slug: routes.slug })
+        .select({
+          slug: routes.slug,
+          originTiploc: routes.originTiploc,
+          destTiploc: routes.destTiploc,
+        })
         .from(routes)
         .where(
           and(
-            eq(routes.originTiploc, route.destTiploc),
-            eq(routes.destTiploc, route.originTiploc),
+            inArray(routes.originTiploc, destTiplocs),
+            inArray(routes.destTiploc, origTiplocs),
           ),
         )
-        .limit(1),
+        .limit(10),
       db.execute(sql`
         SELECT
-          COALESCE(late_reason_code, cancel_reason_code) AS code,
+          CASE
+            WHEN is_cancelled OR is_part_cancelled THEN COALESCE(cancel_reason_code, late_reason_code)
+            ELSE COALESCE(late_reason_code, cancel_reason_code)
+          END AS code,
           CASE WHEN is_cancelled OR is_part_cancelled THEN 'cancel' ELSE 'late' END AS kind,
-          COUNT(*)::int AS cnt
+          COUNT(*)::int AS cnt,
+          SUM(COUNT(*)) OVER()::int AS total_coded
         FROM service_runs
         WHERE route_id = ${route.id}
           AND service_date >= ${cutoff}
           AND service_date <= ${today}
           AND toc_code NOT IN (${excludedTocs})
-          AND COALESCE(late_reason_code, cancel_reason_code) IS NOT NULL
-        GROUP BY COALESCE(late_reason_code, cancel_reason_code), CASE WHEN is_cancelled OR is_part_cancelled THEN 'cancel' ELSE 'late' END
+          AND (is_cancelled OR is_part_cancelled OR (actual_arrival IS NOT NULL AND COALESCE(delay_min, 0) > 0))
+          AND (
+            CASE
+              WHEN is_cancelled OR is_part_cancelled THEN COALESCE(cancel_reason_code, late_reason_code)
+              ELSE COALESCE(late_reason_code, cancel_reason_code)
+            END
+          ) IS NOT NULL
+        GROUP BY 1, 2
         ORDER BY cnt DESC
         LIMIT 5
       `),
@@ -235,6 +267,18 @@ export async function getRouteProfile(
       drEligibleRuns,
     });
 
+    const exactReverse = reverseRes.find(
+      (r) =>
+        r.originTiploc === route.destTiploc &&
+        r.destTiploc === route.originTiploc,
+    );
+    const reverseRouteSlug = exactReverse?.slug ?? reverseRes[0]?.slug ?? null;
+
+    const reasonTotal =
+      Number(
+        (reasonRes.rows[0] as { total_coded?: number } | undefined)?.total_coded ??
+          0,
+      ) || 1;
     const reasonRows = (
       reasonRes.rows as Array<{
         code: number;
@@ -243,7 +287,7 @@ export async function getRouteProfile(
       }>
     )
       .map((r) => {
-        const description = resolveReason(Number(r.code));
+        const description = resolveReason(Number(r.code), r.kind);
         return description
           ? {
               code: Number(r.code),
@@ -263,8 +307,6 @@ export async function getRouteProfile(
           occurrences: number;
         } => r !== null,
       );
-    const reasonTotal =
-      reasonRows.reduce((acc, r) => acc + r.occurrences, 0) || 1;
     const originResolved = resolveStation(route.originTiploc);
     const destResolved = resolveStation(route.destTiploc);
     const isCircular =
@@ -283,8 +325,8 @@ export async function getRouteProfile(
         isCircular,
       },
       reverseRouteSlug:
-        !isCircular && reverseRes[0]?.slug && reverseRes[0].slug !== route.slug
-          ? reverseRes[0].slug
+        !isCircular && reverseRouteSlug && reverseRouteSlug !== route.slug
+          ? reverseRouteSlug
           : null,
       primaryOperator: resolveOperator(tocCode),
       summary: {
@@ -326,6 +368,7 @@ export async function getRouteProfile(
       })),
       recentRuns: runsRes.map((run) => {
         const op = resolveOperator(run.tocCode);
+        const schedDepIso = run.scheduledDeparture?.toISOString() ?? null;
         return {
           rid: run.rid,
           uid: run.uid,
@@ -333,7 +376,7 @@ export async function getRouteProfile(
           serviceDate: run.serviceDate,
           tocCode: run.tocCode,
           operatorShortName: op.shortName,
-          scheduledDeparture: run.scheduledDeparture?.toISOString() ?? null,
+          scheduledDeparture: schedDepIso,
           scheduledArrival: run.scheduledArrival?.toISOString() ?? null,
           actualArrival: run.actualArrival?.toISOString() ?? null,
           scheduledDurationMin: run.scheduledDurationMin,
@@ -345,6 +388,7 @@ export async function getRouteProfile(
             run.isCancelled || run.isPartCancelled
               ? run.cancelReasonCode ?? run.lateReasonCode
               : run.lateReasonCode,
+            run.isCancelled || run.isPartCancelled ? "cancel" : "late",
           ),
           delayRepayTier: run.delayRepayTier,
           delayRepayEligible: run.delayRepayEligible,
@@ -353,6 +397,7 @@ export async function getRouteProfile(
           trainClass: run.trainClass,
           liveLoadingPct: run.liveLoadingPct,
           status: run.status,
+          isFuture: isFutureService(run.serviceDate, schedDepIso),
         };
       }),
     };
@@ -429,6 +474,7 @@ export interface TrainProfileData {
   history: Array<{
     rid: string;
     serviceDate: string;
+    scheduledDeparture: string | null;
     delayMin: number | null;
     isCancelled: boolean;
     isPartCancelled: boolean;
@@ -454,11 +500,16 @@ export async function getTrainProfile(
 ): Promise<TrainProfileData | null> {
   try {
     const cleanId = decodeURIComponent(id).trim();
+    const excludedTocs = sqlExcludedTocs();
+    const today = getTodayUkDateStr();
     const byRid = await db
       .select()
       .from(serviceRuns)
       .where(
-        and(eq(serviceRuns.rid, cleanId), sql`${serviceRuns.tocCode} <> 'UNK'`),
+        and(
+          eq(serviceRuns.rid, cleanId),
+          sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
+        ),
       )
       .limit(1);
 
@@ -471,7 +522,11 @@ export async function getTrainProfile(
         .select()
         .from(serviceRuns)
         .where(
-          and(eq(serviceRuns.uid, cleanId), sql`${serviceRuns.tocCode} <> 'UNK'`),
+          and(
+            eq(serviceRuns.uid, cleanId),
+            sql`${serviceRuns.serviceDate} <= ${today}`,
+            sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
+          ),
         )
         .orderBy(desc(serviceRuns.serviceDate))
         .limit(1);
@@ -504,7 +559,8 @@ export async function getTrainProfile(
         .where(
           and(
             eq(serviceRuns.uid, targetRun.uid),
-            sql`${serviceRuns.tocCode} <> 'UNK'`,
+            sql`${serviceRuns.serviceDate} <= ${today}`,
+            sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
           ),
         )
         .orderBy(desc(serviceRuns.serviceDate))
@@ -530,7 +586,7 @@ export async function getTrainProfile(
         !r.isPartCancelled &&
         r.actualArrival != null &&
         r.delayMin != null &&
-        r.delayMin <= 3,
+        r.delayMin <= 2,
     ).length;
     const ppmCount = concluded.filter((r) => {
       if (r.isCancelled || r.isPartCancelled || r.actualArrival == null || r.delayMin == null) {
@@ -587,7 +643,10 @@ export async function getTrainProfile(
         delayMin: targetRun.delayMin,
         isCancelled: targetRun.isCancelled,
         isPartCancelled: targetRun.isPartCancelled,
-        reasonText: resolveReason(reasonCode),
+        reasonText: resolveReason(
+          reasonCode,
+          targetRun.isCancelled || targetRun.isPartCancelled ? "cancel" : "late",
+        ),
         reasonCode,
         delayRepayTier: targetRun.delayRepayTier,
         delayRepayEligible: targetRun.delayRepayEligible,
@@ -630,6 +689,7 @@ export async function getTrainProfile(
       history: historyRows.map((h) => ({
         rid: h.rid,
         serviceDate: h.serviceDate,
+        scheduledDeparture: h.scheduledDeparture?.toISOString() ?? null,
         delayMin: h.delayMin,
         isCancelled: h.isCancelled,
         isPartCancelled: h.isPartCancelled,
@@ -693,9 +753,14 @@ export async function getOperatorProfile(
   toc: string,
   window: TimeWindow,
 ): Promise<OperatorProfileData | null> {
-  const code = toc.trim().toUpperCase();
+  const code = canonicalizeTocCode(toc);
   if (isExcludedToc(code)) return null;
   const operator = resolveOperator(code);
+  const tocCodes = getTocCodesForCanonical(code);
+  const tocCodesSql = sql.join(
+    tocCodes.map((c) => sql`${c}`),
+    sql`, `,
+  );
   const cutoff = getCutoffDateStr(window);
   const today = getTodayUkDateStr();
 
@@ -719,9 +784,12 @@ export async function getOperatorProfile(
           COALESCE(SUM(dr60_runs), 0)::int AS dr60_runs,
           COALESCE(SUM(dr_eligible_runs), 0)::int AS dr_eligible_runs,
           COALESCE(SUM(loading_reported_runs), 0)::int AS loading_reported_runs,
-          ROUND(AVG(avg_loading_pct))::int AS avg_loading_pct
+          CASE WHEN SUM(loading_reported_runs) > 0
+            THEN ROUND(SUM(sum_loading_pct)::numeric / SUM(loading_reported_runs))::int
+            ELSE ROUND(AVG(avg_loading_pct))::int
+          END AS avg_loading_pct
         FROM daily_operator_stats
-        WHERE toc_code = ${code}
+        WHERE toc_code IN (${tocCodesSql})
           AND stat_date >= ${cutoff}
           AND stat_date <= ${today}
       `),
@@ -749,12 +817,21 @@ export async function getOperatorProfile(
             ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
             ROUND(AVG(d.avg_scheduled_duration_min))::int
           ) AS avg_duration_min,
-          ROUND(AVG(d.avg_scheduled_duration_min))::int AS avg_scheduled_duration_min,
-          ROUND(AVG(d.avg_carriages))::int AS avg_carriages,
-          ROUND(AVG(d.avg_seats))::int AS avg_seats
+          CASE WHEN SUM(d.sched_duration_runs) > 0
+            THEN ROUND(SUM(d.sum_sched_duration_min)::numeric / SUM(d.sched_duration_runs))::int
+            ELSE ROUND(AVG(d.avg_scheduled_duration_min))::int
+          END AS avg_scheduled_duration_min,
+          CASE WHEN SUM(d.carriages_runs) > 0
+            THEN ROUND(SUM(d.sum_carriages)::numeric / SUM(d.carriages_runs))::int
+            ELSE ROUND(AVG(d.avg_carriages))::int
+          END AS avg_carriages,
+          CASE WHEN SUM(d.seats_runs) > 0
+            THEN ROUND(SUM(d.sum_seats)::numeric / SUM(d.seats_runs))::int
+            ELSE ROUND(AVG(d.avg_seats))::int
+          END AS avg_seats
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
-        WHERE d.toc_code = ${code} AND d.stat_date >= ${cutoff} AND d.stat_date <= ${today}
+        WHERE d.toc_code IN (${tocCodesSql}) AND d.stat_date >= ${cutoff} AND d.stat_date <= ${today}
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
         HAVING SUM(d.evaluated_runs) >= 1
         ORDER BY SUM(d.delayed_runs) DESC, SUM(d.total_delay_min) DESC
@@ -784,12 +861,21 @@ export async function getOperatorProfile(
             ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
             ROUND(AVG(d.avg_scheduled_duration_min))::int
           ) AS avg_duration_min,
-          ROUND(AVG(d.avg_scheduled_duration_min))::int AS avg_scheduled_duration_min,
-          ROUND(AVG(d.avg_carriages))::int AS avg_carriages,
-          ROUND(AVG(d.avg_seats))::int AS avg_seats
+          CASE WHEN SUM(d.sched_duration_runs) > 0
+            THEN ROUND(SUM(d.sum_sched_duration_min)::numeric / SUM(d.sched_duration_runs))::int
+            ELSE ROUND(AVG(d.avg_scheduled_duration_min))::int
+          END AS avg_scheduled_duration_min,
+          CASE WHEN SUM(d.carriages_runs) > 0
+            THEN ROUND(SUM(d.sum_carriages)::numeric / SUM(d.carriages_runs))::int
+            ELSE ROUND(AVG(d.avg_carriages))::int
+          END AS avg_carriages,
+          CASE WHEN SUM(d.seats_runs) > 0
+            THEN ROUND(SUM(d.sum_seats)::numeric / SUM(d.seats_runs))::int
+            ELSE ROUND(AVG(d.avg_seats))::int
+          END AS avg_seats
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
-        WHERE d.toc_code = ${code} AND d.stat_date >= ${cutoff} AND d.stat_date <= ${today}
+        WHERE d.toc_code IN (${tocCodesSql}) AND d.stat_date >= ${cutoff} AND d.stat_date <= ${today}
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
         HAVING SUM(d.evaluated_runs) >= 1
         ORDER BY (SUM(d.ppm_runs)::float / GREATEST(SUM(d.evaluated_runs), 1)) DESC, SUM(d.evaluated_runs) DESC
@@ -797,15 +883,25 @@ export async function getOperatorProfile(
       `),
       db.execute(sql`
         SELECT
-          COALESCE(late_reason_code, cancel_reason_code) AS code,
+          CASE
+            WHEN is_cancelled OR is_part_cancelled THEN COALESCE(cancel_reason_code, late_reason_code)
+            ELSE COALESCE(late_reason_code, cancel_reason_code)
+          END AS code,
           CASE WHEN is_cancelled OR is_part_cancelled THEN 'cancel' ELSE 'late' END AS kind,
-          COUNT(*)::int AS cnt
+          COUNT(*)::int AS cnt,
+          SUM(COUNT(*)) OVER()::int AS total_coded
         FROM service_runs
-        WHERE toc_code = ${code}
+        WHERE toc_code IN (${tocCodesSql})
           AND service_date >= ${cutoff}
           AND service_date <= ${today}
-          AND COALESCE(late_reason_code, cancel_reason_code) IS NOT NULL
-        GROUP BY COALESCE(late_reason_code, cancel_reason_code), CASE WHEN is_cancelled OR is_part_cancelled THEN 'cancel' ELSE 'late' END
+          AND (is_cancelled OR is_part_cancelled OR (actual_arrival IS NOT NULL AND COALESCE(delay_min, 0) > 0))
+          AND (
+            CASE
+              WHEN is_cancelled OR is_part_cancelled THEN COALESCE(cancel_reason_code, late_reason_code)
+              ELSE COALESCE(late_reason_code, cancel_reason_code)
+            END
+          ) IS NOT NULL
+        GROUP BY 1, 2
         ORDER BY cnt DESC
         LIMIT 10
       `),
@@ -836,6 +932,11 @@ export async function getOperatorProfile(
       drEligibleRuns,
     });
 
+    const reasonTotal =
+      Number(
+        (reasonsRes.rows[0] as { total_coded?: number } | undefined)
+          ?.total_coded ?? 0,
+      ) || 1;
     const reasonRows = (
       reasonsRes.rows as Array<{
         code: number;
@@ -844,7 +945,7 @@ export async function getOperatorProfile(
       }>
     )
       .map((r) => {
-        const description = resolveReason(Number(r.code));
+        const description = resolveReason(Number(r.code), r.kind);
         return description
           ? {
               code: Number(r.code),
@@ -864,8 +965,6 @@ export async function getOperatorProfile(
           occurrences: number;
         } => r !== null,
       );
-    const reasonTotal =
-      reasonRows.reduce((a, r) => a + r.occurrences, 0) || 1;
 
     return {
       operator,
@@ -959,26 +1058,59 @@ export async function getStationProfile(
   const excludedTocs = sqlExcludedTocs();
 
   try {
-    const [statRes, routesRes, callsRes] = await Promise.all([
+    const tiplocsSql = sql.join(
+      tiplocs.map((t) => sql`${t}`),
+      sql`, `,
+    );
+    const [activeDaysRes, statRes, routesRes, callsRes] = await Promise.all([
+      db.execute(sql`
+        SELECT COUNT(DISTINCT stat_date)::int AS active_days
+        FROM daily_station_stats
+        WHERE stat_date >= ${cutoff}
+          AND stat_date <= ${today}
+      `),
       db.execute(sql`
         SELECT
           MAX(station_name) AS station_name,
           MAX(crs) AS crs,
           COALESCE(SUM(total_calls), 0)::int AS total_calls,
+          COALESCE(SUM(observed_calls), 0)::int AS observed_calls,
+          COALESCE(SUM(evaluated_calls), 0)::int AS evaluated_calls,
           COALESCE(SUM(origin_count), 0)::int AS origin_count,
           COALESCE(SUM(dest_count), 0)::int AS dest_count,
           COALESCE(SUM(total_delay_min), 0)::int AS total_delay_min,
-          COALESCE(SUM(cancelled_calls), 0)::int AS cancelled_calls,
-          COUNT(DISTINCT stat_date)::int AS active_days
+          COALESCE(SUM(cancelled_calls), 0)::int AS cancelled_calls
         FROM daily_station_stats
-        WHERE tiploc IN (${sql.join(tiplocs.map((t) => sql`${t}`), sql`, `)})
+        WHERE tiploc IN (${tiplocsSql})
           AND stat_date >= ${cutoff}
           AND stat_date <= ${today}
       `),
       db.execute(sql`
+        WITH route_primary_toc AS (
+          SELECT DISTINCT ON (d2.route_id)
+            d2.route_id,
+            d2.toc_code
+          FROM (
+            SELECT
+              d3.route_id,
+              d3.toc_code,
+              SUM(d3.total_runs)::int AS toc_runs
+            FROM daily_route_stats d3
+            INNER JOIN routes r3 ON r3.id = d3.route_id
+            WHERE (
+              r3.origin_tiploc IN (${tiplocsSql})
+              OR r3.dest_tiploc IN (${tiplocsSql})
+            )
+              AND d3.stat_date >= ${cutoff}
+              AND d3.stat_date <= ${today}
+              AND d3.toc_code NOT IN (${excludedTocs})
+            GROUP BY d3.route_id, d3.toc_code
+          ) d2
+          ORDER BY d2.route_id, d2.toc_runs DESC, d2.toc_code ASC
+        )
         SELECT
           r.id AS route_id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular,
-          (ARRAY_AGG(d.toc_code ORDER BY d.total_runs DESC))[1] AS toc_code,
+          MAX(rpt.toc_code) AS toc_code,
           SUM(d.total_runs)::int AS total_runs,
           SUM(d.evaluated_runs)::int AS evaluated_runs,
           SUM(d.completed_runs)::int AS completed_runs,
@@ -999,14 +1131,24 @@ export async function getStationProfile(
             ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
             ROUND(AVG(d.avg_scheduled_duration_min))::int
           ) AS avg_duration_min,
-          ROUND(AVG(d.avg_scheduled_duration_min))::int AS avg_scheduled_duration_min,
-          ROUND(AVG(d.avg_carriages))::int AS avg_carriages,
-          ROUND(AVG(d.avg_seats))::int AS avg_seats
+          CASE WHEN SUM(d.sched_duration_runs) > 0
+            THEN ROUND(SUM(d.sum_sched_duration_min)::numeric / SUM(d.sched_duration_runs))::int
+            ELSE ROUND(AVG(d.avg_scheduled_duration_min))::int
+          END AS avg_scheduled_duration_min,
+          CASE WHEN SUM(d.carriages_runs) > 0
+            THEN ROUND(SUM(d.sum_carriages)::numeric / SUM(d.carriages_runs))::int
+            ELSE ROUND(AVG(d.avg_carriages))::int
+          END AS avg_carriages,
+          CASE WHEN SUM(d.seats_runs) > 0
+            THEN ROUND(SUM(d.sum_seats)::numeric / SUM(d.seats_runs))::int
+            ELSE ROUND(AVG(d.avg_seats))::int
+          END AS avg_seats
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
+        LEFT JOIN route_primary_toc rpt ON rpt.route_id = d.route_id
         WHERE (
-          r.origin_tiploc IN (${sql.join(tiplocs.map((t) => sql`${t}`), sql`, `)})
-          OR r.dest_tiploc IN (${sql.join(tiplocs.map((t) => sql`${t}`), sql`, `)})
+          r.origin_tiploc IN (${tiplocsSql})
+          OR r.dest_tiploc IN (${tiplocsSql})
         )
           AND d.stat_date >= ${cutoff}
           AND d.stat_date <= ${today}
@@ -1040,7 +1182,8 @@ export async function getStationProfile(
         FROM service_stops st
         INNER JOIN service_runs sr ON sr.rid = st.rid
         LEFT JOIN routes r ON r.id = sr.route_id
-        WHERE st.tiploc IN (${sql.join(tiplocs.map((t) => sql`${t}`), sql`, `)})
+        WHERE st.tiploc IN (${tiplocsSql})
+          AND st.service_date >= ${cutoff}
           AND st.service_date <= ${today}
           AND sr.toc_code NOT IN (${excludedTocs})
         ORDER BY st.service_date DESC, COALESCE(st.scheduled_dep, st.scheduled_arr) DESC NULLS LAST
@@ -1054,7 +1197,25 @@ export async function getStationProfile(
       return null;
     }
 
-    const activeDays = Math.max(Number(agg?.active_days ?? 1), 1);
+    const windowActiveDays = Math.min(
+      windowToDays(window),
+      Math.max(
+        Number(
+          (activeDaysRes.rows[0] as { active_days?: number } | undefined)
+            ?.active_days ?? 1,
+        ),
+        1,
+      ),
+    );
+    const observedCalls = Number(agg?.observed_calls ?? 0);
+    const evaluatedCalls = Number(agg?.evaluated_calls ?? 0);
+    const delayDenom =
+      observedCalls > 0
+        ? observedCalls
+        : evaluatedCalls === 0
+          ? totalCalls
+          : 0;
+    const cancelDenom = evaluatedCalls > 0 ? evaluatedCalls : totalCalls;
     const cancelledCalls = Number(agg?.cancelled_calls ?? 0);
 
     const routesList = (routesRes.rows as Array<Record<string, unknown>>).map(
@@ -1069,10 +1230,10 @@ export async function getStationProfile(
       const sched = row.scheduled_dep ?? row.scheduled_arr;
       const actual = row.actual_dep ?? row.actual_arr;
       const delay =
-        row.delay_dep_min != null
-          ? Number(row.delay_dep_min)
-          : row.delay_arr_min != null
-            ? Number(row.delay_arr_min)
+        row.delay_arr_min != null
+          ? Number(row.delay_arr_min)
+          : row.delay_dep_min != null
+            ? Number(row.delay_dep_min)
             : null;
 
       return {
@@ -1109,17 +1270,17 @@ export async function getStationProfile(
       },
       summary: {
         totalCalls,
-        avgCallsPerDay: Math.round(totalCalls / activeDays),
+        avgCallsPerDay: Math.round(totalCalls / windowActiveDays),
         originCount: Number(agg?.origin_count ?? 0),
         destCount: Number(agg?.dest_count ?? 0),
         avgDelayMin:
-          totalCalls > 0
-            ? Number((Number(agg?.total_delay_min ?? 0) / totalCalls).toFixed(1))
+          delayDenom > 0
+            ? Number((Number(agg?.total_delay_min ?? 0) / delayDenom).toFixed(1))
             : 0,
         cancelledCalls,
         cancelRatePct:
-          totalCalls > 0
-            ? Number(((cancelledCalls / totalCalls) * 100).toFixed(1))
+          cancelDenom > 0
+            ? Number(((cancelledCalls / cancelDenom) * 100).toFixed(1))
             : 0,
       },
       routes: routesList,
@@ -1225,9 +1386,15 @@ export async function getTrainClassProfile(
           SUM(cancelled_runs)::int AS cancelled_runs,
           SUM(part_cancelled_runs)::int AS part_cancelled_runs,
           SUM(dr15_runs)::int AS dr15_runs,
-          ROUND(AVG(avg_carriages))::int AS avg_carriages,
+          CASE WHEN SUM(carriages_runs) > 0
+            THEN ROUND(SUM(sum_carriages)::numeric / SUM(carriages_runs))::int
+            ELSE ROUND(AVG(avg_carriages))::int
+          END AS avg_carriages,
           MAX(max_carriages)::int AS max_carriages,
-          ROUND(AVG(avg_seats))::int AS avg_seats,
+          CASE WHEN SUM(seats_runs) > 0
+            THEN ROUND(SUM(sum_seats)::numeric / SUM(seats_runs))::int
+            ELSE ROUND(AVG(avg_seats))::int
+          END AS avg_seats,
           MAX(max_seats)::int AS max_seats,
           SUM(total_defects)::int AS total_defects,
           SUM(runs_with_defects)::int AS runs_with_defects,
@@ -1247,9 +1414,28 @@ export async function getTrainClassProfile(
           AND stat_date <= ${today}
       `),
       db.execute(sql`
+        WITH route_primary_toc AS (
+          SELECT DISTINCT ON (route_id)
+            route_id,
+            toc_code
+          FROM (
+            SELECT
+              route_id,
+              toc_code,
+              COUNT(*)::int AS toc_runs
+            FROM service_runs
+            WHERE train_class = ${matchedClass}
+              AND service_date >= ${cutoff}
+              AND service_date <= ${today}
+              AND toc_code NOT IN (${excludedTocs})
+              AND route_id IS NOT NULL
+            GROUP BY route_id, toc_code
+          ) t
+          ORDER BY route_id, toc_runs DESC, toc_code ASC
+        )
         SELECT
           r.id AS route_id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular,
-          MAX(sr.toc_code) AS toc_code,
+          MAX(rpt.toc_code) AS toc_code,
           COUNT(*)::int AS total_runs,
           COUNT(*) FILTER (WHERE sr.is_cancelled OR sr.is_part_cancelled OR (sr.actual_arrival IS NOT NULL AND sr.delay_min IS NOT NULL))::int AS evaluated_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min IS NOT NULL)::int AS completed_runs,
@@ -1259,7 +1445,7 @@ export async function getTrainClassProfile(
           COUNT(*) FILTER (WHERE sr.is_cancelled)::int AS cancelled_runs,
           COUNT(*) FILTER (WHERE sr.is_part_cancelled)::int AS part_cancelled_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min <= 0)::int AS on_time_1m_runs,
-          COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min <= 3)::int AS on_time_3m_runs,
+          COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min <= 2)::int AS on_time_3m_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min <= 4)::int AS on_time_5m_runs,
           COUNT(*) FILTER (
             WHERE NOT sr.is_cancelled
@@ -1273,13 +1459,14 @@ export async function getTrainClassProfile(
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min >= 15)::int AS dr15_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min >= 30)::int AS dr30_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min >= 60)::int AS dr60_runs,
-          COUNT(*) FILTER (WHERE sr.delay_repay_eligible)::int AS dr_eligible_runs,
+          COUNT(*) FILTER (WHERE sr.delay_repay_eligible AND (sr.actual_arrival IS NOT NULL OR sr.scheduled_departure IS NULL OR sr.scheduled_departure <= NOW()))::int AS dr_eligible_runs,
           ROUND(AVG(sr.actual_duration_min) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_duration_min > 0))::int AS avg_duration_min,
           ROUND(AVG(sr.scheduled_duration_min) FILTER (WHERE sr.scheduled_duration_min > 0))::int AS avg_scheduled_duration_min,
-          ROUND(AVG(sr.carriage_count) FILTER (WHERE sr.carriage_count BETWEEN 1 AND 18 AND COALESCE(sr.total_seats, 0) <= 1250))::int AS avg_carriages,
-          ROUND(AVG(sr.total_seats) FILTER (WHERE sr.carriage_count BETWEEN 1 AND 18 AND sr.total_seats BETWEEN 1 AND 1250))::int AS avg_seats
+          ROUND(AVG(sr.carriage_count) FILTER (WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END) AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)))::int AS avg_carriages,
+          ROUND(AVG(sr.total_seats) FILTER (WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END) AND sr.total_seats BETWEEN 1 AND (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)))::int AS avg_seats
         FROM service_runs sr
         INNER JOIN routes r ON r.id = sr.route_id
+        LEFT JOIN route_primary_toc rpt ON rpt.route_id = r.id
         WHERE sr.train_class = ${matchedClass}
           AND sr.service_date >= ${cutoff}
           AND sr.service_date <= ${today}
@@ -1297,6 +1484,7 @@ export async function getTrainClassProfile(
         FROM service_runs sr
         LEFT JOIN routes r ON r.id = sr.route_id
         WHERE sr.train_class = ${matchedClass}
+          AND sr.service_date >= ${cutoff}
           AND sr.service_date <= ${today}
           AND sr.toc_code NOT IN (${excludedTocs})
         ORDER BY sr.service_date DESC, sr.scheduled_departure DESC NULLS LAST
@@ -1314,6 +1502,8 @@ export async function getTrainClassProfile(
           and(
             eq(consistAllocations.trainClass, matchedClass),
             sql`${consistAllocations.defectCount} > 0`,
+            sql`${consistAllocations.serviceDate} >= ${cutoff}`,
+            sql`${consistAllocations.serviceDate} <= ${today}`,
           ),
         )
         .orderBy(desc(consistAllocations.serviceDate))

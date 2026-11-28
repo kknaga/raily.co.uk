@@ -3,6 +3,7 @@ import stationsJson from "@/data/stations.json";
 export interface StationEntry {
   name: string;
   crs: string | null;
+  nr?: boolean;
 }
 
 export interface ResolvedStation {
@@ -13,37 +14,85 @@ export interface ResolvedStation {
 }
 
 /**
- * Canonical station overrides for major UK terminal/interchange TIPLOCs that
- * CORPUS either omits a 3-letter CRS for or splits into sub-station pseudo-CRS
+ * Canonical station overrides for split-platform / multi-section terminal TIPLOCs
+ * that CORPUS either omits a 3-letter CRS for or splits into sub-station pseudo-CRS
  * codes (e.g. Waterloo Main/Windsor, Victoria Eastern/Central, London Bridge
- * Central/Eastern, Clapham Junction Main/Windsor/Central).
+ * Central/Eastern, Clapham Junction Main/Windsor/Central, Crossrail/LL shafts).
  */
 export const TIPLOC_OVERRIDES: Record<string, StationEntry> = {
-  WATRLMN: { name: "London Waterloo", crs: "WAT" },
-  WATRLOW: { name: "London Waterloo", crs: "WAT" },
-  WATR: { name: "London Waterloo", crs: "WAT" },
-  VICTRIC: { name: "London Victoria", crs: "VIC" },
-  VICTRIE: { name: "London Victoria", crs: "VIC" },
-  LNDNBDC: { name: "London Bridge", crs: "LBG" },
-  LNDNBDE: { name: "London Bridge", crs: "LBG" },
-  CLPHMJC: { name: "Clapham Junction", crs: "CLJ" },
-  CLPHMJM: { name: "Clapham Junction", crs: "CLJ" },
-  CLPHMJW: { name: "Clapham Junction", crs: "CLJ" },
-  CLPHMJ1: { name: "Clapham Junction", crs: "CLJ" },
-  CLPHMJ2: { name: "Clapham Junction", crs: "CLJ" },
-  VAUXHLM: { name: "Vauxhall", crs: "VXH" },
-  VAUXHLW: { name: "Vauxhall", crs: "VXH" },
-  STPADOM: { name: "London St Pancras International", crs: "STP" },
-  STPXBOX: { name: "London St Pancras International", crs: "STP" },
-  FNTLSR: { name: "Farringdon", crs: "ZFD" },
-  PADTLL: { name: "London Paddington", crs: "PAD" },
-  LIVSTLL: { name: "London Liverpool Street", crs: "LST" },
+  WATRLMN: { name: "London Waterloo", crs: "WAT", nr: true },
+  WATRLOW: { name: "London Waterloo", crs: "WAT", nr: true },
+  WATR: { name: "London Waterloo", crs: "WAT", nr: true },
+  VICTRIC: { name: "London Victoria", crs: "VIC", nr: true },
+  VICTRIE: { name: "London Victoria", crs: "VIC", nr: true },
+  LNDNBDC: { name: "London Bridge", crs: "LBG", nr: true },
+  LNDNBDE: { name: "London Bridge", crs: "LBG", nr: true },
+  CLPHMJC: { name: "Clapham Junction", crs: "CLJ", nr: true },
+  CLPHMJM: { name: "Clapham Junction", crs: "CLJ", nr: true },
+  CLPHMJW: { name: "Clapham Junction", crs: "CLJ", nr: true },
+  CLPHMJ1: { name: "Clapham Junction", crs: "CLJ", nr: true },
+  CLPHMJ2: { name: "Clapham Junction", crs: "CLJ", nr: true },
+  VAUXHLM: { name: "Vauxhall", crs: "VXH", nr: true },
+  VAUXHLW: { name: "Vauxhall", crs: "VXH", nr: true },
+  STPADOM: { name: "London St Pancras International", crs: "STP", nr: true },
+  STPANCI: { name: "London St Pancras International", crs: "STP", nr: true },
+  STPXBOX: { name: "London St Pancras International", crs: "STP", nr: true },
+  FNTLSR: { name: "Farringdon", crs: "ZFD", nr: true },
+  FRNDXR: { name: "Farringdon", crs: "ZFD", nr: true },
+  WCHAPXR: { name: "Whitechapel", crs: "ZLW", nr: true },
+  ABWDXR: { name: "Abbey Wood", crs: "ABW", nr: true },
+  PADTLL: { name: "London Paddington", crs: "PAD", nr: true },
+  LIVSTLL: { name: "London Liverpool Street", crs: "LST", nr: true },
+  GLGCLL: { name: "Glasgow Central", crs: "GLC", nr: true },
+  GLGQLL: { name: "Glasgow Queen Street", crs: "GLQ", nr: true },
+};
+
+const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
+  WAT: "WATRLOO",
+  PAD: "PADTON",
+  CLJ: "CLPHMJN",
+  LBG: "LNDNBDG",
+  STP: "STPX",
+  ZFD: "FRNDNLT",
+  VIC: "VICTRIA",
+  LST: "LIVST",
+  VXH: "VAUXHLM",
+  BHM: "BHAMNWS",
+  GLC: "GLGC",
+  GLQ: "GLGQHL",
+};
+
+const CRS_ALIASES: Record<string, string> = {
+  PDX: "PAD",
+  LSX: "LST",
+  SPL: "STP",
+  SPX: "STP",
+  FDX: "ZFD",
+  WHX: "ZLW",
+  ABX: "ABW",
+  GCL: "GLC",
+  GQL: "GLQ",
 };
 
 const STATION_MAP: Record<string, StationEntry> = {
   ...(stationsJson as Record<string, StationEntry>),
   ...TIPLOC_OVERRIDES,
 };
+
+const NATIONAL_RAIL_CRS_SET: Set<string> = (() => {
+  const set = new Set<string>();
+  for (const entry of Object.values(STATION_MAP)) {
+    if (entry.nr && entry.crs) {
+      set.add(entry.crs.trim().toUpperCase());
+    }
+  }
+  return set;
+})();
+
+export function isNationalRailCrs(crs: string | null | undefined): boolean {
+  if (!crs) return false;
+  return NATIONAL_RAIL_CRS_SET.has(crs.trim().toUpperCase());
+}
 
 function formatFallbackTiploc(tiploc: string): string {
   const clean = tiploc.trim().toUpperCase();
@@ -129,6 +178,7 @@ interface IndexedStation extends ResolvedStation {
   qualityRank: number;
   isXCrs: boolean;
   isOperational: boolean;
+  isNationalRail: boolean;
 }
 
 const DEDUPED_STATIONS: IndexedStation[] = (() => {
@@ -153,16 +203,28 @@ const DEDUPED_STATIONS: IndexedStation[] = (() => {
       qualityRank,
       isXCrs: Boolean(crs && crs.startsWith("X")),
       isOperational: !crs,
+      isNationalRail: Boolean(entry.nr),
     };
 
     if (crs) {
       const existing = byCrs.get(crs);
-      if (
+      const preferredTiploc = PRIMARY_TIPLOC_BY_CRS[crs];
+      const existingIsPrimary =
+        Boolean(preferredTiploc) && existing?.tiploc === preferredTiploc;
+      const candidateIsPrimary =
+        Boolean(preferredTiploc) && candidate.tiploc === preferredTiploc;
+
+      const shouldReplace =
         !existing ||
-        candidate.qualityRank < existing.qualityRank ||
-        (candidate.qualityRank === existing.qualityRank &&
-          candidate.tiploc.length < existing.tiploc.length)
-      ) {
+        (candidateIsPrimary && !existingIsPrimary) ||
+        (!existingIsPrimary &&
+          ((candidate.isNationalRail && !existing.isNationalRail) ||
+            (candidate.isNationalRail === existing.isNationalRail &&
+              (candidate.qualityRank < existing.qualityRank ||
+                (candidate.qualityRank === existing.qualityRank &&
+                  candidate.tiploc.length < existing.tiploc.length)))));
+
+      if (shouldReplace) {
         byCrs.set(crs, candidate);
       }
     } else if (!noCrsByName.has(normName)) {
@@ -172,6 +234,13 @@ const DEDUPED_STATIONS: IndexedStation[] = (() => {
 
   return [...byCrs.values(), ...noCrsByName.values()];
 })();
+
+const PRIMARY_BY_CRS_INDEX: Map<string, IndexedStation> = new Map(
+  DEDUPED_STATIONS.filter((st) => Boolean(st.crs)).map((st) => [
+    st.crs as string,
+    st,
+  ]),
+);
 
 export function getStationMatchRank(
   station: Pick<ResolvedStation, "name" | "crs" | "tiploc">,
@@ -224,7 +293,7 @@ export function searchStations(
 
   for (const st of DEDUPED_STATIONS) {
     if (passengerOnly) {
-      if (st.isOperational) continue;
+      if (st.isOperational || !st.isNationalRail) continue;
       if (st.isXCrs && st.crsLower !== qNorm) continue;
     }
 
@@ -299,8 +368,16 @@ export function getKnownStationCount(): number {
   return Object.keys(STATION_MAP).length;
 }
 
+function safeDecodeParam(code: string): string {
+  try {
+    return decodeURIComponent(code);
+  } catch {
+    return code;
+  }
+}
+
 export function resolveStationByCode(code: string): ResolvedStation | null {
-  const clean = decodeURIComponent(code).trim().toUpperCase();
+  const clean = safeDecodeParam(code).trim().toUpperCase();
   if (!clean) return null;
 
   if (STATION_MAP[clean]) {
@@ -312,15 +389,25 @@ export function resolveStationByCode(code: string): ResolvedStation | null {
     };
   }
 
-  for (const [tiploc, entry] of Object.entries(STATION_MAP)) {
-    if (entry.crs && entry.crs.toUpperCase() === clean) {
-      return {
-        tiploc,
-        name: entry.name,
-        crs: entry.crs,
-        known: true,
-      };
-    }
+  const lookup = CRS_ALIASES[clean] ?? clean;
+  const preferredTiploc = PRIMARY_TIPLOC_BY_CRS[lookup];
+  if (preferredTiploc && STATION_MAP[preferredTiploc]) {
+    return {
+      tiploc: preferredTiploc,
+      name: STATION_MAP[preferredTiploc].name,
+      crs: STATION_MAP[preferredTiploc].crs,
+      known: true,
+    };
+  }
+
+  const primary = PRIMARY_BY_CRS_INDEX.get(lookup);
+  if (primary) {
+    return {
+      tiploc: primary.tiploc,
+      name: primary.name,
+      crs: primary.crs,
+      known: true,
+    };
   }
 
   // Allow direct TIPLOC lookup for operational/unlisted stations
@@ -333,7 +420,7 @@ export function resolveStationByCode(code: string): ResolvedStation | null {
 }
 
 export function getTiplocsForStationCode(code: string): string[] {
-  const clean = decodeURIComponent(code).trim().toUpperCase();
+  const clean = safeDecodeParam(code).trim().toUpperCase();
   if (!clean) return [];
 
   const matched = new Set<string>();
@@ -348,8 +435,9 @@ export function getTiplocsForStationCode(code: string): string[] {
     return Array.from(matched);
   }
 
+  const lookup = CRS_ALIASES[clean] ?? clean;
   for (const [tpl, entry] of Object.entries(STATION_MAP)) {
-    if (entry.crs && entry.crs.toUpperCase() === clean) {
+    if (entry.crs && entry.crs.toUpperCase() === lookup) {
       matched.add(tpl);
     }
   }

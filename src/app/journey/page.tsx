@@ -14,7 +14,7 @@ import { resolveStationFromQuery } from "@/lib/rail/stations";
 export const dynamic = "force-dynamic";
 
 const WINDOWS: Array<{ id: TimeWindow; label: string }> = [
-  { id: "24h", label: "24 hours" },
+  { id: "24h", label: "Today" },
   { id: "7d", label: "7 days" },
   { id: "30d", label: "30 days" },
   { id: "90d", label: "90 days" },
@@ -299,7 +299,7 @@ export default async function JourneyPage({
               value={`${lookup.summary.drEligiblePct.toFixed(1)}%`}
               tone={lookup.summary.drEligiblePct >= 10 ? "warn" : "default"}
               barPct={lookup.summary.drEligiblePct}
-              subtext={`${lookup.summary.drEligibleRuns} qualifying · 15+:${lookup.summary.dr15Runs} · 30+:${lookup.summary.dr30Runs} · 60+:${lookup.summary.dr60Runs}`}
+              subtext={`${lookup.summary.drEligibleRuns} qualifying · 15+:${lookup.summary.dr15Runs} · 30+:${lookup.summary.dr30Runs} · 60+:${lookup.summary.dr60Runs}${lookup.summary.cancelledRuns + lookup.summary.partCancelledRuns > 0 ? ` · Canc:${lookup.summary.cancelledRuns + lookup.summary.partCancelledRuns}` : ""}`}
             />
             <MetricCard
               label="Typical Journey Time"
@@ -337,9 +337,9 @@ export default async function JourneyPage({
                           {opSummary.operator.name}
                         </Link>
                         <p className="text-xs text-[var(--text-muted)]">
-                          Delay Repay from {opSummary.operator.delayRepayMin}{" "}
-                          min · {opSummary.drEligibleRuns} of{" "}
-                          {opSummary.totalRuns} trains eligible
+                          {opSummary.operator.compensationScheme} ·{" "}
+                          {opSummary.drEligibleRuns} of{" "}
+                          {opSummary.evaluatedRuns} concluded trains eligible
                         </p>
                       </div>
                     </div>

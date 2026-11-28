@@ -1,6 +1,6 @@
 const CLASS_CARRIAGE_CAPS: Record<string, number> = {
   "Class 345": 9,
-  "Class 373": 18,
+  "Class 373": 20,
   "Class 374": 16,
   "Class 390": 11,
   "Class 730": 10,
@@ -14,16 +14,16 @@ const CLASS_CARRIAGE_CAPS: Record<string, number> = {
 };
 
 const SLEEPER_OR_LOCO_CLASSES = new Set([
-  "Class 66",
-  "Class 67",
-  "Class 73",
-  "Class 92",
-  "Mark 5",
-  "Mk5",
+  "class 66",
+  "class 67",
+  "class 73",
+  "class 92",
+  "mark 5",
+  "mk5",
 ]);
 
 /**
- * Returns the maximum physically plausible passenger carriage count for a
+ * Returns the maximum physically plausible vehicle/carriage count for a
  * given operator or rolling stock class, guarding against duplicate consist
  * allocations in upstream feeds.
  */
@@ -33,12 +33,13 @@ export function getMaxPlausibleCarriages(
 ): number {
   const toc = (tocCode ?? "").trim().toUpperCase();
   const cls = (trainClass ?? "").trim();
+  const clsLower = cls.toLowerCase();
 
   if (toc === "ES" || cls === "Class 373" || cls === "Class 374") {
-    return cls ? (CLASS_CARRIAGE_CAPS[cls] ?? 18) : 18;
+    return cls ? (CLASS_CARRIAGE_CAPS[cls] ?? 20) : 20;
   }
-  if (toc === "CS" || SLEEPER_OR_LOCO_CLASSES.has(cls)) {
-    return 16;
+  if (toc === "CS" || SLEEPER_OR_LOCO_CLASSES.has(clsLower)) {
+    return 18;
   }
   if (cls && CLASS_CARRIAGE_CAPS[cls] != null) {
     return CLASS_CARRIAGE_CAPS[cls];
@@ -72,23 +73,33 @@ export function isPlausibleFormation(input: {
   totalLengthMm?: number | null;
   tocCode?: string | null;
   trainClass?: string | null;
+  allowExtendedUnjoined?: boolean;
 }): boolean {
+  const toc = (input.tocCode ?? "").trim().toUpperCase();
+  const cls = (input.trainClass ?? "").trim();
+  const useExtendedUnjoined =
+    Boolean(input.allowExtendedUnjoined) &&
+    !toc &&
+    (!cls || SLEEPER_OR_LOCO_CLASSES.has(cls.toLowerCase()) || cls === "Class 373" || cls === "Class 374");
+
+  const maxCars = useExtendedUnjoined
+    ? 20
+    : getMaxPlausibleCarriages(input.tocCode, input.trainClass);
+
   if (
-    !isPlausibleCarriageCount(
-      input.carriageCount,
-      input.tocCode,
-      input.trainClass,
-    )
+    input.carriageCount == null ||
+    !Number.isInteger(input.carriageCount) ||
+    input.carriageCount < 1 ||
+    input.carriageCount > maxCars
   ) {
     return false;
   }
 
-  const cars = input.carriageCount as number;
-  const maxCars = getMaxPlausibleCarriages(input.tocCode, input.trainClass);
+  const cars = input.carriageCount;
   const isExtendedSet = maxCars > 12;
 
   if (input.totalSeats != null && input.totalSeats > 0) {
-    const maxSeats = isExtendedSet ? 1200 : 1250;
+    const maxSeats = isExtendedSet ? 1400 : 1250;
     if (input.totalSeats > cars * 125 || input.totalSeats > maxSeats) {
       return false;
     }

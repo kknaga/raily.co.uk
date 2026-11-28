@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { Kafka, logLevel, type Consumer } from "kafkajs";
 import { closeDb } from "@/db";
-import { parseConsistXml } from "@/lib/feeds/consist-parser";
+import { parseConsistMessage } from "@/lib/feeds/consist-parser";
 import { parseDarwinMessage } from "@/lib/feeds/darwin-parser";
 import {
   getRecentDates,
@@ -152,9 +152,13 @@ async function run(): Promise<void> {
       eachMessage: async ({ message }) => {
         if (!message.value) return;
         try {
-          const allocations = parseConsistXml(message.value);
-          if (allocations.length > 0) {
-            store.applyConsistAllocations(allocations);
+          const parsedConsist = parseConsistMessage(message.value);
+          if (
+            parsedConsist.allocations.length > 0 ||
+            parsedConsist.deletedAllocationKeys.length > 0 ||
+            parsedConsist.deletedTrainKeys.length > 0
+          ) {
+            store.applyConsistMessage(parsedConsist);
           }
           consistMessages += 1;
           lastConsistAt = new Date();

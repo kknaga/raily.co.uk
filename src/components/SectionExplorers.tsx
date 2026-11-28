@@ -12,7 +12,7 @@ import type {
   StationFrequencyRow,
   TrainSizeRow,
 } from "@/lib/queries/leaderboards";
-import type { RailOperator } from "@/lib/rail/operators";
+import { resolveOperator, type RailOperator } from "@/lib/rail/operators";
 import {
   DelayedServicesTable,
   FleetReliabilityTable,
@@ -533,7 +533,7 @@ export function OperatorsExplorer({
                       {op.name}
                     </Link>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Delay Repay from {op.delayRepayMin} min
+                      {op.compensationScheme} from {op.delayRepayMin} min
                     </p>
                   </div>
                 </div>
@@ -703,23 +703,15 @@ export function TrainsExplorer({
     const items: Array<{ tocCode: string; label: string }> = [];
     for (const f of fleet) {
       for (const code of f.tocCodes) {
-        items.push({ tocCode: code, label: code });
+        const op = resolveOperator(code);
+        items.push({ tocCode: op.code, label: op.shortName });
       }
     }
     for (const r of [...biggest, ...smallest]) {
-      items.push({ tocCode: r.tocCode, label: r.operatorShortName });
+      const op = resolveOperator(r.tocCode);
+      items.push({ tocCode: op.code, label: op.shortName });
     }
-    // Prefer full short names where known
-    const labelMap = new Map<string, string>();
-    for (const r of [...biggest, ...smallest]) {
-      labelMap.set(r.tocCode, r.operatorShortName);
-    }
-    return buildOperatorSelectOptions(
-      items.map((it) => ({
-        tocCode: it.tocCode,
-        label: labelMap.get(it.tocCode) ?? it.label,
-      })),
-    );
+    return buildOperatorSelectOptions(items);
   }, [fleet, biggest, smallest]);
 
   const matchCarriages = (carriages: number | null) => {

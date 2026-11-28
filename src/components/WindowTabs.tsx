@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { TimeWindow } from "@/lib/queries/leaderboards";
 
 const WINDOWS: Array<{ id: TimeWindow; label: string }> = [
-  { id: "24h", label: "24 hours" },
+  { id: "24h", label: "Today" },
   { id: "7d", label: "7 days" },
   { id: "30d", label: "30 days" },
   { id: "90d", label: "90 days" },

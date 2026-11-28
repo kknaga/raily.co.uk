@@ -115,6 +115,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
           tier={r.delayRepayTier}
           eligible={r.delayRepayEligible}
           isCancelled={r.isCancelled || r.isPartCancelled}
+          isFuture={r.isFuture}
         />
       ),
     },

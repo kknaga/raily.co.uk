@@ -40,7 +40,7 @@ export function JourneyServicesExplorer({
     let cancelled = 0;
     for (const s of services) {
       if (operatorFilter !== "ALL" && s.tocCode !== operatorFilter) continue;
-      if (s.delayRepayEligible) claimable += 1;
+      if (!s.isFuture && s.delayRepayEligible) claimable += 1;
       if (!s.isCancelled && (s.arrivalDelayMin ?? 0) >= 15) delayed15 += 1;
       if (s.isCancelled || s.isPartCancelled) cancelled += 1;
     }
@@ -56,7 +56,7 @@ export function JourneyServicesExplorer({
       if (operatorFilter !== "ALL" && s.tocCode !== operatorFilter) {
         return false;
       }
-      if (filter === "claimable") return s.delayRepayEligible;
+      if (filter === "claimable") return !s.isFuture && s.delayRepayEligible;
       if (filter === "delayed15") {
         return !s.isCancelled && (s.arrivalDelayMin ?? 0) >= 15;
       }

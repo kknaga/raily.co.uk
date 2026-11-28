@@ -90,10 +90,12 @@ export default function AboutPage() {
             <strong className="text-[var(--text-primary)]">
               National Rail scope &amp; minimum sample thresholds:
             </strong>{" "}
-            Non-National-Rail tram-train and heritage services are excluded from
-            National Rail punctuality and Delay Repay rankings. Operator
-            punctuality leaderboards require a minimum concluded service sample
-            so single-run services do not distort top rankings.
+            Non-National-Rail metro/urban networks (London Underground, Tyne and
+            Wear Metro), international services (Eurostar), tram-train, and
+            heritage services are excluded from National Rail punctuality and
+            Delay Repay rankings. Operator punctuality leaderboards require a
+            minimum concluded service sample so low-frequency services do not
+            distort top rankings.
           </li>
         </ul>
       </section>
@@ -114,16 +116,16 @@ export default function AboutPage() {
                 within 5 minutes
               </strong>{" "}
               (less than 5 minutes late) for London &amp; South East, Regional,
-              Scotland, and Wales operators, or{" "}
+              Scotland (ScotRail), and Wales (TfW) operators, or{" "}
               <strong className="text-[var(--text-primary)]">
                 within 10 minutes
               </strong>{" "}
               (less than 10 minutes late) for Long Distance operators (Avanti
               West Coast, LNER, CrossCountry, East Midlands Railway, Great
               Western Railway, TransPennine Express, Caledonian Sleeper, Grand
-              Central, Hull Trains, Lumo, and Eurostar). Multi-sector operators
-              (such as GWR and EMR) are evaluated at their Long Distance
-              threshold. Full and part cancellations both count as PPM failures.
+              Central, Hull Trains, and Lumo). Multi-sector operators (such as
+              GWR and EMR) are evaluated at their Long Distance threshold. Full
+              and part cancellations both count as PPM failures.
             </dd>
           </div>
           <div>
@@ -132,8 +134,9 @@ export default function AboutPage() {
             </dt>
             <dd>
               Share of concluded services arriving at their final destination
-              within 3 minutes (or within 1 minute / early) without full or part
-              cancellation.
+              less than 3 minutes late (&le; 2 minutes under ORR whole-minute
+              truncation, i.e. under 2m 59s) or on time / under 1 minute late
+              (&le; 0 minutes) without full or part cancellation.
             </dd>
           </div>
           <div>
@@ -142,10 +145,11 @@ export default function AboutPage() {
             </dt>
             <dd>
               Follows the Office of Rail and Road (ORR) Cancellations Score
-              weighting: full cancellations count as 1 and part-cancelled
-              services (skipping or terminating short of scheduled stops) count
-              as 0.5, divided by concluded services. Full and part cancellation
-              counts are also displayed separately.
+              weighting: full cancellations (including trains cancelled across
+              more than 50% of their scheduled calling points) count as 1, and
+              shorter part-cancelled services (skipping or terminating short of
+              scheduled stops) count as 0.5, divided by concluded services. Full
+              and part cancellation counts are also displayed separately.
             </dd>
           </div>
           <div>
@@ -163,20 +167,24 @@ export default function AboutPage() {
           </div>
           <div>
             <dt className="font-semibold text-[var(--text-primary)]">
-              Delay Repay Eligibility
+              Delay Repay &amp; Compensation Eligibility
             </dt>
             <dd>
-              Tracks 15+, 30+, and 60+ minute delays and full/part
-              cancellations on concluded or departed services, matching each
-              service against its operator&apos;s published Delay Repay
-              threshold (15 min for Avanti, GWR, SWR, Southeastern, Southern,
-              Thameslink, Northern, TPE, EMR, Greater Anglia, Chiltern, c2c,
-              WMR, LNR, TfW; 30 min for LNER, CrossCountry, ScotRail, Hull
-              Trains, Lumo, Caledonian Sleeper, Elizabeth line, London
-              Overground, Merseyrail; 60 min for Grand Central). Future
-              pre-cancelled services are not marked as claimable before
-              departure, as advance timetable changes follow operator refund and
-              rebooking rules.
+              Tracks 15+, 30+, and 60+ minute delays and full cancellations on
+              concluded or departed services, matching each service against its
+              operator&apos;s published Delay Repay or compensation threshold (15
+              min for Avanti, GWR, SWR, Southeastern, Southern, Thameslink, Great
+              Northern, Gatwick Express, Northern, TPE, EMR, Greater Anglia,
+              Chiltern, c2c, West Midlands Trains WMR/LNR, TfW, and Heathrow
+              Express; 30 min for LNER, CrossCountry, ScotRail, Hull Trains,
+              Lumo, Caledonian Sleeper, Elizabeth line and London Overground via
+              TfL Service Delay Refunds, and Merseyrail under its Passenger&apos;s
+              Charter; 60 min for Grand Central). Destination curtailments and
+              full cancellations qualify, whereas skipped intermediate stops
+              alone are not automatically marked as claimable across the full
+              route. Future pre-cancelled services are not marked as claimable
+              before departure, as advance timetable changes follow operator
+              refund and rebooking rules.
             </dd>
           </div>
           <div>
@@ -184,10 +192,11 @@ export default function AboutPage() {
               Live Passenger Loading %
             </dt>
             <dd>
-              Displayed verbatim when operators supply carriage loading figures
-              (such as Thameslink, Southern, Great Northern, Gatwick Express,
-              GWR, SWR, Southeastern, and WMR/LNR). Operators that do not
-              publish loading data are never estimated.
+              Displayed verbatim when operators supply live carriage loading
+              figures (such as Thameslink, Southern, Great Northern, Gatwick
+              Express, GWR, SWR, Southeastern, WMR/LNR, and London Overground).
+              Historic typical-loading averages are ignored, and operators that
+              do not publish live loading data are never estimated.
             </dd>
           </div>
           <div>

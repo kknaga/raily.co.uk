@@ -1,7 +1,11 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { trainClassToSlug } from "@/lib/format";
-import { getCanonicalOperators } from "@/lib/rail/operators";
+import {
+  EXCLUDED_TOC_CODES,
+  getCanonicalOperators,
+  getTodayUkDateStr,
+} from "@/lib/rail/operators";
 import {
   displayStationName,
   resolveStation,
@@ -35,7 +39,7 @@ export async function searchRailEntities(
       results.push({
         kind: "operator",
         title: op.name,
-        subtitle: `Operator · Delay Repay ${op.delayRepayMin}+ min`,
+        subtitle: `Operator · ${op.compensationScheme} ${op.delayRepayMin}+ min`,
         href: `/operator/${op.code}`,
         tocCode: op.code,
       });
@@ -44,6 +48,11 @@ export async function searchRailEntities(
   }
 
   // 2. Routes, trains, and rolling stock classes from DB
+  const today = getTodayUkDateStr();
+  const excludedTocs = sql.join(
+    EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
+    sql`, `,
+  );
   try {
     const pattern = `%${q}%`;
     const [routeRes, trainRes, classRes] = await Promise.all([
@@ -67,7 +76,8 @@ export async function searchRailEntities(
         SELECT DISTINCT ON (uid)
           rid, uid, headcode, toc_code, service_date
         FROM service_runs
-        WHERE toc_code <> 'UNK'
+        WHERE toc_code NOT IN (${excludedTocs})
+          AND service_date <= ${today}
           AND (
             headcode ILIKE ${pattern}
             OR uid ILIKE ${pattern}

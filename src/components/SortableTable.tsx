@@ -25,6 +25,7 @@ export function SortableTable<T>({
   rowKey,
   initialSortKey,
   initialDirection = "descending",
+  pinLast,
   emptyMessage = "No records available for this timeframe yet.",
 }: {
   caption: string;
@@ -33,6 +34,7 @@ export function SortableTable<T>({
   rowKey: (row: T, index: number) => string;
   initialSortKey?: string;
   initialDirection?: "ascending" | "descending";
+  pinLast?: (row: T) => boolean;
   emptyMessage?: string;
 }) {
   const captionId = useId();
@@ -43,12 +45,20 @@ export function SortableTable<T>({
   const [announcement, setAnnouncement] = useState("");
 
   const sortedRows = useMemo(() => {
-    if (!sortKey) return rows;
+    if (!sortKey) {
+      if (!pinLast) return rows;
+      return [...rows].sort((a, b) => (pinLast(a) ? 1 : 0) - (pinLast(b) ? 1 : 0));
+    }
     const col = columns.find((c) => c.key === sortKey);
     if (!col || !col.sortValue) return rows;
 
     const factor = direction === "ascending" ? 1 : -1;
     return [...rows].sort((a, b) => {
+      if (pinLast) {
+        const pa = pinLast(a) ? 1 : 0;
+        const pb = pinLast(b) ? 1 : 0;
+        if (pa !== pb) return pa - pb;
+      }
       const va = col.sortValue!(a);
       const vb = col.sortValue!(b);
       if (col.type === "number") {
@@ -58,7 +68,7 @@ export function SortableTable<T>({
       }
       return factor * collator.compare(String(va ?? ""), String(vb ?? ""));
     });
-  }, [rows, columns, sortKey, direction]);
+  }, [rows, columns, sortKey, direction, pinLast]);
 
   function handleSort(col: SortableColumn<T>) {
     if (!col.sortable || !col.sortValue) return;

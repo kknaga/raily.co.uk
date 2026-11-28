@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import {
+  addCalendarDays,
   computeDelayRepay,
   getAllOperators,
   getCanonicalOperators,
@@ -16,7 +17,9 @@ import { resolveReason } from "./reasons";
 import {
   buildRouteSlug,
   getTiplocsForStationCode,
+  isNationalRailCrs,
   resolveStation,
+  resolveStationByCode,
   resolveStationFromQuery,
   searchStations,
 } from "./stations";
@@ -34,6 +37,16 @@ test("resolveStation resolves key UK TIPLOCs and falls back gracefully", () => {
   const ach = resolveStation("ACHILCK");
   assert.equal(ach.name, "Auchinleck");
   assert.equal(ach.crs, "AUK");
+
+  const achh = resolveStation("ACHHSHL");
+  assert.equal(achh.name, "Achnashellach");
+  assert.equal(achh.crs, "ACH");
+
+  // 2025-2026 opened stations
+  assert.equal(resolveStationByCode("BPA")?.name, "Beaulieu Park");
+  assert.equal(resolveStationByCode("OKI")?.name, "Okehampton Interchange");
+  assert.equal(resolveStationByCode("BGY")?.name, "Balgray");
+  assert.equal(resolveStationByCode("BBZ")?.name, "Bristol Brabazon");
 
   const mnc = resolveStation("MNCRPIC");
   assert.equal(mnc.name, "Manchester Piccadilly");
@@ -109,7 +122,8 @@ test("resolveOperator assigns ORR PPM sector thresholds", () => {
 
 test("all operators have valid local SVG logos and canonical codes", () => {
   const all = getAllOperators();
-  assert.ok(all.length >= 37);
+  assert.ok(all.length >= 28);
+  assert.ok(all.every((op) => !isExcludedToc(op.code)));
 
   for (const op of all) {
     assert.ok(op.logoPath, `Missing logoPath for ${op.code} (${op.name})`);
@@ -121,16 +135,33 @@ test("all operators have valid local SVG logos and canonical codes", () => {
   }
 
   const lf = resolveOperator("LF");
-  assert.equal(lf.name, "Lumo");
+  assert.equal(lf.name, "Lumo (West Coast)");
   assert.equal(lf.ppmThresholdMin, 10);
+
+  const ld = resolveOperator("LD");
+  assert.equal(ld.name, "Lumo (East Coast)");
+  assert.equal(ld.ppmThresholdMin, 10);
+
+  const wm = resolveOperator("WM");
+  assert.equal(wm.code, "LM");
+  assert.equal(wm.name, "West Midlands Trains");
+
+  const ga = resolveOperator("GA");
+  assert.equal(ga.code, "LE");
 
   const lt = resolveOperator("LT");
   assert.equal(lt.name, "London Underground");
   assert.equal(lt.ppmThresholdMin, 5);
+  assert.equal(lt.participatesInDelayRepay, false);
 
   const tw = resolveOperator("TW");
   assert.equal(tw.name, "Tyne and Wear Metro");
   assert.equal(tw.ppmThresholdMin, 5);
+  assert.equal(tw.participatesInDelayRepay, false);
+
+  const es = resolveOperator("ES");
+  assert.equal(es.name, "Eurostar");
+  assert.equal(es.participatesInDelayRepay, false);
 
   const canonical = getCanonicalOperators();
   const names = canonical.map((op) => op.name);
@@ -218,4 +249,45 @@ test("excluded TOCs, Delay Repay non-participants, future-service checks, adapti
     isPlausibleFormation({ carriageCount: 16, totalSeats: 500, tocCode: "CS", trainClass: "Class 92" }),
     true,
   );
+  assert.equal(
+    isPlausibleFormation({ carriageCount: 20, totalSeats: 900, tocCode: "ES", trainClass: "Class 373" }),
+    true,
+  );
+});
+
+test("station search filtering, official reasons, DST calendar arithmetic, and cancellation Delay Repay", () => {
+  assert.equal(isNationalRailCrs("PAD"), true);
+  assert.equal(isNationalRailCrs("AMS"), false);
+  assert.equal(isNationalRailCrs("ARP"), false);
+
+  const amsSearch = searchStations("Amsterdam", 10, { passengerOnly: true });
+  assert.equal(amsSearch.some((s) => s.crs === "AMS"), false);
+
+  const alvSearch = searchStations("Alvechurch", 10, { passengerOnly: true });
+  assert.equal(alvSearch[0]?.crs, "ALV");
+  assert.equal(alvSearch.some((s) => s.name.includes("Pub")), false);
+
+  assert.equal(resolveStationByCode("WAT")?.tiploc, "WATRLOO");
+  assert.equal(resolveStationByCode("BHM")?.tiploc, "BHAMNWS");
+  assert.equal(resolveStationByCode("GLQ")?.tiploc, "GLGQHL");
+
+  for (const code of [100, 112, 180, 511, 574, 803, 911]) {
+    const lateText = resolveReason(code, "late");
+    const cancelText = resolveReason(code, "cancel");
+    assert.ok(lateText && lateText.length > 3, `Expected late reason ${code}`);
+    assert.ok(cancelText && cancelText.length > 3, `Expected cancel reason ${code}`);
+  }
+
+  // UK clock transitions (spring forward 2026-03-29, autumn fall-back 2026-10-25)
+  assert.equal(addCalendarDays("2026-03-28", 1), "2026-03-29");
+  assert.equal(addCalendarDays("2026-03-29", 1), "2026-03-30");
+  assert.equal(addCalendarDays("2026-10-25", 1), "2026-10-26");
+  assert.equal(addCalendarDays("2026-10-26", -1), "2026-10-25");
+
+  assert.equal(isExcludedToc("LT"), true);
+  assert.equal(isExcludedToc("TW"), true);
+  assert.equal(isExcludedToc("ES"), true);
+  assert.equal(computeDelayRepay(90, false, "ES").eligible, false);
+  assert.equal(computeDelayRepay(null, true, "GW").tier, "cancelled");
+  assert.equal(computeDelayRepay(null, true, "GW").eligible, true);
 });

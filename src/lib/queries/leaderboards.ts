@@ -5,11 +5,13 @@ import { isPlausibleFormation } from "@/lib/rail/consist-validation";
 import {
   EXCLUDED_TOC_CODES,
   getTodayUkDateStr,
+  offsetUkDateStr,
   resolveOperator,
 } from "@/lib/rail/operators";
 import { resolveReason } from "@/lib/rail/reasons";
 import {
   displayStationName,
+  isNationalRailCrs,
   resolveStation,
   resolveStationByCode,
   TIPLOC_OVERRIDES,
@@ -39,9 +41,7 @@ export function windowToDays(window: TimeWindow): number {
 }
 
 export function getCutoffDateStr(window: TimeWindow): string {
-  const days = windowToDays(window);
-  const d = new Date(Date.now() - (days - 1) * 86_400_000);
-  return getTodayUkDateStr(d);
+  return offsetUkDateStr(-(windowToDays(window) - 1));
 }
 
 export function sqlExcludedTocs(): SQL {
@@ -246,8 +246,9 @@ export interface JourneyDurationRow {
   totalRuns: number;
   avgDurationMin: number;
   avgScheduledDurationMin: number | null;
-  minDurationMin: number;
-  maxDurationMin: number;
+  minDurationMin: number | null;
+  maxDurationMin: number | null;
+  durationRuns: number;
 }
 
 export interface TrainSizeRow {
@@ -517,6 +518,23 @@ export async function getRouteLeaderboard(
 
   try {
     const res = await db.execute(sql`
+      WITH route_primary_toc AS (
+        SELECT DISTINCT ON (route_id)
+          route_id,
+          toc_code
+        FROM (
+          SELECT
+            route_id,
+            toc_code,
+            SUM(total_runs)::int AS toc_runs
+          FROM daily_route_stats
+          WHERE stat_date >= ${cutoff}
+            AND stat_date <= ${today}
+            AND toc_code NOT IN (${excludedTocs})
+          GROUP BY route_id, toc_code
+        ) t
+        ORDER BY route_id, toc_runs DESC, toc_code ASC
+      )
       SELECT
         r.id AS route_id,
         r.slug,
@@ -527,7 +545,7 @@ export async function getRouteLeaderboard(
         r.origin_crs,
         r.dest_crs,
         r.is_circular,
-        (ARRAY_AGG(d.toc_code ORDER BY d.total_runs DESC))[1] AS toc_code,
+        MAX(rpt.toc_code) AS toc_code,
         SUM(d.total_runs)::int AS total_runs,
         SUM(d.evaluated_runs)::int AS evaluated_runs,
         SUM(d.completed_runs)::int AS completed_runs,
@@ -548,11 +566,21 @@ export async function getRouteLeaderboard(
           ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
           ROUND(AVG(d.avg_scheduled_duration_min))::int
         ) AS avg_duration_min,
-        ROUND(AVG(d.avg_scheduled_duration_min))::int AS avg_scheduled_duration_min,
-        ROUND(AVG(d.avg_carriages))::int AS avg_carriages,
-        ROUND(AVG(d.avg_seats))::int AS avg_seats
+        CASE WHEN SUM(d.sched_duration_runs) > 0
+          THEN ROUND(SUM(d.sum_sched_duration_min)::numeric / SUM(d.sched_duration_runs))::int
+          ELSE ROUND(AVG(d.avg_scheduled_duration_min))::int
+        END AS avg_scheduled_duration_min,
+        CASE WHEN SUM(d.carriages_runs) > 0
+          THEN ROUND(SUM(d.sum_carriages)::numeric / SUM(d.carriages_runs))::int
+          ELSE ROUND(AVG(d.avg_carriages))::int
+        END AS avg_carriages,
+        CASE WHEN SUM(d.seats_runs) > 0
+          THEN ROUND(SUM(d.sum_seats)::numeric / SUM(d.seats_runs))::int
+          ELSE ROUND(AVG(d.avg_seats))::int
+        END AS avg_seats
       FROM daily_route_stats d
       INNER JOIN routes r ON r.id = d.route_id
+      LEFT JOIN route_primary_toc rpt ON rpt.route_id = d.route_id
       WHERE d.stat_date >= ${cutoff}
         AND d.stat_date <= ${today}
         AND d.toc_code NOT IN (${excludedTocs})
@@ -696,7 +724,10 @@ export async function getOperatorLeaderboard(
         SUM(dr60_runs)::int AS dr60_runs,
         SUM(dr_eligible_runs)::int AS dr_eligible_runs,
         SUM(loading_reported_runs)::int AS loading_reported_runs,
-        ROUND(AVG(avg_loading_pct))::int AS avg_loading_pct
+        CASE WHEN SUM(loading_reported_runs) > 0
+          THEN ROUND(SUM(sum_loading_pct)::numeric / SUM(loading_reported_runs))::int
+          ELSE ROUND(AVG(avg_loading_pct))::int
+        END AS avg_loading_pct
       FROM daily_operator_stats
       WHERE stat_date >= ${cutoff}
         AND stat_date <= ${today}
@@ -831,7 +862,7 @@ export async function getMostDelayedServices(
           : null,
         delayMin: Number(row.delay_min ?? 0),
         isCancelled: Boolean(row.is_cancelled),
-        reasonText: resolveReason(reasonCode),
+        reasonText: resolveReason(reasonCode, Boolean(row.is_cancelled) ? "cancel" : "late"),
         delayRepayTier: String(row.delay_repay_tier ?? "none"),
         delayRepayEligible: Boolean(row.delay_repay_eligible),
         trainClass: row.train_class ? String(row.train_class) : null,
@@ -856,7 +887,10 @@ export async function getReasonBreakdown(
     const res =
       kind === "cancel"
         ? await db.execute(sql`
-            SELECT cancel_reason_code AS code, COUNT(*)::int AS cnt
+            SELECT
+              cancel_reason_code AS code,
+              COUNT(*)::int AS cnt,
+              SUM(COUNT(*)) OVER()::int AS total_coded
             FROM service_runs
             WHERE service_date >= ${cutoff}
               AND service_date <= ${today}
@@ -868,7 +902,10 @@ export async function getReasonBreakdown(
             LIMIT ${limit}
           `)
         : await db.execute(sql`
-            SELECT late_reason_code AS code, COUNT(*)::int AS cnt
+            SELECT
+              late_reason_code AS code,
+              COUNT(*)::int AS cnt,
+              SUM(COUNT(*)) OVER()::int AS total_coded
             FROM service_runs
             WHERE service_date >= ${cutoff}
               AND service_date <= ${today}
@@ -881,9 +918,13 @@ export async function getReasonBreakdown(
             LIMIT ${limit}
           `);
 
+    const totalCoded =
+      Number(
+        (res.rows[0] as { total_coded?: number } | undefined)?.total_coded ?? 0,
+      ) || 1;
     const rows = (res.rows as Array<{ code: number; cnt: number }>)
       .map((r) => {
-        const description = resolveReason(Number(r.code));
+        const description = resolveReason(Number(r.code), kind);
         return description
           ? {
               code: Number(r.code),
@@ -896,13 +937,12 @@ export async function getReasonBreakdown(
         (r): r is { code: number; description: string; occurrences: number } =>
           r !== null,
       );
-    const total = rows.reduce((acc, r) => acc + r.occurrences, 0) || 1;
     return rows.map((r) => ({
       code: r.code,
       description: r.description,
       kind,
       occurrences: r.occurrences,
-      sharePct: Number(((r.occurrences / total) * 100).toFixed(1)),
+      sharePct: Number(((r.occurrences / totalCoded) * 100).toFixed(1)),
     }));
   } catch {
     return [];
@@ -930,6 +970,23 @@ export async function getJourneyDurationLeaderboard(
 
   try {
     const res = await db.execute(sql`
+      WITH route_primary_toc AS (
+        SELECT DISTINCT ON (route_id)
+          route_id,
+          toc_code
+        FROM (
+          SELECT
+            route_id,
+            toc_code,
+            SUM(total_runs)::int AS toc_runs
+          FROM daily_route_stats
+          WHERE stat_date >= ${cutoff}
+            AND stat_date <= ${today}
+            AND toc_code NOT IN (${excludedTocs})
+          GROUP BY route_id, toc_code
+        ) t
+        ORDER BY route_id, toc_runs DESC, toc_code ASC
+      )
       SELECT
         r.id AS route_id,
         r.slug,
@@ -940,17 +997,22 @@ export async function getJourneyDurationLeaderboard(
         r.origin_crs,
         r.dest_crs,
         r.is_circular,
-        (ARRAY_AGG(d.toc_code ORDER BY d.total_runs DESC))[1] AS toc_code,
+        MAX(rpt.toc_code) AS toc_code,
         SUM(d.total_runs)::int AS total_runs,
+        SUM(d.duration_runs)::int AS duration_runs,
         COALESCE(
           ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
           ROUND(AVG(d.avg_scheduled_duration_min))::int
         ) AS avg_duration_min,
-        ROUND(AVG(d.avg_scheduled_duration_min))::int AS avg_scheduled_duration_min,
+        CASE WHEN SUM(d.sched_duration_runs) > 0
+          THEN ROUND(SUM(d.sum_sched_duration_min)::numeric / SUM(d.sched_duration_runs))::int
+          ELSE ROUND(AVG(d.avg_scheduled_duration_min))::int
+        END AS avg_scheduled_duration_min,
         MIN(d.min_duration_min)::int AS min_duration_min,
         MAX(d.max_duration_min)::int AS max_duration_min
       FROM daily_route_stats d
       INNER JOIN routes r ON r.id = d.route_id
+      LEFT JOIN route_primary_toc rpt ON rpt.route_id = d.route_id
       WHERE d.stat_date >= ${cutoff}
         AND d.stat_date <= ${today}
         AND d.toc_code NOT IN (${excludedTocs})
@@ -974,6 +1036,7 @@ export async function getJourneyDurationLeaderboard(
       const origin = resolveStation(originTiploc);
       const dest = resolveStation(destTiploc);
       const avgDuration = Number(row.avg_duration_min ?? 0);
+      const durationRuns = Number(row.duration_runs ?? 0);
       return {
         routeId: Number(row.route_id),
         slug: String(row.slug),
@@ -990,8 +1053,15 @@ export async function getJourneyDurationLeaderboard(
           row.avg_scheduled_duration_min != null
             ? Number(row.avg_scheduled_duration_min)
             : null,
-        minDurationMin: Number(row.min_duration_min ?? avgDuration),
-        maxDurationMin: Number(row.max_duration_min ?? avgDuration),
+        minDurationMin:
+          durationRuns > 0 && row.min_duration_min != null
+            ? Number(row.min_duration_min)
+            : null,
+        maxDurationMin:
+          durationRuns > 0 && row.max_duration_min != null
+            ? Number(row.max_duration_min)
+            : null,
+        durationRuns,
       };
     });
   } catch {
@@ -1032,8 +1102,8 @@ export async function getTrainSizeLeaderboard(
         AND sr.service_date <= ${today}
         AND sr.toc_code NOT IN (${excludedTocs})
         AND sr.carriage_count IS NOT NULL
-        AND sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
-        AND COALESCE(sr.total_seats, 0) <= 1250
+        AND sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+        AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
       ORDER BY sr.uid, sr.carriage_count, sr.total_seats, sr.service_date DESC
     `);
 
@@ -1109,8 +1179,14 @@ export async function getFleetReliabilityLeaderboard(
         SUM(cancelled_runs)::int AS cancelled_runs,
         SUM(part_cancelled_runs)::int AS part_cancelled_runs,
         SUM(dr15_runs)::int AS dr15_runs,
-        ROUND(AVG(avg_carriages))::int AS avg_carriages,
-        ROUND(AVG(avg_seats))::int AS avg_seats,
+        CASE WHEN SUM(carriages_runs) > 0
+          THEN ROUND(SUM(sum_carriages)::numeric / SUM(carriages_runs))::int
+          ELSE ROUND(AVG(avg_carriages))::int
+        END AS avg_carriages,
+        CASE WHEN SUM(seats_runs) > 0
+          THEN ROUND(SUM(sum_seats)::numeric / SUM(seats_runs))::int
+          ELSE ROUND(AVG(avg_seats))::int
+        END AS avg_seats,
         SUM(total_defects)::int AS total_defects,
         SUM(runs_with_defects)::int AS runs_with_defects,
         (
@@ -1186,6 +1262,8 @@ export async function getLiveLoadingServices(
   limit = 50,
 ): Promise<LiveLoadingRow[]> {
   const excludedTocs = sqlExcludedTocs();
+  const today = getTodayUkDateStr();
+  const yesterday = offsetUkDateStr(-1);
   try {
     const res = await db.execute(sql`
       SELECT
@@ -1209,6 +1287,9 @@ export async function getLiveLoadingServices(
       LEFT JOIN routes r ON r.id = sr.route_id
       WHERE sr.live_loading_pct IS NOT NULL
         AND sr.toc_code NOT IN (${excludedTocs})
+        AND sr.service_date >= ${yesterday}
+        AND sr.service_date <= ${today}
+        AND sr.live_loading_updated_at >= NOW() - INTERVAL '2 hours'
       ORDER BY sr.live_loading_updated_at DESC NULLS LAST, sr.live_loading_pct DESC
       LIMIT ${limit}
     `);
@@ -1281,6 +1362,8 @@ export async function getStationFrequencyLeaderboard(
             tiploc,
             ${crsExpr} AS effective_crs,
             total_calls,
+            observed_calls,
+            evaluated_calls,
             origin_count,
             dest_count,
             delayed_calls,
@@ -1294,6 +1377,8 @@ export async function getStationFrequencyLeaderboard(
           effective_crs AS crs,
           (ARRAY_AGG(tiploc ORDER BY total_calls DESC))[1] AS tiploc,
           SUM(total_calls)::int AS total_calls,
+          SUM(observed_calls)::int AS observed_calls,
+          SUM(evaluated_calls)::int AS evaluated_calls,
           SUM(origin_count)::int AS origin_count,
           SUM(dest_count)::int AS dest_count,
           SUM(delayed_calls)::int AS delayed_calls,
@@ -1305,7 +1390,7 @@ export async function getStationFrequencyLeaderboard(
         GROUP BY effective_crs
         HAVING SUM(total_calls) > 0
         ${orderSql}
-        LIMIT ${limit}
+        LIMIT 5000
       `),
     ]);
 
@@ -1320,30 +1405,45 @@ export async function getStationFrequencyLeaderboard(
       ),
     );
 
-    return (res.rows as Array<Record<string, unknown>>).map((row) => {
-      const crs = row.crs ? String(row.crs) : null;
-      const rawTiploc = String(row.tiploc ?? "");
-      const canonical = crs ? resolveStationByCode(crs) : null;
-      const tiploc = canonical?.known ? canonical.tiploc : rawTiploc;
-      const totalCalls = Number(row.total_calls ?? 0);
-      return {
-        tiploc,
-        stationName: canonical?.known
-          ? canonical.name
-          : displayStationName(tiploc, crs),
-        crs: canonical?.crs ?? crs,
-        totalCalls,
-        avgCallsPerDay: Math.round(totalCalls / windowActiveDays),
-        originCount: Number(row.origin_count ?? 0),
-        destCount: Number(row.dest_count ?? 0),
-        delayedCalls: Number(row.delayed_calls ?? 0),
-        avgDelayMin:
-          totalCalls > 0
-            ? Number((Number(row.total_delay_min ?? 0) / totalCalls).toFixed(1))
-            : 0,
-        cancelledCalls: Number(row.cancelled_calls ?? 0),
-      };
-    });
+    return (res.rows as Array<Record<string, unknown>>)
+      .map((row) => {
+        const crs = row.crs ? String(row.crs) : null;
+        const rawTiploc = String(row.tiploc ?? "");
+        const canonical = crs ? resolveStationByCode(crs) : null;
+        const resolvedCrs = canonical?.crs ?? crs;
+        if (!isNationalRailCrs(resolvedCrs)) return null;
+        const tiploc = canonical?.known ? canonical.tiploc : rawTiploc;
+        const totalCalls = Number(row.total_calls ?? 0);
+        const observedCalls = Number(row.observed_calls ?? 0);
+        const evaluatedCalls = Number(row.evaluated_calls ?? 0);
+        const delayDenom =
+          observedCalls > 0
+            ? observedCalls
+            : evaluatedCalls === 0
+              ? totalCalls
+              : 0;
+        return {
+          tiploc,
+          stationName: canonical?.known
+            ? canonical.name
+            : displayStationName(tiploc, crs),
+          crs: resolvedCrs,
+          totalCalls,
+          avgCallsPerDay: Math.round(totalCalls / windowActiveDays),
+          originCount: Number(row.origin_count ?? 0),
+          destCount: Number(row.dest_count ?? 0),
+          delayedCalls: Number(row.delayed_calls ?? 0),
+          avgDelayMin:
+            delayDenom > 0
+              ? Number(
+                  (Number(row.total_delay_min ?? 0) / delayDenom).toFixed(1),
+                )
+              : 0,
+          cancelledCalls: Number(row.cancelled_calls ?? 0),
+        };
+      })
+      .filter((r): r is StationFrequencyRow => r !== null)
+      .slice(0, limit);
   } catch {
     return [];
   }
@@ -1445,7 +1545,10 @@ export async function getLatestDisruptions(
         delayMin: row.delay_min != null ? Number(row.delay_min) : null,
         isCancelled,
         isPartCancelled: Boolean(row.is_part_cancelled),
-        reasonText: resolveReason(reasonCode),
+        reasonText: resolveReason(
+          reasonCode,
+          isCancelled || Boolean(row.is_part_cancelled) ? "cancel" : "late",
+        ),
         delayRepayTier: String(row.delay_repay_tier ?? "none"),
         delayRepayEligible: Boolean(row.delay_repay_eligible),
         trainClass: row.train_class ? String(row.train_class) : null,

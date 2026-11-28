@@ -28,7 +28,7 @@ function parseMode(argv: string[]): Mode {
 
 function diffMinutes(actual: Date | null, scheduled: Date | null): number | null {
   if (!actual || !scheduled) return null;
-  return Math.round((actual.getTime() - scheduled.getTime()) / 60_000);
+  return Math.trunc((actual.getTime() - scheduled.getTime()) / 60_000);
 }
 
 function stopTypeRank(stopType: string): number {
@@ -62,8 +62,8 @@ async function runDryRun() {
       (SELECT COUNT(*)::int FROM service_runs WHERE toc_code IN (${excludedTocsSql})) AS excluded_toc_runs,
       (SELECT COUNT(*)::int FROM service_runs WHERE service_date > ${today}) AS future_service_runs,
       (SELECT COUNT(*)::int FROM service_runs
-       WHERE carriage_count > (CASE WHEN toc_code = 'ES' THEN 18 WHEN toc_code = 'CS' THEN 16 ELSE 12 END)
-          OR total_seats > 1250
+       WHERE carriage_count > (CASE WHEN toc_code = 'ES' THEN 20 WHEN toc_code = 'CS' THEN 18 ELSE 12 END)
+          OR total_seats > (CASE WHEN toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
       ) AS implausible_consist_runs,
       (SELECT COUNT(*)::int FROM service_runs WHERE toc_code NOT IN (${excludedTocsSql}) AND route_id IS NULL) AS runs_missing_route_id,
       (SELECT COUNT(*)::int FROM service_runs sr
@@ -160,8 +160,8 @@ async function runApply() {
       total_length_mm = NULL,
       total_weight_tonnes = NULL,
       updated_at = NOW()
-    WHERE carriage_count > (CASE WHEN train_class IN ('Class 373', 'Class 374') THEN 18 ELSE 12 END)
-       OR total_seats > 1250
+    WHERE carriage_count > (CASE WHEN train_class IN ('Class 373', 'Class 374') THEN 20 WHEN train_class IN ('Class 92', 'Class 73', 'Class 66', 'Class 67') THEN 18 ELSE 12 END)
+       OR total_seats > 1400
        OR total_length_mm > 420000
   `);
   console.log(
@@ -312,12 +312,16 @@ async function runApply() {
       const last = stops[stops.length - 1];
       const allCancelled = stops.every((s) => s.isCancelled);
       const anyCancelled = stops.some((s) => s.isCancelled);
+      const nonCancelledCount = stops.filter((s) => !s.isCancelled).length;
       const hasAnyActual = stops.some(
         (s) => s.actualArr != null || s.actualDep != null,
       );
 
-      const isCancelled = allCancelled;
-      const isPartCancelled = !allCancelled && anyCancelled;
+      // ORR methodology: losing >50% of scheduled stops counts as a full cancellation
+      const isCancelled =
+        allCancelled ||
+        (stops.length >= 2 && nonCancelledCount < stops.length / 2);
+      const isPartCancelled = !isCancelled && anyCancelled;
 
       const actualDeparture = !first.isCancelled
         ? (first.actualDep ?? first.actualArr)
@@ -365,7 +369,7 @@ async function runApply() {
 
       const dr = computeDelayRepay(
         delayMin,
-        isCancelled || isPartCancelled,
+        isCancelled || last.isCancelled,
         run.tocCode,
       );
 

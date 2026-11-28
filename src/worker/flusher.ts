@@ -1,4 +1,4 @@
-import { and, eq, gte, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   consistAllocations,
@@ -8,7 +8,13 @@ import {
   workerHeartbeats,
 } from "@/db/schema";
 import type { ParsedConsistAllocation } from "@/lib/feeds/consist-parser";
-import { EXCLUDED_TOC_CODES, isExcludedToc } from "@/lib/rail/operators";
+import {
+  addCalendarDays,
+  computeDelayRepay,
+  EXCLUDED_TOC_CODES,
+  getTodayUkDateStr,
+  isExcludedToc,
+} from "@/lib/rail/operators";
 import { buildRouteSlug, resolveStation } from "@/lib/rail/stations";
 import type {
   ActiveServiceState,
@@ -347,10 +353,84 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
   stopsFlushed: number;
   consistsFlushed: number;
 }> {
+  const deletedRids = batch.deletedRids ?? [];
+  const deletedAllocationKeys = batch.deletedAllocationKeys ?? [];
+  const deletedTrainKeys = batch.deletedTrainKeys ?? [];
+
+  for (const chunk of chunkArray(deletedRids, 100)) {
+    await db.delete(serviceRuns).where(inArray(serviceRuns.rid, chunk));
+  }
+  for (const chunk of chunkArray(deletedAllocationKeys, 100)) {
+    await db
+      .delete(consistAllocations)
+      .where(inArray(consistAllocations.allocationKey, chunk));
+  }
+  for (const tk of deletedTrainKeys) {
+    await db
+      .delete(consistAllocations)
+      .where(
+        and(
+          eq(consistAllocations.serviceDate, tk.serviceDate),
+          eq(consistAllocations.headcode, tk.headcode),
+        ),
+      );
+  }
+
   const validServices = batch.services.filter(isValidServiceForDb);
 
   if (validServices.length === 0 && batch.consists.length === 0) {
     return { runsFlushed: 0, stopsFlushed: 0, consistsFlushed: 0 };
+  }
+
+  // Sanitize any non-monotonic or delay-mismatched stop actuals before flushing
+  for (const svc of validServices) {
+    const { stops: cleanedStops, modifiedIndices } =
+      sanitizeCorruptedStopActuals(svc.stops);
+    if (modifiedIndices.length > 0) {
+      svc.stops = cleanedStops;
+      const first = cleanedStops[0];
+      const last = cleanedStops[cleanedStops.length - 1];
+      const hasAnyActual = cleanedStops.some(
+        (s) => s.actualArr != null || s.actualDep != null,
+      );
+      svc.actualDeparture = !first.isCancelled
+        ? (first.actualDep ?? first.actualArr)
+        : null;
+      svc.actualArrival = !last.isCancelled
+        ? (last.actualArr ?? last.actualDep)
+        : null;
+      const schedArr = last.scheduledArr ?? last.scheduledDep;
+      svc.delayMin =
+        !svc.isCancelled && !last.isCancelled && svc.actualArrival && schedArr
+          ? Math.trunc(
+              (svc.actualArrival.getTime() - schedArr.getTime()) / 60_000,
+            )
+          : null;
+      let maxStopDelay: number | null = null;
+      for (const s of cleanedStops) {
+        if (s.isCancelled) continue;
+        for (const d of [s.delayArrMin, s.delayDepMin]) {
+          if (d != null && (maxStopDelay == null || d > maxStopDelay)) {
+            maxStopDelay = d;
+          }
+        }
+      }
+      svc.maxDelayMin = maxStopDelay;
+      svc.status = svc.isCancelled
+        ? "cancelled"
+        : svc.actualArrival != null
+          ? "completed"
+          : hasAnyActual
+            ? "running"
+            : "scheduled";
+      const dr = computeDelayRepay(
+        svc.delayMin,
+        svc.isCancelled || last.isCancelled,
+        svc.tocCode,
+      );
+      svc.delayRepayTier = dr.tier;
+      svc.delayRepayEligible = dr.eligible;
+    }
   }
 
   const routeIdByPair = await ensureRouteIds(validServices);
@@ -546,22 +626,22 @@ export async function backfillConsistAllocations(): Promise<void> {
     UPDATE service_runs sr
     SET
       carriage_count = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= 1250
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
           AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
         THEN COALESCE(ca.carriage_count, sr.carriage_count)
         ELSE sr.carriage_count
       END,
       total_seats = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= 1250
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
           AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
         THEN COALESCE(ca.total_seats, sr.total_seats)
         ELSE sr.total_seats
       END,
       total_length_mm = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= 1250
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
           AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
         THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
         ELSE sr.total_length_mm
@@ -596,22 +676,22 @@ export async function backfillConsistAllocations(): Promise<void> {
     UPDATE service_runs sr
     SET
       carriage_count = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= 1250
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
           AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
         THEN COALESCE(ca.carriage_count, sr.carriage_count)
         ELSE sr.carriage_count
       END,
       total_seats = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= 1250
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
           AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
         THEN COALESCE(ca.total_seats, sr.total_seats)
         ELSE sr.total_seats
       END,
       total_length_mm = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= 1250
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
           AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
         THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
         ELSE sr.total_length_mm
@@ -655,10 +735,8 @@ export async function hydrateActiveServicesFromDb(
   store: TrainStateStore,
 ): Promise<number> {
   const now = new Date();
-  const today = now.toISOString().slice(0, 10);
-  const yesterday = new Date(now.getTime() - 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+  const today = getTodayUkDateStr(now);
+  const yesterday = addCalendarDays(today, -1);
 
   const runs = await db
     .select()

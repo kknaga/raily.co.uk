@@ -468,7 +468,8 @@ export default async function HomePage({
                       <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
                         <OperatorLogo tocCode={r.tocCode} size="xs" />
                         <span>
-                          {r.operatorShortName} · {r.delayedRuns} of {r.totalRuns} delayed
+                          {r.operatorShortName} · {r.delayedRuns} of{" "}
+                          {r.evaluatedRuns} concluded
                         </span>
                       </p>
                     </div>

@@ -59,7 +59,7 @@ test("buildMissingRouteRows still emits missing routes when existing routes tabl
   assert.equal(missing[0].destTiploc, "ABWDXR");
   assert.equal(missing[0].isCircular, false);
   assert.equal(missing[0].originName, "Reading");
-  assert.equal(missing[0].destName, "Abbey Wood El");
+  assert.equal(missing[0].destName, "Abbey Wood");
 
   assert.equal(missing[1].originTiploc, "HTRWTM5");
   assert.equal(missing[1].destTiploc, "SHENFLD");
@@ -72,11 +72,11 @@ test("buildMissingRouteRows handles slug collisions and circular route detection
     { originTiploc: "GLGC", destTiploc: "GLGC" },
   ]);
   const existingRouteIdByPair = new Map<string, number>();
-  const existingSlugs = new Set<string>(["reading-to-abbey-wood-el"]);
+  const existingSlugs = new Set<string>(["reading-to-abbey-wood"]);
 
   const missing = buildMissingRouteRows(pairMap, existingRouteIdByPair, existingSlugs);
   assert.equal(missing.length, 2);
-  assert.equal(missing[0].slug, "reading-to-abbey-wood-el-rdngstn-abwdxr");
+  assert.equal(missing[0].slug, "reading-to-abbey-wood-rdngstn-abwdxr");
   assert.equal(missing[0].isCircular, false);
   assert.equal(missing[1].isCircular, true);
 });

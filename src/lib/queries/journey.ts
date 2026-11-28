@@ -2,8 +2,10 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   computeDelayRepay,
+  getTodayUkDateStr,
   isFutureService,
   isLongDistanceOperator,
+  LONG_DISTANCE_TOC_CODES,
   resolveOperator,
   type DelayRepayTier,
   type RailOperator,
@@ -166,7 +168,7 @@ export function summarizeJourneyServices(rows: JourneyServiceRow[]): {
       if (delay > maxDelayMin) maxDelayMin = delay;
 
       if (!r.isPartCancelled) {
-        if (r.arrivalDelayMin <= 3) onTime3mRuns += 1;
+        if (r.arrivalDelayMin <= 2) onTime3mRuns += 1;
         const ppmThreshold = isLongDistanceOperator(r.tocCode) ? 9 : 4;
         if (r.arrivalDelayMin <= ppmThreshold) {
           ppmRuns += 1;
@@ -179,7 +181,7 @@ export function summarizeJourneyServices(rows: JourneyServiceRow[]): {
       if (r.arrivalDelayMin >= 60) dr60Runs += 1;
     }
 
-    if (r.delayRepayEligible) {
+    if (r.delayRepayEligible && !r.isFuture) {
       drEligibleRuns += 1;
       bucket.drEligibleRuns += 1;
     }
@@ -292,6 +294,7 @@ export async function getJourneyLookup({
   const toCode = toResolved.crs ?? toResolved.tiploc;
   const validDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : null;
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
 
   const fromTiplocs = getTiplocsForStationCode(fromCode);
   const toTiplocs = getTiplocsForStationCode(toCode);
@@ -309,7 +312,7 @@ export async function getJourneyLookup({
 
   const dateFilterSql = validDate
     ? sql`s1.service_date = ${validDate}`
-    : sql`s1.service_date >= ${cutoff}`;
+    : sql`s1.service_date >= ${cutoff} AND s1.service_date <= ${today}`;
 
   const fromRef: JourneyStationRef = {
     code: fromCode,
@@ -326,10 +329,18 @@ export async function getJourneyLookup({
 
   let exactRouteSlug: string | null = null;
   const services: JourneyServiceRow[] = [];
+  let summaryFromAll: {
+    summary: JourneyLookupSummary;
+    operators: JourneyOperatorSummary[];
+  } | null = null;
 
   const excludedTocs = sqlExcludedTocs();
+  const longDistSql = sql.join(
+    LONG_DISTANCE_TOC_CODES.map((c) => sql`${c}`),
+    sql`, `,
+  );
   try {
-    const [routeRes, callsRes] = await Promise.all([
+    const [routeRes, callsRes, aggRes] = await Promise.all([
       db.execute(sql`
         SELECT slug
         FROM routes
@@ -387,10 +398,218 @@ export async function getJourneyLookup({
         ORDER BY service_date DESC, dep_scheduled DESC NULLS LAST
         LIMIT 200
       `),
+      db.execute(sql`
+        WITH matched AS (
+          SELECT DISTINCT ON (sr.rid)
+            sr.service_date,
+            sr.toc_code,
+            (sr.is_cancelled OR s1.is_cancelled OR s2.is_cancelled) AS seg_cancelled,
+            COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_scheduled,
+            COALESCE(s1.actual_dep, s1.actual_arr) AS dep_actual,
+            COALESCE(s2.scheduled_arr, s2.scheduled_dep) AS arr_scheduled,
+            COALESCE(s2.actual_arr, s2.actual_dep) AS arr_actual,
+            COALESCE(s2.delay_arr_min, s2.delay_dep_min) AS arr_delay_min
+          FROM service_stops s1
+          INNER JOIN service_stops s2
+            ON s2.rid = s1.rid
+            AND s2.stop_seq > s1.stop_seq
+            AND s2.service_date = s1.service_date
+          INNER JOIN service_runs sr ON sr.rid = s1.rid
+          WHERE s1.tiploc IN (${fromTiplocSql})
+            AND s2.tiploc IN (${toTiplocSql})
+            AND ${dateFilterSql}
+            AND sr.toc_code NOT IN (${excludedTocs})
+          ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
+        )
+        SELECT
+          toc_code,
+          COUNT(*)::int AS total_runs,
+          COUNT(*) FILTER (WHERE seg_cancelled OR (arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL))::int AS evaluated_runs,
+          COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL)::int AS completed_runs,
+          COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL AND arr_delay_min <= 2)::int AS on_time_3m_runs,
+          COUNT(*) FILTER (
+            WHERE NOT seg_cancelled
+              AND arr_actual IS NOT NULL
+              AND arr_delay_min IS NOT NULL
+              AND (
+                (toc_code IN (${longDistSql}) AND arr_delay_min <= 9)
+                OR (toc_code NOT IN (${longDistSql}) AND arr_delay_min <= 4)
+              )
+          )::int AS ppm_runs,
+          COUNT(*) FILTER (WHERE seg_cancelled)::int AS cancelled_runs,
+          COALESCE(SUM(GREATEST(arr_delay_min, 0)) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL), 0)::int AS total_delay_min,
+          COALESCE(MAX(GREATEST(arr_delay_min, 0)) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL), 0)::int AS max_delay_min,
+          COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min >= 15)::int AS dr15_runs,
+          COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min >= 30)::int AS dr30_runs,
+          COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min >= 60)::int AS dr60_runs,
+          COUNT(*) FILTER (
+            WHERE NOT seg_cancelled
+              AND arr_actual IS NOT NULL
+              AND arr_delay_min >= 15
+              AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
+          )::int AS dr15_due_runs,
+          COUNT(*) FILTER (
+            WHERE NOT seg_cancelled
+              AND arr_actual IS NOT NULL
+              AND arr_delay_min >= 30
+              AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
+          )::int AS dr30_due_runs,
+          COUNT(*) FILTER (
+            WHERE seg_cancelled
+              AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
+          )::int AS dr_cancel_due_runs,
+          COALESCE(SUM(EXTRACT(EPOCH FROM (arr_actual - dep_actual)) / 60.0) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND dep_actual IS NOT NULL AND arr_actual > dep_actual), 0)::float AS actual_dur_sum,
+          COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND dep_actual IS NOT NULL AND arr_actual > dep_actual)::int AS actual_dur_cnt,
+          COALESCE(SUM(EXTRACT(EPOCH FROM (arr_scheduled - dep_scheduled)) / 60.0) FILTER (WHERE arr_scheduled IS NOT NULL AND dep_scheduled IS NOT NULL AND arr_scheduled > dep_scheduled), 0)::float AS sched_dur_sum,
+          COUNT(*) FILTER (WHERE arr_scheduled IS NOT NULL AND dep_scheduled IS NOT NULL AND arr_scheduled > dep_scheduled)::int AS sched_dur_cnt
+        FROM matched
+        GROUP BY toc_code
+      `),
     ]);
 
     exactRouteSlug =
       (routeRes.rows[0] as { slug?: string } | undefined)?.slug ?? null;
+
+    if (aggRes.rows.length > 0) {
+      let totalRuns = 0;
+      let evaluatedRuns = 0;
+      let completedRuns = 0;
+      let onTime3mRuns = 0;
+      let ppmRuns = 0;
+      let cancelledRuns = 0;
+      let totalDelayMin = 0;
+      let maxDelayMin = 0;
+      let dr15Runs = 0;
+      let dr30Runs = 0;
+      let dr60Runs = 0;
+      let drEligibleRuns = 0;
+      let actualDurSum = 0;
+      let actualDurCnt = 0;
+      let schedDurSum = 0;
+      let schedDurCnt = 0;
+      const byOp = new Map<
+        string,
+        {
+          operator: RailOperator;
+          totalRuns: number;
+          evaluatedRuns: number;
+          completedRuns: number;
+          ppmRuns: number;
+          cancelledRuns: number;
+          drEligibleRuns: number;
+          totalDelayMin: number;
+        }
+      >();
+
+      for (const r of aggRes.rows as Array<Record<string, unknown>>) {
+        const tocCode = String(r.toc_code ?? "UNK");
+        const op = resolveOperator(tocCode);
+        const tocTotal = Number(r.total_runs ?? 0);
+        const tocEval = Number(r.evaluated_runs ?? 0);
+        const tocComp = Number(r.completed_runs ?? 0);
+        const tocCanc = Number(r.cancelled_runs ?? 0);
+        const tocDelay = Number(r.total_delay_min ?? 0);
+        const tocDrElig = !op.participatesInDelayRepay
+          ? 0
+          : Number(r.dr_cancel_due_runs ?? 0) +
+            (op.delayRepayMin != null && op.delayRepayMin <= 15
+              ? Number(r.dr15_due_runs ?? 0)
+              : Number(r.dr30_due_runs ?? 0));
+
+        totalRuns += tocTotal;
+        evaluatedRuns += tocEval;
+        completedRuns += tocComp;
+        onTime3mRuns += Number(r.on_time_3m_runs ?? 0);
+        ppmRuns += Number(r.ppm_runs ?? 0);
+        cancelledRuns += tocCanc;
+        totalDelayMin += tocDelay;
+        maxDelayMin = Math.max(maxDelayMin, Number(r.max_delay_min ?? 0));
+        dr15Runs += Number(r.dr15_runs ?? 0);
+        dr30Runs += Number(r.dr30_runs ?? 0);
+        dr60Runs += Number(r.dr60_runs ?? 0);
+        drEligibleRuns += tocDrElig;
+        actualDurSum += Number(r.actual_dur_sum ?? 0);
+        actualDurCnt += Number(r.actual_dur_cnt ?? 0);
+        schedDurSum += Number(r.sched_dur_sum ?? 0);
+        schedDurCnt += Number(r.sched_dur_cnt ?? 0);
+
+        const bucket = byOp.get(op.code) ?? {
+          operator: op,
+          totalRuns: 0,
+          evaluatedRuns: 0,
+          completedRuns: 0,
+          ppmRuns: 0,
+          cancelledRuns: 0,
+          drEligibleRuns: 0,
+          totalDelayMin: 0,
+        };
+        bucket.totalRuns += tocTotal;
+        bucket.evaluatedRuns += tocEval;
+        bucket.completedRuns += tocComp;
+        bucket.ppmRuns += Number(r.ppm_runs ?? 0);
+        bucket.cancelledRuns += tocCanc;
+        bucket.drEligibleRuns += tocDrElig;
+        bucket.totalDelayMin += tocDelay;
+        byOp.set(op.code, bucket);
+      }
+
+      const operators: JourneyOperatorSummary[] = Array.from(byOp.values())
+        .map((b) => ({
+          operator: b.operator,
+          totalRuns: b.totalRuns,
+          evaluatedRuns: b.evaluatedRuns,
+          ppmPct:
+            b.evaluatedRuns > 0
+              ? Number(((b.ppmRuns / b.evaluatedRuns) * 100).toFixed(1))
+              : 0,
+          avgDelayMin:
+            b.completedRuns > 0
+              ? Number((b.totalDelayMin / b.completedRuns).toFixed(1))
+              : 0,
+          cancelledRuns: b.cancelledRuns,
+          drEligibleRuns: b.drEligibleRuns,
+        }))
+        .sort((a, b) => b.totalRuns - a.totalRuns);
+
+      summaryFromAll = {
+        summary: {
+          totalRuns,
+          evaluatedRuns,
+          onTime3mPct:
+            evaluatedRuns > 0
+              ? Number(((onTime3mRuns / evaluatedRuns) * 100).toFixed(1))
+              : 0,
+          ppmPct:
+            evaluatedRuns > 0
+              ? Number(((ppmRuns / evaluatedRuns) * 100).toFixed(1))
+              : 0,
+          avgDelayMin:
+            completedRuns > 0
+              ? Number((totalDelayMin / completedRuns).toFixed(1))
+              : 0,
+          maxDelayMin,
+          cancelledRuns,
+          partCancelledRuns: 0,
+          cancelRatePct:
+            evaluatedRuns > 0
+              ? Number(((cancelledRuns / evaluatedRuns) * 100).toFixed(1))
+              : 0,
+          dr15Runs,
+          dr30Runs,
+          dr60Runs,
+          drEligibleRuns,
+          drEligiblePct:
+            evaluatedRuns > 0
+              ? Number(((drEligibleRuns / evaluatedRuns) * 100).toFixed(1))
+              : 0,
+          avgDurationMin:
+            actualDurCnt > 0 ? Math.round(actualDurSum / actualDurCnt) : null,
+          avgScheduledDurationMin:
+            schedDurCnt > 0 ? Math.round(schedDurSum / schedDurCnt) : null,
+        },
+        operators,
+      };
+    }
 
     for (const row of callsRes.rows as Array<Record<string, unknown>>) {
       const tocCode = String(row.toc_code ?? "UNK");
@@ -398,7 +617,7 @@ export async function getJourneyLookup({
       const isCancelled = Boolean(
         row.run_cancelled || row.dep_cancelled || row.arr_cancelled,
       );
-      const isPartCancelled = Boolean(row.is_part_cancelled) && !isCancelled;
+      const isPartCancelled = false;
 
       const scheduledDeparture = toIsoStringOrNull(row.dep_scheduled);
       const actualDeparture = toIsoStringOrNull(row.dep_actual);
@@ -424,7 +643,12 @@ export async function getJourneyLookup({
           ? (row.cancel_reason_code ?? row.late_reason_code)
           : row.late_reason_code;
       const reasonText =
-        reasonCode != null ? resolveReason(Number(reasonCode)) : null;
+        reasonCode != null
+          ? resolveReason(
+              Number(reasonCode),
+              isCancelled || isPartCancelled ? "cancel" : "late",
+            )
+          : null;
 
       const originTiploc = String(row.origin_tiploc ?? "");
       const destTiploc = String(row.dest_tiploc ?? "");
@@ -479,7 +703,8 @@ export async function getJourneyLookup({
     // Graceful empty fallback if DB is unreachable or unseeded
   }
 
-  const { summary, operators } = summarizeJourneyServices(services);
+  const { summary, operators } =
+    summaryFromAll ?? summarizeJourneyServices(services);
 
   return {
     from: fromRef,

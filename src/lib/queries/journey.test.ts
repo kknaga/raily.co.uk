@@ -113,3 +113,26 @@ test("summarizeJourneyServices computes PPM, delays, Delay Repay, and operator b
   assert.equal(xr?.ppmPct, 0);
   assert.equal(xr?.drEligibleRuns, 1);
 });
+
+test("summarizeJourneyServices treats <= 2m as within 3m and ignores future DR eligibility", () => {
+  const rows: JourneyServiceRow[] = [
+    makeRow({ rid: "a", arrivalDelayMin: 2 }),
+    makeRow({ rid: "b", arrivalDelayMin: 3 }),
+    makeRow({
+      rid: "future-cancel",
+      isCancelled: true,
+      actualArrival: null,
+      arrivalDelayMin: null,
+      delayRepayTier: "cancelled",
+      delayRepayEligible: true,
+      isFuture: true,
+      status: "cancelled",
+    }),
+  ];
+
+  const { summary } = summarizeJourneyServices(rows);
+  // Only rid "a" (<= 2m) counts as Within 3m: 1 of 3 = 33.3%
+  assert.equal(summary.onTime3mPct, 33.3);
+  // Future cancelled run must NOT be counted as claimable Delay Repay
+  assert.equal(summary.drEligibleRuns, 0);
+});

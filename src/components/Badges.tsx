@@ -27,10 +27,10 @@ export function DelayRepayBadge({
     );
   }
 
-  if (isCancelled) {
+  if (isCancelled || tier === "cancelled") {
     return (
       <span className="inline-flex items-center rounded-full bg-[#C8102E]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]">
-        DR (Cancelled)
+        {isCancelled ? "DR (Cancelled)" : "Cancelled"}
       </span>
     );
   }
@@ -88,7 +88,7 @@ export function StatusBadge({
       </span>
     );
   }
-  if (delayMin <= 3) {
+  if (delayMin <= 2) {
     return (
       <span className="inline-flex items-center rounded-full bg-emerald-600/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums dark:bg-emerald-400/15 dark:text-emerald-300">
         {delayMin <= 0 ? "On time" : `+${delayMin}m`}
