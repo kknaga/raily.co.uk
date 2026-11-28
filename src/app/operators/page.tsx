@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { OperatorLeaderboardTable } from "@/components/LeaderboardTables";
-import { OperatorLogo } from "@/components/OperatorLogo";
+import { OperatorsExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   getOperatorLeaderboard,
@@ -42,53 +40,7 @@ export default async function OperatorsPage({
         <WindowTabs basePath="/operators" current={window} />
       </div>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Live Operator Performance Scorecard
-        </h2>
-        <OperatorLeaderboardTable
-          caption="UK train operating companies ranked by Public Performance Measure"
-          rows={operators}
-          initialSortKey="ppm"
-        />
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          UK Operator Delay Repay Directory
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {directory.map((op) => (
-            <div
-              key={op.code}
-              className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <OperatorLogo tocCode={op.code} size="sm" />
-                <div className="min-w-0">
-                  <Link
-                    href={`/operator/${op.code}`}
-                    className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:text-[#003875] hover:underline dark:hover:text-[#60A5FA]"
-                  >
-                    {op.name}
-                  </Link>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Delay Repay from {op.delayRepayMin} min
-                  </p>
-                </div>
-              </div>
-              <a
-                href={op.claimUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="shrink-0 rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                Claim
-              </a>
-            </div>
-          ))}
-        </div>
-      </section>
+      <OperatorsExplorer operators={operators} directory={directory} />
     </div>
   );
 }

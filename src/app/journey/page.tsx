@@ -1,0 +1,404 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowLeftRight, ArrowRight } from "lucide-react";
+import { AdSlot } from "@/components/AdSlot";
+import { JourneyFinderForm } from "@/components/HomeFinderHero";
+import { JourneyServicesExplorer } from "@/components/JourneyServicesExplorer";
+import { MetricCard } from "@/components/MetricCard";
+import { OperatorLogo } from "@/components/OperatorLogo";
+import { formatDuration } from "@/lib/format";
+import { getJourneyLookup } from "@/lib/queries/journey";
+import { parseTimeWindow, type TimeWindow } from "@/lib/queries/leaderboards";
+import { resolveStationFromQuery } from "@/lib/rail/stations";
+
+export const dynamic = "force-dynamic";
+
+const WINDOWS: Array<{ id: TimeWindow; label: string }> = [
+  { id: "24h", label: "24 hours" },
+  { id: "7d", label: "7 days" },
+  { id: "30d", label: "30 days" },
+  { id: "90d", label: "90 days" },
+];
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ from?: string; to?: string }>;
+}): Promise<Metadata> {
+  const { from, to } = await searchParams;
+  const fromSt = from ? resolveStationFromQuery(from) : null;
+  const toSt = to ? resolveStationFromQuery(to) : null;
+
+  if (fromSt && toSt) {
+    return {
+      title: `${fromSt.name} to ${toSt.name} Train Delays & Delay Repay`,
+      description: `Check direct trains, arrival delays, punctuality, and Delay Repay compensation eligibility from ${fromSt.name} to ${toSt.name}.`,
+    };
+  }
+
+  return {
+    title: "Check a UK Rail Journey & Delay Repay",
+    description:
+      "Search any UK station-to-station journey for recent train delays, punctuality, cancellations, and Delay Repay eligibility.",
+  };
+}
+
+function buildJourneyHref(params: {
+  from: string;
+  to: string;
+  date?: string | null;
+  window?: TimeWindow;
+  dr?: boolean;
+}) {
+  const sp = new URLSearchParams();
+  sp.set("from", params.from);
+  sp.set("to", params.to);
+  if (params.date) sp.set("date", params.date);
+  if (params.window) sp.set("window", params.window);
+  if (params.dr) sp.set("dr", "1");
+  return `/journey?${sp.toString()}`;
+}
+
+export default async function JourneyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    from?: string;
+    to?: string;
+    date?: string;
+    window?: string;
+    dr?: string;
+  }>;
+}) {
+  const {
+    from: rawFrom = "",
+    to: rawTo = "",
+    date: rawDate = "",
+    window: rawWindow,
+    dr: rawDr,
+  } = await searchParams;
+
+  const window = parseTimeWindow(rawWindow);
+  const drOnly = rawDr === "1" || rawDr === "true";
+  const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
+  const toPre = rawTo.trim() ? resolveStationFromQuery(rawTo) : null;
+
+  const lookup =
+    rawFrom.trim() && rawTo.trim()
+      ? await getJourneyLookup({
+          fromQuery: rawFrom,
+          toQuery: rawTo,
+          date: rawDate,
+          window,
+        })
+      : null;
+
+  const isSameStation =
+    lookup != null &&
+    lookup.from.code.toUpperCase() === lookup.to.code.toUpperCase();
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
+      <JourneyFinderForm
+        variant="compact"
+        heading="Journey & Delay Repay Lookup"
+        subtitle="Check recent direct trains between any two Great Britain stations—including intermediate stops on longer services."
+        initialFrom={
+          fromPre
+            ? {
+                code: fromPre.crs ?? fromPre.tiploc,
+                name: fromPre.name,
+                crs: fromPre.crs,
+              }
+            : null
+        }
+        initialTo={
+          toPre
+            ? {
+                code: toPre.crs ?? toPre.tiploc,
+                name: toPre.name,
+                crs: toPre.crs,
+              }
+            : null
+        }
+        initialDate={rawDate}
+        initialDelayRepayOnly={drOnly}
+      />
+
+      {!lookup || isSameStation ? (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-8">
+          <div className="max-w-2xl space-y-3">
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              {isSameStation
+                ? "Select two different stations"
+                : "Find trains and check Delay Repay"}
+            </h1>
+            <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+              {isSameStation
+                ? "Your departure and destination resolved to the same station. Choose a different destination above to view direct services."
+                : "Enter your departure and arrival stations above (and optionally your travel date) to inspect recent direct trains, exact arrival delays, and operator Delay Repay thresholds."}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-2 text-xs">
+              <span className="text-[var(--text-muted)]">Examples:</span>
+              {[
+                { from: "PAD", to: "RDG", label: "London Paddington → Reading" },
+                { from: "EUS", to: "MAN", label: "London Euston → Manchester Piccadilly" },
+                { from: "KGX", to: "YRK", label: "London King's Cross → York" },
+                { from: "EDB", to: "GLQ", label: "Edinburgh Waverley → Glasgow Queen Street" },
+              ].map((ex) => (
+                <Link
+                  key={`${ex.from}-${ex.to}`}
+                  href={`/journey?from=${ex.from}&to=${ex.to}`}
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+                >
+                  {ex.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* Header & Controls */}
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                <Link href="/" className="hover:text-[var(--text-primary)]">
+                  Home
+                </Link>
+                <span>/</span>
+                <span>Journey Checker</span>
+                <span>/</span>
+                <Link
+                  href={`/station/${encodeURIComponent(lookup.from.code)}`}
+                  className="font-mono hover:text-[var(--text-primary)]"
+                >
+                  {lookup.from.crs ?? lookup.from.tiploc}
+                </Link>
+                <span>→</span>
+                <Link
+                  href={`/station/${encodeURIComponent(lookup.to.code)}`}
+                  className="font-mono hover:text-[var(--text-primary)]"
+                >
+                  {lookup.to.crs ?? lookup.to.tiploc}
+                </Link>
+              </div>
+
+              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+                <Link
+                  href={`/station/${encodeURIComponent(lookup.from.code)}`}
+                  className="hover:text-[#003875] dark:hover:text-[#60A5FA]"
+                >
+                  {lookup.from.name}
+                </Link>{" "}
+                →{" "}
+                <Link
+                  href={`/station/${encodeURIComponent(lookup.to.code)}`}
+                  className="hover:text-[#003875] dark:hover:text-[#60A5FA]"
+                >
+                  {lookup.to.name}
+                </Link>
+              </h1>
+
+              <p className="text-sm text-[var(--text-muted)]">
+                Direct services calling at {lookup.from.name} and{" "}
+                {lookup.to.name}
+                {lookup.date
+                  ? ` on ${lookup.date}`
+                  : ` over the last ${window}`}
+                .
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href={buildJourneyHref({
+                  from: lookup.to.code,
+                  to: lookup.from.code,
+                  date: lookup.date,
+                  window: lookup.date ? undefined : window,
+                  dr: drOnly,
+                })}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+                Reverse direction
+              </Link>
+
+              {lookup.exactRouteSlug ? (
+                <Link
+                  href={`/route/${lookup.exactRouteSlug}?window=${window}`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[#003875] transition-colors hover:bg-[var(--bg-subtle)] dark:text-[#60A5FA]"
+                >
+                  <span>Full route profile</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              ) : null}
+
+              {lookup.date ? (
+                <Link
+                  href={buildJourneyHref({
+                    from: lookup.from.code,
+                    to: lookup.to.code,
+                    window: "7d",
+                    dr: drOnly,
+                  })}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#003875] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                >
+                  <span>Showing {lookup.date} · Show last 7 days</span>
+                </Link>
+              ) : (
+                <nav
+                  aria-label="Time window"
+                  className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+                >
+                  {WINDOWS.map((w) => {
+                    const active = w.id === window;
+                    return (
+                      <Link
+                        key={w.id}
+                        href={buildJourneyHref({
+                          from: lookup.from.code,
+                          to: lookup.to.code,
+                          window: w.id,
+                          dr: drOnly,
+                        })}
+                        aria-current={active ? "page" : undefined}
+                        className={
+                          active
+                            ? "rounded-full bg-[#003875] px-3.5 py-1 text-xs font-semibold text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                            : "rounded-full px-3.5 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                        }
+                      >
+                        {w.label}
+                      </Link>
+                    );
+                  })}
+                </nav>
+              )}
+            </div>
+          </div>
+
+          {/* KPIs */}
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <MetricCard
+              label="PPM Punctuality"
+              value={`${lookup.summary.ppmPct.toFixed(1)}%`}
+              tone={lookup.summary.ppmPct >= 85 ? "good" : "default"}
+              barPct={lookup.summary.ppmPct}
+              subtext={`${lookup.summary.onTime3mPct.toFixed(1)}% within 3m · ${lookup.summary.evaluatedRuns.toLocaleString()} concluded`}
+            />
+            <MetricCard
+              label="Average Arrival Delay"
+              value={`${lookup.summary.avgDelayMin.toFixed(1)} min`}
+              tone={lookup.summary.avgDelayMin >= 5 ? "warn" : "default"}
+              subtext={`Worst: +${lookup.summary.maxDelayMin}m · Cancelled: ${lookup.summary.cancelRatePct.toFixed(1)}% (${lookup.summary.cancelledRuns} full)`}
+            />
+            <MetricCard
+              label="Delay Repay Eligible"
+              value={`${lookup.summary.drEligiblePct.toFixed(1)}%`}
+              tone={lookup.summary.drEligiblePct >= 10 ? "warn" : "default"}
+              barPct={lookup.summary.drEligiblePct}
+              subtext={`${lookup.summary.drEligibleRuns} qualifying · 15+:${lookup.summary.dr15Runs} · 30+:${lookup.summary.dr30Runs} · 60+:${lookup.summary.dr60Runs}`}
+            />
+            <MetricCard
+              label="Typical Journey Time"
+              value={formatDuration(lookup.summary.avgDurationMin)}
+              subtext={
+                lookup.summary.avgScheduledDurationMin != null
+                  ? `Scheduled ${formatDuration(lookup.summary.avgScheduledDurationMin)} · ${lookup.summary.totalRuns} direct trains`
+                  : `${lookup.summary.totalRuns} direct trains matched`
+              }
+            />
+          </section>
+
+          {/* Operator Delay Repay Claim Strip */}
+          {lookup.operators.length > 0 ? (
+            <section className="space-y-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Delay Repay Claim Rules by Operator
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {lookup.operators.map((opSummary) => (
+                  <div
+                    key={opSummary.operator.code}
+                    className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <OperatorLogo
+                        tocCode={opSummary.operator.code}
+                        size="md"
+                      />
+                      <div className="min-w-0 space-y-0.5">
+                        <Link
+                          href={`/operator/${opSummary.operator.code}`}
+                          className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:underline"
+                        >
+                          {opSummary.operator.name}
+                        </Link>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          Delay Repay from {opSummary.operator.delayRepayMin}{" "}
+                          min · {opSummary.drEligibleRuns} of{" "}
+                          {opSummary.totalRuns} trains eligible
+                        </p>
+                      </div>
+                    </div>
+                    <a
+                      href={opSummary.operator.claimUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center rounded-full bg-[#003875] px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                    >
+                      Claim with {opSummary.operator.shortName} →
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          <AdSlot id="journey-mid" placement="mid" />
+
+          {/* Direct Services Table or Helpful Empty State */}
+          {lookup.services.length > 0 ? (
+            <section className="space-y-4">
+              <h2 className="text-lg font-semibold tracking-tight">
+                Direct Services ({lookup.services.length})
+              </h2>
+              <JourneyServicesExplorer
+                services={lookup.services}
+                fromName={lookup.from.name}
+                toName={lookup.to.name}
+                initialFilter={drOnly ? "claimable" : "all"}
+              />
+            </section>
+          ) : (
+            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                No direct services found for this selection
+              </h2>
+              <p className="mt-1.5 text-[var(--text-muted)]">
+                Try clearing the date filter, expanding the timeframe to 30 or
+                90 days, or checking individual station departures at{" "}
+                <Link
+                  href={`/station/${encodeURIComponent(lookup.from.code)}`}
+                  className="font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+                >
+                  {lookup.from.name}
+                </Link>{" "}
+                and{" "}
+                <Link
+                  href={`/station/${encodeURIComponent(lookup.to.code)}`}
+                  className="font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+                >
+                  {lookup.to.name}
+                </Link>
+                .
+              </p>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

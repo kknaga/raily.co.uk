@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { JourneyDurationTable } from "@/components/LeaderboardTables";
+import { JourneyFinderForm } from "@/components/HomeFinderHero";
+import { JourneysExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   getJourneyDurationLeaderboard,
@@ -42,27 +43,13 @@ export default async function JourneysPage({
         <WindowTabs basePath="/journeys" current={window} />
       </div>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Longest Direct Rail Journeys
-        </h2>
-        <JourneyDurationTable
-          caption="Longest UK rail journeys by duration"
-          rows={longest}
-          initialDirection="descending"
-        />
-      </section>
+      <JourneyFinderForm
+        variant="compact"
+        heading="Check a specific station-to-station journey"
+        subtitle="Look up direct trains, actual journey durations, and Delay Repay eligibility between any two stations."
+      />
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Shortest Direct Rail Journeys
-        </h2>
-        <JourneyDurationTable
-          caption="Shortest UK rail journeys by duration"
-          rows={shortest}
-          initialDirection="ascending"
-        />
-      </section>
+      <JourneysExplorer longest={longest} shortest={shortest} />
     </div>
   );
 }

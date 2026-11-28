@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { StationFrequencyTable } from "@/components/LeaderboardTables";
+import { StationQuickJumpForm } from "@/components/HomeFinderHero";
+import { StationsExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   getStationFrequencyLeaderboard,
@@ -21,27 +22,17 @@ export default async function StationsPage({
 }) {
   const { window: rawWindow, q } = await searchParams;
   const window = parseTimeWindow(rawWindow);
-  const query = q?.trim().toLowerCase() ?? "";
 
   const [busiest, quietest] = await Promise.all([
     getStationFrequencyLeaderboard(window, "busiest", 60),
     getStationFrequencyLeaderboard(window, "quietest", 40),
   ]);
 
-  const filterRows = <T extends { stationName: string; crs: string | null; tiploc: string }>(
-    list: T[],
-  ) =>
-    query
-      ? list.filter(
-          (r) =>
-            r.stationName.toLowerCase().includes(query) ||
-            (r.crs?.toLowerCase().includes(query) ?? false) ||
-            r.tiploc.toLowerCase().includes(query),
-        )
-      : list;
-
-  const filteredBusiest = filterRows(busiest);
-  const filteredQuietest = filterRows(quietest);
+  const popularStations = busiest.slice(0, 6).map((s) => ({
+    code: s.crs ?? s.tiploc,
+    name: s.stationName,
+    crs: s.crs,
+  }));
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
@@ -52,34 +43,25 @@ export default async function StationsPage({
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
             Passenger train frequency per day across Great Britain stations.
-            Click any station to view its departures, routes, and delays.
-            {query ? ` Filtered by "${q}".` : ""}
+            Jump straight to any station or filter the tables below.
           </p>
         </div>
         <WindowTabs basePath="/stations" current={window} />
       </div>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Busiest Stations (Trains per Day)
-        </h2>
-        <StationFrequencyTable
-          caption="Busiest UK stations by passenger train frequency"
-          rows={filteredBusiest}
-          initialDirection="descending"
-        />
-      </section>
+      <StationQuickJumpForm
+        variant="compact"
+        initialQuery={q?.trim() ?? ""}
+        popularStations={popularStations}
+        heading="Jump to any UK station"
+        subtitle="Search over 2,500 National Rail stations by name or 3-letter CRS code to view departures, routes, and delays."
+      />
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Quietest Tracked Stations
-        </h2>
-        <StationFrequencyTable
-          caption="Quietest UK stations by passenger train frequency"
-          rows={filteredQuietest}
-          initialDirection="ascending"
-        />
-      </section>
+      <StationsExplorer
+        busiest={busiest}
+        quietest={quietest}
+        initialQuery={q?.trim() ?? ""}
+      />
     </div>
   );
 }

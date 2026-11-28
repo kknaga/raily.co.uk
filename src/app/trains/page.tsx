@@ -1,8 +1,5 @@
 import type { Metadata } from "next";
-import {
-  FleetReliabilityTable,
-  TrainSizeTable,
-} from "@/components/LeaderboardTables";
+import { TrainsExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   getFleetReliabilityLeaderboard,
@@ -47,37 +44,7 @@ export default async function TrainsPage({
         <WindowTabs basePath="/trains" current={window} />
       </div>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Rolling Stock Class Reliability
-        </h2>
-        <FleetReliabilityTable
-          caption="UK rolling stock classes ranked by runs and reliability"
-          rows={fleet}
-        />
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Biggest Trains (Carriages &amp; Seating Capacity)
-        </h2>
-        <TrainSizeTable
-          caption="Biggest UK passenger trains by carriage count and seating capacity"
-          rows={biggest}
-          initialDirection="descending"
-        />
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Smallest Trains
-        </h2>
-        <TrainSizeTable
-          caption="Smallest UK passenger trains by carriage count and seating capacity"
-          rows={smallest}
-          initialDirection="ascending"
-        />
-      </section>
+      <TrainsExplorer fleet={fleet} biggest={biggest} smallest={smallest} />
     </div>
   );
 }

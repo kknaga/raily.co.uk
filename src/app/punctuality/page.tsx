@@ -1,8 +1,5 @@
 import type { Metadata } from "next";
-import {
-  OperatorLeaderboardTable,
-  RouteLeaderboardTable,
-} from "@/components/LeaderboardTables";
+import { PunctualityExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   getOperatorLeaderboard,
@@ -48,27 +45,7 @@ export default async function PunctualityPage({
         <WindowTabs basePath="/punctuality" current={window} />
       </div>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Operators by PPM Punctuality
-        </h2>
-        <OperatorLeaderboardTable
-          caption="Train operating companies ranked by Public Performance Measure"
-          rows={operators}
-          initialSortKey="ppm"
-        />
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Most Punctual Routes
-        </h2>
-        <RouteLeaderboardTable
-          caption="Most punctual UK rail routes"
-          rows={routes}
-          mode="punctuality"
-        />
-      </section>
+      <PunctualityExplorer operators={operators} routes={routes} />
     </div>
   );
 }

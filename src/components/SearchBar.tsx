@@ -8,8 +8,10 @@ import { OperatorLogo } from "./OperatorLogo";
 
 export function SearchBar({
   placeholder = "Search routes, stations (e.g. Paddington or PAD), operators, or train classes...",
+  compact = false,
 }: {
   placeholder?: string;
+  compact?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResultItem[]>([]);
@@ -50,10 +52,10 @@ export function SearchBar({
   }, [query]);
 
   return (
-    <div className="relative w-full max-w-2xl">
+    <div className={compact ? "relative w-full max-w-xl" : "relative w-full max-w-2xl"}>
       <div className="relative flex items-center">
         <Search
-          className="pointer-events-none absolute left-4 h-4 w-4 text-[var(--text-muted)]"
+          className={`pointer-events-none absolute ${compact ? "left-3.5" : "left-4"} h-4 w-4 text-[var(--text-muted)]`}
           aria-hidden="true"
         />
         <input
@@ -61,6 +63,10 @@ export function SearchBar({
           role="combobox"
           aria-autocomplete="list"
           value={query}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           onChange={(e) => {
             const nextVal = e.target.value;
             setQuery(nextVal);
@@ -82,7 +88,11 @@ export function SearchBar({
           aria-controls={listId}
           aria-expanded={open && results.length > 0}
           placeholder={placeholder}
-          className="h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-11 pr-4 text-sm text-[var(--text-primary)] shadow-xs placeholder:text-[var(--text-muted)] focus:border-[#003875] focus:outline-none dark:focus:border-[#60A5FA]"
+          className={`${
+            compact
+              ? "min-h-11 rounded-xl bg-[var(--bg-page)] pl-10 pr-3.5 text-base sm:text-xs"
+              : "h-12 rounded-2xl bg-[var(--bg-surface)] pl-11 pr-4 text-sm shadow-xs"
+          } w-full border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#003875] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]`}
         />
       </div>
 
@@ -91,7 +101,7 @@ export function SearchBar({
           id={listId}
           role="region"
           aria-label="Search results"
-          className="absolute left-0 right-0 top-14 z-40 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl"
+          className={`absolute left-0 right-0 ${compact ? "top-12" : "top-14"} z-40 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl`}
         >
           {loading && results.length === 0 ? (
             <div className="px-4 py-3 text-xs text-[var(--text-muted)]">

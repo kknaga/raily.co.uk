@@ -1,0 +1,490 @@
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  computeDelayRepay,
+  isLongDistanceOperator,
+  resolveOperator,
+  type DelayRepayTier,
+  type RailOperator,
+} from "@/lib/rail/operators";
+import { resolveReason } from "@/lib/rail/reasons";
+import {
+  displayStationName,
+  getTiplocsForStationCode,
+  resolveStation,
+  resolveStationFromQuery,
+} from "@/lib/rail/stations";
+import { getCutoffDateStr, type TimeWindow } from "./leaderboards";
+
+export interface JourneyStationRef {
+  code: string;
+  tiploc: string;
+  name: string;
+  crs: string | null;
+}
+
+export interface JourneyServiceRow {
+  rid: string;
+  uid: string;
+  headcode: string | null;
+  serviceDate: string;
+  tocCode: string;
+  operatorName: string;
+  operatorShortName: string;
+  delayRepayThresholdMin: 15 | 30 | 60;
+  claimUrl: string;
+  routeSlug: string | null;
+  isExactRoute: boolean;
+  trainOriginName: string;
+  trainDestName: string;
+  scheduledDeparture: string | null;
+  actualDeparture: string | null;
+  scheduledArrival: string | null;
+  actualArrival: string | null;
+  depPlatform: string | null;
+  arrPlatform: string | null;
+  scheduledDurationMin: number | null;
+  actualDurationMin: number | null;
+  arrivalDelayMin: number | null;
+  isCancelled: boolean;
+  isPartCancelled: boolean;
+  reasonText: string | null;
+  delayRepayTier: DelayRepayTier;
+  delayRepayEligible: boolean;
+  trainClass: string | null;
+  carriageCount: number | null;
+  totalSeats: number | null;
+  status: string;
+}
+
+export interface JourneyOperatorSummary {
+  operator: RailOperator;
+  totalRuns: number;
+  evaluatedRuns: number;
+  drEligibleRuns: number;
+  avgDelayMin: number;
+  ppmPct: number;
+}
+
+export interface JourneyLookupSummary {
+  totalRuns: number;
+  evaluatedRuns: number;
+  onTime3mPct: number;
+  ppmPct: number;
+  avgDelayMin: number;
+  maxDelayMin: number;
+  cancelledRuns: number;
+  partCancelledRuns: number;
+  cancelRatePct: number;
+  drEligibleRuns: number;
+  dr15Runs: number;
+  dr30Runs: number;
+  dr60Runs: number;
+  drEligiblePct: number;
+  avgDurationMin: number | null;
+  avgScheduledDurationMin: number | null;
+}
+
+export interface JourneyLookupResult {
+  from: JourneyStationRef;
+  to: JourneyStationRef;
+  date: string | null;
+  window: TimeWindow;
+  exactRouteSlug: string | null;
+  services: JourneyServiceRow[];
+  summary: JourneyLookupSummary;
+  operators: JourneyOperatorSummary[];
+}
+
+export function summarizeJourneyServices(rows: JourneyServiceRow[]): {
+  summary: JourneyLookupSummary;
+  operators: JourneyOperatorSummary[];
+} {
+  let evaluatedRuns = 0;
+  let completedRuns = 0;
+  let onTime3mRuns = 0;
+  let ppmRuns = 0;
+  let totalDelayMin = 0;
+  let maxDelayMin = 0;
+  let cancelledRuns = 0;
+  let partCancelledRuns = 0;
+  let drEligibleRuns = 0;
+  let dr15Runs = 0;
+  let dr30Runs = 0;
+  let dr60Runs = 0;
+  let actualDurationSum = 0;
+  let actualDurationCount = 0;
+  let schedDurationSum = 0;
+  let schedDurationCount = 0;
+
+  const byOperator = new Map<
+    string,
+    {
+      operator: RailOperator;
+      totalRuns: number;
+      evaluatedRuns: number;
+      completedRuns: number;
+      ppmRuns: number;
+      totalDelayMin: number;
+      drEligibleRuns: number;
+    }
+  >();
+
+  for (const r of rows) {
+    const op = resolveOperator(r.tocCode);
+    const bucket = byOperator.get(op.code) ?? {
+      operator: op,
+      totalRuns: 0,
+      evaluatedRuns: 0,
+      completedRuns: 0,
+      ppmRuns: 0,
+      totalDelayMin: 0,
+      drEligibleRuns: 0,
+    };
+    bucket.totalRuns += 1;
+
+    const isCompleted =
+      !r.isCancelled && r.actualArrival != null && r.arrivalDelayMin != null;
+    const isEvaluated = r.isCancelled || r.isPartCancelled || isCompleted;
+
+    if (r.isCancelled) cancelledRuns += 1;
+    if (r.isPartCancelled) partCancelledRuns += 1;
+
+    if (isEvaluated) {
+      evaluatedRuns += 1;
+      bucket.evaluatedRuns += 1;
+    }
+
+    if (isCompleted && r.arrivalDelayMin != null) {
+      completedRuns += 1;
+      bucket.completedRuns += 1;
+      const delay = Math.max(0, r.arrivalDelayMin);
+      totalDelayMin += delay;
+      bucket.totalDelayMin += delay;
+      if (delay > maxDelayMin) maxDelayMin = delay;
+
+      if (!r.isPartCancelled) {
+        if (r.arrivalDelayMin <= 3) onTime3mRuns += 1;
+        const ppmThreshold = isLongDistanceOperator(r.tocCode) ? 9 : 4;
+        if (r.arrivalDelayMin <= ppmThreshold) {
+          ppmRuns += 1;
+          bucket.ppmRuns += 1;
+        }
+      }
+
+      if (r.arrivalDelayMin >= 15) dr15Runs += 1;
+      if (r.arrivalDelayMin >= 30) dr30Runs += 1;
+      if (r.arrivalDelayMin >= 60) dr60Runs += 1;
+    }
+
+    if (r.delayRepayEligible) {
+      drEligibleRuns += 1;
+      bucket.drEligibleRuns += 1;
+    }
+
+    if (!r.isCancelled && r.actualDurationMin != null && r.actualDurationMin > 0) {
+      actualDurationSum += r.actualDurationMin;
+      actualDurationCount += 1;
+    }
+    if (r.scheduledDurationMin != null && r.scheduledDurationMin > 0) {
+      schedDurationSum += r.scheduledDurationMin;
+      schedDurationCount += 1;
+    }
+
+    byOperator.set(op.code, bucket);
+  }
+
+  const weightedCancels = cancelledRuns + 0.5 * partCancelledRuns;
+
+  const summary: JourneyLookupSummary = {
+    totalRuns: rows.length,
+    evaluatedRuns,
+    onTime3mPct:
+      evaluatedRuns > 0
+        ? Number(((onTime3mRuns / evaluatedRuns) * 100).toFixed(1))
+        : 0,
+    ppmPct:
+      evaluatedRuns > 0
+        ? Number(((ppmRuns / evaluatedRuns) * 100).toFixed(1))
+        : 0,
+    avgDelayMin:
+      completedRuns > 0
+        ? Number((totalDelayMin / completedRuns).toFixed(1))
+        : 0,
+    maxDelayMin,
+    cancelledRuns,
+    partCancelledRuns,
+    cancelRatePct:
+      evaluatedRuns > 0
+        ? Number(((weightedCancels / evaluatedRuns) * 100).toFixed(1))
+        : 0,
+    drEligibleRuns,
+    dr15Runs,
+    dr30Runs,
+    dr60Runs,
+    drEligiblePct:
+      evaluatedRuns > 0
+        ? Number(((drEligibleRuns / evaluatedRuns) * 100).toFixed(1))
+        : 0,
+    avgDurationMin:
+      actualDurationCount > 0
+        ? Math.round(actualDurationSum / actualDurationCount)
+        : null,
+    avgScheduledDurationMin:
+      schedDurationCount > 0
+        ? Math.round(schedDurationSum / schedDurationCount)
+        : null,
+  };
+
+  const operators: JourneyOperatorSummary[] = Array.from(byOperator.values())
+    .sort((a, b) => b.totalRuns - a.totalRuns)
+    .map((b) => ({
+      operator: b.operator,
+      totalRuns: b.totalRuns,
+      evaluatedRuns: b.evaluatedRuns,
+      drEligibleRuns: b.drEligibleRuns,
+      avgDelayMin:
+        b.completedRuns > 0
+          ? Number((b.totalDelayMin / b.completedRuns).toFixed(1))
+          : 0,
+      ppmPct:
+        b.evaluatedRuns > 0
+          ? Number(((b.ppmRuns / b.evaluatedRuns) * 100).toFixed(1))
+          : 0,
+    }));
+
+  return { summary, operators };
+}
+
+function diffMinutes(startIso: string | null, endIso: string | null): number | null {
+  if (!startIso || !endIso) return null;
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null;
+  const mins = Math.round((endMs - startMs) / 60_000);
+  return mins >= 1 && mins <= 1440 ? mins : null;
+}
+
+function toIsoStringOrNull(val: unknown): string | null {
+  if (!val) return null;
+  const d = val instanceof Date ? val : new Date(String(val));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+export async function getJourneyLookup({
+  fromQuery,
+  toQuery,
+  date,
+  window,
+}: {
+  fromQuery: string;
+  toQuery: string;
+  date?: string;
+  window: TimeWindow;
+}): Promise<JourneyLookupResult | null> {
+  const fromResolved = resolveStationFromQuery(fromQuery);
+  const toResolved = resolveStationFromQuery(toQuery);
+  if (!fromResolved || !toResolved) return null;
+
+  const fromCode = fromResolved.crs ?? fromResolved.tiploc;
+  const toCode = toResolved.crs ?? toResolved.tiploc;
+  const validDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : null;
+  const cutoff = getCutoffDateStr(window);
+
+  const fromTiplocs = getTiplocsForStationCode(fromCode);
+  const toTiplocs = getTiplocsForStationCode(toCode);
+  const fromTiplocSet = new Set(fromTiplocs);
+  const toTiplocSet = new Set(toTiplocs);
+
+  const fromTiplocSql = sql.join(
+    fromTiplocs.map((t) => sql`${t}`),
+    sql`, `,
+  );
+  const toTiplocSql = sql.join(
+    toTiplocs.map((t) => sql`${t}`),
+    sql`, `,
+  );
+
+  const dateFilterSql = validDate
+    ? sql`s1.service_date = ${validDate}`
+    : sql`s1.service_date >= ${cutoff}`;
+
+  const fromRef: JourneyStationRef = {
+    code: fromCode,
+    tiploc: fromResolved.tiploc,
+    name: fromResolved.name,
+    crs: fromResolved.crs,
+  };
+  const toRef: JourneyStationRef = {
+    code: toCode,
+    tiploc: toResolved.tiploc,
+    name: toResolved.name,
+    crs: toResolved.crs,
+  };
+
+  let exactRouteSlug: string | null = null;
+  const services: JourneyServiceRow[] = [];
+
+  try {
+    const [routeRes, callsRes] = await Promise.all([
+      db.execute(sql`
+        SELECT slug
+        FROM routes
+        WHERE origin_tiploc IN (${fromTiplocSql})
+          AND dest_tiploc IN (${toTiplocSql})
+        ORDER BY id ASC
+        LIMIT 1
+      `),
+      db.execute(sql`
+        WITH matched AS (
+          SELECT DISTINCT ON (sr.rid)
+            sr.rid,
+            sr.uid,
+            sr.headcode,
+            sr.service_date,
+            sr.toc_code,
+            sr.origin_tiploc,
+            sr.dest_tiploc,
+            sr.is_cancelled AS run_cancelled,
+            sr.is_part_cancelled,
+            sr.cancel_reason_code,
+            sr.late_reason_code,
+            sr.carriage_count,
+            sr.total_seats,
+            sr.train_class,
+            sr.status,
+            r.slug AS route_slug,
+            r.origin_name AS route_origin_name,
+            r.dest_name AS route_dest_name,
+            COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_scheduled,
+            COALESCE(s1.actual_dep, s1.actual_arr) AS dep_actual,
+            s1.platform AS dep_platform,
+            s1.is_cancelled AS dep_cancelled,
+            COALESCE(s2.scheduled_arr, s2.scheduled_dep) AS arr_scheduled,
+            COALESCE(s2.actual_arr, s2.actual_dep) AS arr_actual,
+            s2.delay_arr_min AS arr_delay_min,
+            s2.delay_dep_min AS arr_fallback_delay_min,
+            s2.platform AS arr_platform,
+            s2.is_cancelled AS arr_cancelled
+          FROM service_stops s1
+          INNER JOIN service_stops s2
+            ON s2.rid = s1.rid
+            AND s2.stop_seq > s1.stop_seq
+            AND s2.service_date = s1.service_date
+          INNER JOIN service_runs sr ON sr.rid = s1.rid
+          LEFT JOIN routes r ON r.id = sr.route_id
+          WHERE s1.tiploc IN (${fromTiplocSql})
+            AND s2.tiploc IN (${toTiplocSql})
+            AND ${dateFilterSql}
+            AND sr.toc_code <> 'UNK'
+          ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
+        )
+        SELECT *
+        FROM matched
+        ORDER BY service_date DESC, dep_scheduled DESC NULLS LAST
+        LIMIT 200
+      `),
+    ]);
+
+    exactRouteSlug =
+      (routeRes.rows[0] as { slug?: string } | undefined)?.slug ?? null;
+
+    for (const row of callsRes.rows as Array<Record<string, unknown>>) {
+      const tocCode = String(row.toc_code ?? "UNK");
+      const op = resolveOperator(tocCode);
+      const isCancelled = Boolean(
+        row.run_cancelled || row.dep_cancelled || row.arr_cancelled,
+      );
+      const isPartCancelled = Boolean(row.is_part_cancelled) && !isCancelled;
+
+      const scheduledDeparture = toIsoStringOrNull(row.dep_scheduled);
+      const actualDeparture = toIsoStringOrNull(row.dep_actual);
+      const scheduledArrival = toIsoStringOrNull(row.arr_scheduled);
+      const actualArrival = toIsoStringOrNull(row.arr_actual);
+
+      const rawArrDelay =
+        row.arr_delay_min != null
+          ? Number(row.arr_delay_min)
+          : row.arr_fallback_delay_min != null
+            ? Number(row.arr_fallback_delay_min)
+            : null;
+      const arrivalDelayMin = isCancelled ? null : rawArrDelay;
+      const dr = computeDelayRepay(arrivalDelayMin, isCancelled, tocCode);
+
+      const scheduledDurationMin = diffMinutes(scheduledDeparture, scheduledArrival);
+      const actualDurationMin = isCancelled
+        ? null
+        : diffMinutes(actualDeparture, actualArrival);
+
+      const reasonCode =
+        isCancelled || isPartCancelled
+          ? (row.cancel_reason_code ?? row.late_reason_code)
+          : row.late_reason_code;
+      const reasonText =
+        reasonCode != null ? resolveReason(Number(reasonCode)) : null;
+
+      const originTiploc = String(row.origin_tiploc ?? "");
+      const destTiploc = String(row.dest_tiploc ?? "");
+      const isExactRoute =
+        fromTiplocSet.has(originTiploc) && toTiplocSet.has(destTiploc);
+
+      if (!exactRouteSlug && isExactRoute && row.route_slug) {
+        exactRouteSlug = String(row.route_slug);
+      }
+
+      services.push({
+        rid: String(row.rid),
+        uid: String(row.uid),
+        headcode: row.headcode ? String(row.headcode) : null,
+        serviceDate: String(row.service_date),
+        tocCode,
+        operatorName: op.name,
+        operatorShortName: op.shortName,
+        delayRepayThresholdMin: op.delayRepayMin,
+        claimUrl: op.claimUrl,
+        routeSlug: row.route_slug ? String(row.route_slug) : null,
+        isExactRoute,
+        trainOriginName: originTiploc
+          ? displayStationName(originTiploc, row.route_origin_name)
+          : resolveStation(fromResolved.tiploc).name,
+        trainDestName: destTiploc
+          ? displayStationName(destTiploc, row.route_dest_name)
+          : resolveStation(toResolved.tiploc).name,
+        scheduledDeparture,
+        actualDeparture,
+        scheduledArrival,
+        actualArrival,
+        depPlatform: row.dep_platform ? String(row.dep_platform) : null,
+        arrPlatform: row.arr_platform ? String(row.arr_platform) : null,
+        scheduledDurationMin,
+        actualDurationMin,
+        arrivalDelayMin,
+        isCancelled,
+        isPartCancelled,
+        reasonText,
+        delayRepayTier: dr.tier,
+        delayRepayEligible: dr.eligible,
+        trainClass: row.train_class ? String(row.train_class) : null,
+        carriageCount:
+          row.carriage_count != null ? Number(row.carriage_count) : null,
+        totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
+        status: String(row.status ?? "scheduled"),
+      });
+    }
+  } catch {
+    // Graceful empty fallback if DB is unreachable or unseeded
+  }
+
+  const { summary, operators } = summarizeJourneyServices(services);
+
+  return {
+    from: fromRef,
+    to: toRef,
+    date: validDate,
+    window,
+    exactRouteSlug,
+    services,
+    summary,
+    operators,
+  };
+}

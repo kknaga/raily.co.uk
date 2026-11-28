@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import {
-  OperatorLeaderboardTable,
-  RouteLeaderboardTable,
-} from "@/components/LeaderboardTables";
+import { JourneyFinderForm } from "@/components/HomeFinderHero";
+import { DelayRepayExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   getOperatorLeaderboard,
@@ -46,27 +44,15 @@ export default async function DelayRepayPage({
         <WindowTabs basePath="/delay-repay" current={window} />
       </div>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Routes by Delay Repay Eligible Services
-        </h2>
-        <RouteLeaderboardTable
-          caption="Routes ranked by Delay Repay eligible services"
-          rows={routes}
-          mode="delay_repay"
-        />
-      </section>
+      <JourneyFinderForm
+        variant="compact"
+        initialDelayRepayOnly
+        heading="Check if your train qualifies for Delay Repay"
+        subtitle="Enter your departure and arrival stations (and optional travel date) to check arrival delays and operator claim links."
+        submitLabel="Find Delay Repay eligible trains"
+      />
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Operators by Eligible Claims
-        </h2>
-        <OperatorLeaderboardTable
-          caption="Operators ranked by Delay Repay eligible runs"
-          rows={operators}
-          initialSortKey="drEligible"
-        />
-      </section>
+      <DelayRepayExplorer routes={routes} operators={operators} />
     </div>
   );
 }

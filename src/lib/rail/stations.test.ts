@@ -9,7 +9,12 @@ import {
   resolveOperator,
 } from "./operators";
 import { resolveReason } from "./reasons";
-import { buildRouteSlug, resolveStation, searchStations } from "./stations";
+import {
+  buildRouteSlug,
+  resolveStation,
+  resolveStationFromQuery,
+  searchStations,
+} from "./stations";
 
 test("resolveStation resolves key UK TIPLOCs and falls back gracefully", () => {
   const pad = resolveStation("padton");
@@ -54,6 +59,20 @@ test("buildRouteSlug generates clean SEO route slugs", () => {
 test("searchStations matches CRS and station name prefixes", () => {
   const res = searchStations("PAD");
   assert.ok(res.some((r) => r.crs === "PAD"));
+
+  const padPassenger = searchStations("Paddington", 5, { passengerOnly: true });
+  assert.equal(padPassenger[0]?.crs, "PAD");
+  assert.ok(padPassenger.every((r) => r.crs !== null));
+
+  const kgxPassenger = searchStations("King's Cross", 5, { passengerOnly: true });
+  assert.equal(kgxPassenger[0]?.crs, "KGX");
+
+  const yorkPassenger = searchStations("York", 5, { passengerOnly: true });
+  assert.equal(yorkPassenger[0]?.crs, "YRK");
+  assert.ok(!yorkPassenger.some((r) => r.name.includes("Signal")));
+
+  assert.equal(resolveStationFromQuery("London Paddington")?.crs, "PAD");
+  assert.equal(resolveStationFromQuery("EUS")?.crs, "EUS");
 });
 
 test("computeDelayRepay enforces TOC-specific thresholds", () => {

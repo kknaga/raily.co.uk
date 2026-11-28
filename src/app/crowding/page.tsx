@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { LiveLoadingTable } from "@/components/LeaderboardTables";
-import { OperatorLogo } from "@/components/OperatorLogo";
+import { CrowdingExplorer } from "@/components/SectionExplorers";
 import { getLiveLoadingServices } from "@/lib/queries/leaderboards";
 import { getCanonicalOperators } from "@/lib/rail/operators";
 
@@ -30,27 +28,9 @@ export default async function CrowdingPage() {
           operators. Operators that do not publish live loading figures are
           never estimated.
         </p>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-          <span className="font-medium text-[var(--text-primary)]">
-            Operators publishing live loading:
-          </span>
-          {loadingOperators.map((op) => (
-            <Link
-              key={op.code}
-              href={`/operator/${op.code}`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-0.5 pl-1 pr-2.5 transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
-            >
-              <OperatorLogo tocCode={op.code} size="xs" />
-              <span>{op.shortName}</span>
-            </Link>
-          ))}
-        </div>
       </div>
 
-      <LiveLoadingTable
-        caption="Live passenger loading percentages"
-        rows={rows}
-      />
+      <CrowdingExplorer rows={rows} loadingOperators={loadingOperators} />
     </div>
   );
 }

@@ -62,11 +62,13 @@ export function RouteLeaderboardTable({
   rows,
   mode = "delays",
   hideOperatorLogo = false,
+  emptyMessage,
 }: {
   caption: string;
   rows: RouteLeaderboardRow[];
   mode?: "delays" | "cancellations" | "punctuality" | "delay_repay";
   hideOperatorLogo?: boolean;
+  emptyMessage?: string;
 }) {
   const columns: SortableColumn<RouteLeaderboardRow>[] = [
     {
@@ -216,6 +218,7 @@ export function RouteLeaderboardTable({
       rowKey={(r) => `${r.routeId}-${r.tocCode}`}
       initialSortKey={initialSortKey}
       initialDirection="descending"
+      emptyMessage={emptyMessage}
     />
   );
 }
@@ -224,10 +227,12 @@ export function OperatorLeaderboardTable({
   caption,
   rows,
   initialSortKey = "ppm",
+  emptyMessage,
 }: {
   caption: string;
   rows: OperatorLeaderboardRow[];
   initialSortKey?: "ppm" | "onTime3m" | "cancelled" | "avgDelay" | "drEligible";
+  emptyMessage?: string;
 }) {
   const columns: SortableColumn<OperatorLeaderboardRow>[] = [
     {
@@ -332,6 +337,7 @@ export function OperatorLeaderboardTable({
       rowKey={(r) => r.tocCode}
       initialSortKey={initialSortKey}
       initialDirection="descending"
+      emptyMessage={emptyMessage}
     />
   );
 }
@@ -339,9 +345,11 @@ export function OperatorLeaderboardTable({
 export function DelayedServicesTable({
   caption,
   rows,
+  emptyMessage,
 }: {
   caption: string;
   rows: DelayedServiceRow[];
+  emptyMessage?: string;
 }) {
   const columns: SortableColumn<DelayedServiceRow>[] = [
     {
@@ -440,6 +448,7 @@ export function DelayedServicesTable({
       rowKey={(r) => r.rid}
       initialSortKey="delay"
       initialDirection="descending"
+      emptyMessage={emptyMessage}
     />
   );
 }
@@ -448,10 +457,12 @@ export function JourneyDurationTable({
   caption,
   rows,
   initialDirection = "descending",
+  emptyMessage,
 }: {
   caption: string;
   rows: JourneyDurationRow[];
   initialDirection?: "ascending" | "descending";
+  emptyMessage?: string;
 }) {
   const columns: SortableColumn<JourneyDurationRow>[] = [
     {
@@ -540,6 +551,7 @@ export function JourneyDurationTable({
       rowKey={(r) => `${r.routeId}-${r.tocCode}`}
       initialSortKey="avgDuration"
       initialDirection={initialDirection}
+      emptyMessage={emptyMessage}
     />
   );
 }
@@ -548,10 +560,12 @@ export function TrainSizeTable({
   caption,
   rows,
   initialDirection = "descending",
+  emptyMessage,
 }: {
   caption: string;
   rows: TrainSizeRow[];
   initialDirection?: "ascending" | "descending";
+  emptyMessage?: string;
 }) {
   const columns: SortableColumn<TrainSizeRow>[] = [
     {
@@ -658,6 +672,7 @@ export function TrainSizeTable({
       rowKey={(r) => r.rid}
       initialSortKey="carriages"
       initialDirection={initialDirection}
+      emptyMessage={emptyMessage}
     />
   );
 }
@@ -665,9 +680,11 @@ export function TrainSizeTable({
 export function FleetReliabilityTable({
   caption,
   rows,
+  emptyMessage,
 }: {
   caption: string;
   rows: FleetReliabilityRow[];
+  emptyMessage?: string;
 }) {
   const columns: SortableColumn<FleetReliabilityRow>[] = [
     {
@@ -810,6 +827,7 @@ export function FleetReliabilityTable({
       rowKey={(r) => r.trainClass}
       initialSortKey="runs"
       initialDirection="descending"
+      emptyMessage={emptyMessage}
     />
   );
 }
@@ -817,9 +835,11 @@ export function FleetReliabilityTable({
 export function LiveLoadingTable({
   caption,
   rows,
+  emptyMessage = "No trains are currently reporting live carriage crowding.",
 }: {
   caption: string;
   rows: LiveLoadingRow[];
+  emptyMessage?: string;
 }) {
   const columns: SortableColumn<LiveLoadingRow>[] = [
     {
@@ -924,7 +944,7 @@ export function LiveLoadingTable({
       rowKey={(r) => r.rid}
       initialSortKey="loading"
       initialDirection="descending"
-      emptyMessage="No trains are currently reporting live carriage crowding."
+      emptyMessage={emptyMessage}
     />
   );
 }
@@ -933,10 +953,12 @@ export function StationFrequencyTable({
   caption,
   rows,
   initialDirection = "descending",
+  emptyMessage,
 }: {
   caption: string;
   rows: StationFrequencyRow[];
   initialDirection?: "ascending" | "descending";
+  emptyMessage?: string;
 }) {
   const columns: SortableColumn<StationFrequencyRow>[] = [
     {
@@ -1022,6 +1044,7 @@ export function StationFrequencyTable({
       rowKey={(r) => r.tiploc}
       initialSortKey="perDay"
       initialDirection={initialDirection}
+      emptyMessage={emptyMessage}
     />
   );
 }

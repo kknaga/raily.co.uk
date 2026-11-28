@@ -1,8 +1,5 @@
 import type { Metadata } from "next";
-import {
-  OperatorLeaderboardTable,
-  RouteLeaderboardTable,
-} from "@/components/LeaderboardTables";
+import { CancellationsExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   getOperatorLeaderboard,
@@ -49,27 +46,7 @@ export default async function CancellationsPage({
         <WindowTabs basePath="/cancellations" current={window} />
       </div>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Operators by Cancellation Rate
-        </h2>
-        <OperatorLeaderboardTable
-          caption="Train operating companies ranked by cancellation rate"
-          rows={operators}
-          initialSortKey="cancelled"
-        />
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Routes by Cancellation Rate
-        </h2>
-        <RouteLeaderboardTable
-          caption="UK rail routes ranked by cancellation rate"
-          rows={routes}
-          mode="cancellations"
-        />
-      </section>
+      <CancellationsExplorer operators={operators} routes={routes} />
 
       <section className="grid gap-6 md:grid-cols-2">
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">

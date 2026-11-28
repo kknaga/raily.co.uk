@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
-import {
-  DelayedServicesTable,
-  RouteLeaderboardTable,
-} from "@/components/LeaderboardTables";
+import { DelaysExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   getMostDelayedServices,
@@ -44,31 +43,23 @@ export default async function DelaysPage({
             measured at final destination.
           </p>
         </div>
-        <WindowTabs basePath="/delays" current={window} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/journey"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[#003875] transition-colors hover:bg-[var(--bg-subtle)] dark:text-[#60A5FA]"
+          >
+            <span>Check a specific journey</span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+          <WindowTabs basePath="/delays" current={window} />
+        </div>
       </div>
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Most Delayed Routes
-        </h2>
-        <RouteLeaderboardTable
-          caption="Most delayed UK rail routes"
-          rows={routes}
-          mode="delays"
-        />
-      </section>
-
-      <AdSlot id="delays-mid" placement="mid" />
-
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Highest Single-Service Delays
-        </h2>
-        <DelayedServicesTable
-          caption="Most delayed individual UK train services"
-          rows={services}
-        />
-      </section>
+      <DelaysExplorer
+        routes={routes}
+        services={services}
+        midSlot={<AdSlot id="delays-mid" placement="mid" />}
+      />
     </div>
   );
 }

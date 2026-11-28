@@ -2,9 +2,14 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { DelayRepayBadge, LoadingBar, StatusBadge } from "@/components/Badges";
+import {
+  HomeFinderHero,
+  type HomePopularJourney,
+} from "@/components/HomeFinderHero";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { SearchBar } from "@/components/SearchBar";
+import type { StationOption } from "@/components/StationCombobox";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
   formatDuration,
@@ -21,7 +26,6 @@ import {
   getNetworkRecords,
   getNetworkSummary,
   getOperatorLeaderboard,
-  getPopularQuickLinks,
   getRouteLeaderboard,
   getStationFrequencyLeaderboard,
   parseTimeWindow,
@@ -41,7 +45,6 @@ export default async function HomePage({
     summary,
     records,
     latestDisruptions,
-    quickLinks,
     lastUpdatedIso,
     delayedRoutes,
     cancelledRoutes,
@@ -55,7 +58,6 @@ export default async function HomePage({
     getNetworkSummary(window),
     getNetworkRecords(window),
     getLatestDisruptions(6),
-    getPopularQuickLinks(),
     getLastDataUpdatedAt(),
     getRouteLeaderboard(window, "delayed_count", 5),
     getRouteLeaderboard(window, "cancelled", 5),
@@ -64,10 +66,70 @@ export default async function HomePage({
     getJourneyDurationLeaderboard(window, "longest", 5),
     getFleetReliabilityLeaderboard(window),
     getLiveLoadingServices(4),
-    getStationFrequencyLeaderboard(window, "busiest", 5),
+    getStationFrequencyLeaderboard(window, "busiest", 6),
   ]);
 
   const updatedLabel = formatRelativeTime(lastUpdatedIso);
+
+  const popularJourneys: HomePopularJourney[] = (() => {
+    const seen = new Set<string>();
+    const items: HomePopularJourney[] = [];
+    for (const r of [...delayRepayRoutes, ...delayedRoutes]) {
+      if (r.isCircular) continue;
+      const fromCode = r.originCrs;
+      const toCode = r.destCrs;
+      if (!fromCode || !toCode || fromCode === toCode) continue;
+      const key = `${fromCode}-${toCode}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        fromCode,
+        fromName: r.originName,
+        toCode,
+        toName: r.destName,
+      });
+      if (items.length >= 3) break;
+    }
+    if (items.length === 0) {
+      return [
+        {
+          fromCode: "PAD",
+          fromName: "London Paddington",
+          toCode: "RDG",
+          toName: "Reading",
+        },
+        {
+          fromCode: "EUS",
+          fromName: "London Euston",
+          toCode: "MAN",
+          toName: "Manchester Piccadilly",
+        },
+        {
+          fromCode: "KGX",
+          fromName: "London King's Cross",
+          toCode: "YRK",
+          toName: "York",
+        },
+      ];
+    }
+    return items;
+  })();
+
+  const popularStations: StationOption[] =
+    busiestStations.length > 0
+      ? busiestStations.slice(0, 6).map((s) => ({
+          code: s.crs ?? s.tiploc,
+          name: s.stationName,
+          crs: s.crs,
+        }))
+      : [
+          { code: "PAD", name: "London Paddington", crs: "PAD" },
+          { code: "WAT", name: "London Waterloo", crs: "WAT" },
+          { code: "EUS", name: "London Euston", crs: "EUS" },
+          { code: "BHM", name: "Birmingham New Street", crs: "BHM" },
+          { code: "MAN", name: "Manchester Piccadilly", crs: "MAN" },
+          { code: "EDB", name: "Edinburgh Waverley", crs: "EDB" },
+        ];
   const drSharePct =
     summary.evaluatedRuns > 0
       ? Number(((summary.drEligibleRuns / summary.evaluatedRuns) * 100).toFixed(1))
@@ -126,7 +188,7 @@ export default async function HomePage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-14 px-4 py-10 sm:px-6 sm:py-14">
-      {/* Hero & Search */}
+      {/* Hero & Two-Box Finder */}
       <section className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--text-muted)]">
@@ -141,33 +203,53 @@ export default async function HomePage({
           <WindowTabs basePath="/" current={window} />
         </div>
 
-        <div className="max-w-3xl space-y-3">
-          <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-5xl">
-            UK rail delays, punctuality, and live train stats
+        <div className="max-w-3xl space-y-2.5">
+          <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+            UK rail delays, Delay Repay &amp; live station stats
           </h1>
-          <p className="text-base leading-relaxed text-[var(--text-muted)] sm:text-lg">
-            Check route reliability, whether a late train qualifies for Delay
-            Repay, journey times, and rolling stock performance across Great
-            Britain.
+          <p className="text-sm leading-relaxed text-[var(--text-muted)] sm:text-base">
+            Check any journey for direct train delays and Delay Repay
+            eligibility, or inspect station reliability and rolling stock across
+            Great Britain.
           </p>
         </div>
 
-        <div className="space-y-3">
-          <SearchBar />
-          {quickLinks.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-[var(--text-muted)]">Popular:</span>
-              {quickLinks.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          ) : null}
+        <HomeFinderHero
+          popularJourneys={popularJourneys}
+          popularStations={popularStations}
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 px-4 py-3">
+          <SearchBar
+            compact
+            placeholder="Or search operators, train classes (e.g. Class 800), or headcodes..."
+          />
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <Link
+              href={`/delay-repay?window=${window}`}
+              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+            >
+              Delay Repay
+            </Link>
+            <Link
+              href={`/operators?window=${window}`}
+              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+            >
+              Operators
+            </Link>
+            <Link
+              href="/crowding"
+              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+            >
+              Live Crowding
+            </Link>
+            <Link
+              href={`/trains?window=${window}`}
+              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+            >
+              Rolling Stock
+            </Link>
+          </div>
         </div>
       </section>
 
