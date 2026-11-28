@@ -222,8 +222,9 @@ export const dailyRouteStats = pgTable(
       .defaultNow(),
   },
   (table) => [
-    primaryKey({ columns: [table.statDate, table.routeId] }),
+    primaryKey({ columns: [table.statDate, table.routeId, table.tocCode] }),
     index("daily_route_stats_route_date_idx").on(table.routeId, table.statDate),
+    index("daily_route_stats_toc_date_idx").on(table.tocCode, table.statDate),
   ],
 );
 

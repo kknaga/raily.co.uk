@@ -62,30 +62,84 @@ export function actualDurationMinutes(
   return mins;
 }
 
-function isValidServiceForDb(svc: ActiveServiceState): boolean {
+export function isValidServiceForDb(
+  svc: Pick<ActiveServiceState, "stops" | "tocCode" | "originTiploc" | "destTiploc">,
+): boolean {
   if (svc.stops.length < 2) return false;
   if (svc.tocCode === "UNK") return false;
   if (svc.originTiploc === svc.destTiploc && svc.stops.length < 3) return false;
   return true;
 }
 
-async function ensureRouteIds(
-  services: ActiveServiceState[],
-): Promise<Map<string, number>> {
-  const pairMap = new Map<
-    string,
-    { originTiploc: string; destTiploc: string }
-  >();
-  for (const svc of services) {
-    const key = `${svc.originTiploc}|${svc.destTiploc}`;
+export interface RoutePair {
+  originTiploc: string;
+  destTiploc: string;
+}
+
+export interface NewRouteRow {
+  originTiploc: string;
+  destTiploc: string;
+  slug: string;
+  originName: string;
+  destName: string;
+  originCrs: string | null;
+  destCrs: string | null;
+  isCircular: boolean;
+}
+
+export function collectUniqueRoutePairs(
+  pairs: ReadonlyArray<RoutePair>,
+): Map<string, RoutePair> {
+  const pairMap = new Map<string, RoutePair>();
+  for (const pair of pairs) {
+    const key = `${pair.originTiploc}|${pair.destTiploc}`;
     if (!pairMap.has(key)) {
       pairMap.set(key, {
-        originTiploc: svc.originTiploc,
-        destTiploc: svc.destTiploc,
+        originTiploc: pair.originTiploc,
+        destTiploc: pair.destTiploc,
       });
     }
   }
+  return pairMap;
+}
 
+export function buildMissingRouteRows(
+  pairMap: Map<string, RoutePair>,
+  routeIdByPair: Map<string, number>,
+  existingSlugs: Set<string>,
+): NewRouteRow[] {
+  const missing: NewRouteRow[] = [];
+
+  for (const [key, pair] of pairMap.entries()) {
+    if (routeIdByPair.has(key)) continue;
+    const origin = resolveStation(pair.originTiploc);
+    const dest = resolveStation(pair.destTiploc);
+    let slug = buildRouteSlug(pair.originTiploc, pair.destTiploc);
+    if (existingSlugs.has(slug)) {
+      slug = `${slug}-${pair.originTiploc.toLowerCase()}-${pair.destTiploc.toLowerCase()}`;
+    }
+    existingSlugs.add(slug);
+    const isCircular =
+      pair.originTiploc === pair.destTiploc || origin.name === dest.name;
+    missing.push({
+      originTiploc: pair.originTiploc,
+      destTiploc: pair.destTiploc,
+      slug,
+      originName: origin.name,
+      destName: dest.name,
+      originCrs: origin.crs,
+      destCrs: dest.crs,
+      isCircular,
+    });
+  }
+
+  return missing;
+}
+
+export async function ensureRouteIdsForPairs(
+  pairs: ReadonlyArray<RoutePair>,
+): Promise<Map<string, number>> {
+  const pairMap = collectUniqueRoutePairs(pairs);
   const routeIdByPair = new Map<string, number>();
   if (pairMap.size === 0) return routeIdByPair;
 
@@ -94,52 +148,17 @@ async function ensureRouteIds(
       id: routes.id,
       originTiploc: routes.originTiploc,
       destTiploc: routes.destTiploc,
+      slug: routes.slug,
     })
     .from(routes);
 
   const existingSlugs = new Set<string>();
   for (const row of existing) {
     routeIdByPair.set(`${row.originTiploc}|${row.destTiploc}`, row.id);
+    existingSlugs.add(row.slug);
   }
 
-  const missing: Array<{
-    originTiploc: string;
-    destTiploc: string;
-    slug: string;
-    originName: string;
-    destName: string;
-    originCrs: string | null;
-    destCrs: string | null;
-    isCircular: boolean;
-  }> = [];
-
-  if (pairMap.size > routeIdByPair.size) {
-    const slugRows = await db.select({ slug: routes.slug }).from(routes);
-    for (const s of slugRows) existingSlugs.add(s.slug);
-
-    for (const [key, pair] of pairMap.entries()) {
-      if (routeIdByPair.has(key)) continue;
-      const origin = resolveStation(pair.originTiploc);
-      const dest = resolveStation(pair.destTiploc);
-      let slug = buildRouteSlug(pair.originTiploc, pair.destTiploc);
-      if (existingSlugs.has(slug)) {
-        slug = `${slug}-${pair.originTiploc.toLowerCase()}-${pair.destTiploc.toLowerCase()}`;
-      }
-      existingSlugs.add(slug);
-      const isCircular =
-        pair.originTiploc === pair.destTiploc || origin.name === dest.name;
-      missing.push({
-        originTiploc: pair.originTiploc,
-        destTiploc: pair.destTiploc,
-        slug,
-        originName: origin.name,
-        destName: dest.name,
-        originCrs: origin.crs,
-        destCrs: dest.crs,
-        isCircular,
-      });
-    }
-  }
+  const missing = buildMissingRouteRows(pairMap, routeIdByPair, existingSlugs);
 
   for (const chunk of chunkArray(missing, 100)) {
     const inserted = await db
@@ -157,8 +176,11 @@ async function ensureRouteIds(
     }
   }
 
-  // Re-fetch any concurrent inserts
-  if (routeIdByPair.size < pairMap.size) {
+  // Re-fetch any concurrent inserts for pairs still missing from our map
+  const hasUnresolved = Array.from(pairMap.keys()).some(
+    (key) => !routeIdByPair.has(key),
+  );
+  if (hasUnresolved) {
     const refreshed = await db
       .select({
         id: routes.id,
@@ -172,6 +194,12 @@ async function ensureRouteIds(
   }
 
   return routeIdByPair;
+}
+
+async function ensureRouteIds(
+  services: ActiveServiceState[],
+): Promise<Map<string, number>> {
+  return ensureRouteIdsForPairs(services);
 }
 
 export async function flushBatchToDb(batch: DrainedBatch): Promise<{
@@ -462,6 +490,7 @@ export async function hydrateActiveServicesFromDb(
   for (const run of runs) {
     const stops = stopsByRid.get(run.rid);
     if (!stops || stops.length < 2) continue;
+    if (run.originTiploc === run.destTiploc && stops.length < 3) continue;
 
     store.hydrateService({
       rid: run.rid,

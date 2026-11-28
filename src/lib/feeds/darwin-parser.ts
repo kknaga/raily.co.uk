@@ -366,8 +366,14 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
   for (const pt of rawPoints) {
     const tpl = asString(pt.node.tpl)?.toUpperCase();
     if (!tpl) continue;
-    const arrStr = asString(pt.node.pta) ?? asString(pt.node.wta);
-    const depStr = asString(pt.node.ptd) ?? asString(pt.node.wtd);
+    const arrStr =
+      pt.type === "OR"
+        ? null
+        : (asString(pt.node.pta) ?? asString(pt.node.wta));
+    const depStr =
+      pt.type === "DT"
+        ? null
+        : (asString(pt.node.ptd) ?? asString(pt.node.wtd));
     const scheduledArr = parseDarwinTime(ssd, arrStr, anchor);
     if (!anchor && scheduledArr) anchor = scheduledArr;
     const scheduledDep = parseDarwinTime(ssd, depStr, anchor);

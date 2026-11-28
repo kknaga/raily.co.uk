@@ -356,6 +356,7 @@ export async function getNetworkSummary(
         SELECT COUNT(DISTINCT route_id)::int AS active_routes
         FROM daily_route_stats
         WHERE stat_date >= ${cutoff}
+          AND toc_code <> 'UNK'
       `),
     ]);
 

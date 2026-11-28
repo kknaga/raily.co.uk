@@ -15,6 +15,13 @@
       "when": 1795813768685,
       "tag": "0001_burly_mole_man",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795847547538,
+      "tag": "0002_tense_red_wolf",
+      "breakpoints": true
     }
   ]
 }

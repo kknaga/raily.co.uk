@@ -525,66 +525,74 @@ export class TrainStateStore {
       const stopAnchor =
         stop.scheduledDep ?? stop.scheduledArr ?? svc.scheduledDeparture;
 
-      if (loc.scheduledArrRaw) {
-        const parsedSchedArr = parseDarwinTime(
-          svc.serviceDate,
-          loc.scheduledArrRaw,
-          stopAnchor,
-        );
-        if (
-          parsedSchedArr &&
-          (!stop.scheduledArr ||
-            Math.abs(parsedSchedArr.getTime() - stop.scheduledArr.getTime()) <=
-              2 * 3600_000)
-        ) {
-          stop.scheduledArr = parsedSchedArr;
+      if (stop.stopType !== "OR") {
+        if (loc.scheduledArrRaw) {
+          const parsedSchedArr = parseDarwinTime(
+            svc.serviceDate,
+            loc.scheduledArrRaw,
+            stopAnchor,
+          );
+          if (
+            parsedSchedArr &&
+            (!stop.scheduledArr ||
+              Math.abs(parsedSchedArr.getTime() - stop.scheduledArr.getTime()) <=
+                2 * 3600_000)
+          ) {
+            stop.scheduledArr = parsedSchedArr;
+          }
         }
       }
-      if (loc.scheduledDepRaw) {
-        const parsedSchedDep = parseDarwinTime(
-          svc.serviceDate,
-          loc.scheduledDepRaw,
-          stopAnchor,
-        );
-        if (
-          parsedSchedDep &&
-          (!stop.scheduledDep ||
-            Math.abs(parsedSchedDep.getTime() - stop.scheduledDep.getTime()) <=
-              2 * 3600_000)
-        ) {
-          stop.scheduledDep = parsedSchedDep;
+      if (stop.stopType !== "DT") {
+        if (loc.scheduledDepRaw) {
+          const parsedSchedDep = parseDarwinTime(
+            svc.serviceDate,
+            loc.scheduledDepRaw,
+            stopAnchor,
+          );
+          if (
+            parsedSchedDep &&
+            (!stop.scheduledDep ||
+              Math.abs(parsedSchedDep.getTime() - stop.scheduledDep.getTime()) <=
+                2 * 3600_000)
+          ) {
+            stop.scheduledDep = parsedSchedDep;
+          }
         }
       }
 
-      if (loc.arrAtRemoved) {
-        stop.actualArr = null;
-        stop.delayArrMin = null;
-      } else if (loc.isArrActual) {
-        const actualArr = loc.actualArrRaw
-          ? parseDarwinTime(svc.serviceDate, loc.actualArrRaw, stopAnchor)
-          : loc.actualArr;
-        if (actualArr) {
-          stop.actualArr = actualArr;
-          stop.delayArrMin = diffMinutes(
-            actualArr,
-            stop.scheduledArr ?? stop.scheduledDep,
-          );
+      if (stop.stopType !== "OR") {
+        if (loc.arrAtRemoved) {
+          stop.actualArr = null;
+          stop.delayArrMin = null;
+        } else if (loc.isArrActual) {
+          const actualArr = loc.actualArrRaw
+            ? parseDarwinTime(svc.serviceDate, loc.actualArrRaw, stopAnchor)
+            : loc.actualArr;
+          if (actualArr) {
+            stop.actualArr = actualArr;
+            stop.delayArrMin = diffMinutes(
+              actualArr,
+              stop.scheduledArr ?? stop.scheduledDep,
+            );
+          }
         }
       }
 
-      if (loc.depAtRemoved) {
-        stop.actualDep = null;
-        stop.delayDepMin = null;
-      } else if (loc.isDepActual) {
-        const actualDep = loc.actualDepRaw
-          ? parseDarwinTime(svc.serviceDate, loc.actualDepRaw, stopAnchor)
-          : loc.actualDep;
-        if (actualDep) {
-          stop.actualDep = actualDep;
-          stop.delayDepMin = diffMinutes(
-            actualDep,
-            stop.scheduledDep ?? stop.scheduledArr,
-          );
+      if (stop.stopType !== "DT") {
+        if (loc.depAtRemoved) {
+          stop.actualDep = null;
+          stop.delayDepMin = null;
+        } else if (loc.isDepActual) {
+          const actualDep = loc.actualDepRaw
+            ? parseDarwinTime(svc.serviceDate, loc.actualDepRaw, stopAnchor)
+            : loc.actualDep;
+          if (actualDep) {
+            stop.actualDep = actualDep;
+            stop.delayDepMin = diffMinutes(
+              actualDep,
+              stop.scheduledDep ?? stop.scheduledArr,
+            );
+          }
         }
       }
 

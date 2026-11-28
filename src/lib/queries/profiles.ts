@@ -115,7 +115,16 @@ export async function getRouteProfile(
     const [aggRes, classRes, runsRes, reverseRes, reasonRes] = await Promise.all([
       db.execute(sql`
         SELECT
-          MAX(toc_code) AS toc_code,
+          (
+            SELECT d2.toc_code
+            FROM daily_route_stats d2
+            WHERE d2.route_id = ${route.id}
+              AND d2.stat_date >= ${cutoff}
+              AND d2.toc_code <> 'UNK'
+            GROUP BY d2.toc_code
+            ORDER BY SUM(d2.total_runs) DESC
+            LIMIT 1
+          ) AS toc_code,
           COALESCE(SUM(total_runs), 0)::int AS total_runs,
           COALESCE(SUM(evaluated_runs), 0)::int AS evaluated_runs,
           COALESCE(SUM(completed_runs), 0)::int AS completed_runs,
@@ -141,6 +150,7 @@ export async function getRouteProfile(
         FROM daily_route_stats
         WHERE route_id = ${route.id}
           AND stat_date >= ${cutoff}
+          AND toc_code <> 'UNK'
       `),
       db.execute(sql`
         SELECT train_class, COUNT(*)::int AS cnt
