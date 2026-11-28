@@ -1,10 +1,14 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { LONG_DISTANCE_TOC_CODES } from "@/lib/rail/operators";
+import {
+  EXCLUDED_TOC_CODES,
+  getTodayUkDateStr,
+  LONG_DISTANCE_TOC_CODES,
+} from "@/lib/rail/operators";
 import { resolveStation } from "@/lib/rail/stations";
 
 function formatDateYmd(date: Date): string {
-  return date.toISOString().slice(0, 10);
+  return getTodayUkDateStr(date);
 }
 
 export function getRecentDates(days = 2): string[] {
@@ -20,6 +24,10 @@ export function getRecentDates(days = 2): string[] {
 export async function refreshDailyRollups(dates: string[]): Promise<void> {
   const longDistSql = sql.join(
     LONG_DISTANCE_TOC_CODES.map((c) => sql`${c}`),
+    sql`, `,
+  );
+  const excludedTocsSql = sql.join(
+    EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
     sql`, `,
   );
 
@@ -128,7 +136,14 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
               AND sr.actual_arrival IS NOT NULL
               AND sr.delay_min >= 60
           )::int,
-          COUNT(*) FILTER (WHERE sr.delay_repay_eligible)::int,
+          COUNT(*) FILTER (
+            WHERE sr.delay_repay_eligible
+              AND (
+                sr.actual_arrival IS NOT NULL
+                OR sr.scheduled_departure IS NULL
+                OR sr.scheduled_departure <= NOW()
+              )
+          )::int,
           COUNT(*) FILTER (
             WHERE NOT sr.is_cancelled
               AND NOT sr.is_part_cancelled
@@ -170,15 +185,31 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
               AND sr.actual_duration_min IS NOT NULL
               AND sr.actual_duration_min > 0
           )::int,
-          ROUND(AVG(sr.carriage_count))::int,
-          MAX(sr.carriage_count)::int,
-          ROUND(AVG(sr.total_seats))::int,
-          MAX(sr.total_seats)::int,
+          ROUND(
+            AVG(sr.carriage_count) FILTER (
+              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+                AND COALESCE(sr.total_seats, 0) <= 1250
+            )
+          )::int,
+          MAX(sr.carriage_count) FILTER (
+            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+              AND COALESCE(sr.total_seats, 0) <= 1250
+          )::int,
+          ROUND(
+            AVG(sr.total_seats) FILTER (
+              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+                AND sr.total_seats BETWEEN 1 AND 1250
+            )
+          )::int,
+          MAX(sr.total_seats) FILTER (
+            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+              AND sr.total_seats BETWEEN 1 AND 1250
+          )::int,
           NOW()
         FROM service_runs sr
         WHERE sr.service_date = ${statDate}
           AND sr.route_id IS NOT NULL
-          AND sr.toc_code <> 'UNK'
+          AND sr.toc_code NOT IN (${excludedTocsSql})
         GROUP BY sr.service_date, sr.route_id, sr.toc_code
         ON CONFLICT (stat_date, route_id, toc_code) DO UPDATE SET
           total_runs = EXCLUDED.total_runs,
@@ -309,13 +340,20 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
               AND sr.actual_arrival IS NOT NULL
               AND sr.delay_min >= 60
           )::int,
-          COUNT(*) FILTER (WHERE sr.delay_repay_eligible)::int,
+          COUNT(*) FILTER (
+            WHERE sr.delay_repay_eligible
+              AND (
+                sr.actual_arrival IS NOT NULL
+                OR sr.scheduled_departure IS NULL
+                OR sr.scheduled_departure <= NOW()
+              )
+          )::int,
           COUNT(*) FILTER (WHERE sr.live_loading_pct IS NOT NULL)::int,
           ROUND(AVG(sr.live_loading_pct))::int,
           NOW()
         FROM service_runs sr
         WHERE sr.service_date = ${statDate}
-          AND sr.toc_code <> 'UNK'
+          AND sr.toc_code NOT IN (${excludedTocsSql})
         GROUP BY sr.service_date, sr.toc_code
         ON CONFLICT (stat_date, toc_code) DO UPDATE SET
           total_runs = EXCLUDED.total_runs,
@@ -367,7 +405,7 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
         FROM service_stops st
         INNER JOIN service_runs sr ON sr.rid = st.rid
         WHERE st.service_date = ${statDate}
-          AND sr.toc_code <> 'UNK'
+          AND sr.toc_code NOT IN (${excludedTocsSql})
         GROUP BY st.tiploc
       `);
 
@@ -482,17 +520,33 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
               AND sr.actual_arrival IS NOT NULL
               AND sr.delay_min >= 15
           )::int,
-          ROUND(AVG(sr.carriage_count))::int,
-          MAX(sr.carriage_count)::int,
-          ROUND(AVG(sr.total_seats))::int,
-          MAX(sr.total_seats)::int,
+          ROUND(
+            AVG(sr.carriage_count) FILTER (
+              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+                AND COALESCE(sr.total_seats, 0) <= 1250
+            )
+          )::int,
+          MAX(sr.carriage_count) FILTER (
+            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+              AND COALESCE(sr.total_seats, 0) <= 1250
+          )::int,
+          ROUND(
+            AVG(sr.total_seats) FILTER (
+              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+                AND sr.total_seats BETWEEN 1 AND 1250
+            )
+          )::int,
+          MAX(sr.total_seats) FILTER (
+            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+              AND sr.total_seats BETWEEN 1 AND 1250
+          )::int,
           COALESCE(SUM(sr.defect_count), 0)::int,
           COUNT(*) FILTER (WHERE sr.defect_count > 0)::int,
           NOW()
         FROM service_runs sr
         WHERE sr.service_date = ${statDate}
           AND sr.train_class IS NOT NULL
-          AND sr.toc_code <> 'UNK'
+          AND sr.toc_code NOT IN (${excludedTocsSql})
         GROUP BY sr.service_date, sr.train_class
         ON CONFLICT (stat_date, train_class) DO UPDATE SET
           fleet_ids = EXCLUDED.fleet_ids,

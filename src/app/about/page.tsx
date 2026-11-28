@@ -78,11 +78,22 @@ export default function AboutPage() {
           </li>
           <li>
             <strong className="text-[var(--text-primary)]">
-              Direct journey durations:
+              Direct journey durations &amp; formations:
             </strong>{" "}
             Average journey times include only completed, non-part-cancelled
             end-to-end runs, excluding curtailed journeys and implausible feed
-            outliers.
+            outliers. Train formation figures (carriage counts, seats, and
+            lengths) are validated against physical fleet limits to reject
+            duplicate-allocation artefacts in upstream consist feeds.
+          </li>
+          <li>
+            <strong className="text-[var(--text-primary)]">
+              National Rail scope &amp; minimum sample thresholds:
+            </strong>{" "}
+            Non-National-Rail tram-train and heritage services are excluded from
+            National Rail punctuality and Delay Repay rankings. Operator
+            punctuality leaderboards require a minimum concluded service sample
+            so single-run services do not distort top rankings.
           </li>
         </ul>
       </section>
@@ -155,13 +166,17 @@ export default function AboutPage() {
               Delay Repay Eligibility
             </dt>
             <dd>
-              Tracks 15+, 30+, and 60+ minute delays and matches each service
-              against its operator&apos;s published Delay Repay threshold (15 min
-              for Avanti, GWR, SWR, Southeastern, Southern, Thameslink,
-              Northern, TPE, EMR, Greater Anglia, Chiltern, c2c, WMR, LNR, TfW;
-              30 min for LNER, CrossCountry, ScotRail, Hull Trains, Lumo,
-              Caledonian Sleeper, Elizabeth line, London Overground, Merseyrail;
-              60 min for Grand Central).
+              Tracks 15+, 30+, and 60+ minute delays and full/part
+              cancellations on concluded or departed services, matching each
+              service against its operator&apos;s published Delay Repay
+              threshold (15 min for Avanti, GWR, SWR, Southeastern, Southern,
+              Thameslink, Northern, TPE, EMR, Greater Anglia, Chiltern, c2c,
+              WMR, LNR, TfW; 30 min for LNER, CrossCountry, ScotRail, Hull
+              Trains, Lumo, Caledonian Sleeper, Elizabeth line, London
+              Overground, Merseyrail; 60 min for Grand Central). Future
+              pre-cancelled services are not marked as claimable before
+              departure, as advance timetable changes follow operator refund and
+              rebooking rules.
             </dd>
           </div>
           <div>

@@ -508,3 +508,72 @@ test("TrainStateStore recomputes stop delay when TS updates scheduled time on a 
   assert.equal(svc.stops[0].delayDepMin, 3);
   assert.equal(svc.stops[1].delayArrMin, 10);
 });
+
+test("TrainStateStore rejects implausible 20-carriage formations from both Consist and Darwin TS length", () => {
+  const store = new TrainStateStore();
+  const makeVehicles = (prefix: string, count: number, seats: number) =>
+    Array.from({ length: count }, (_, i) => `<Vehicle><VehicleId>${prefix}${i}</VehicleId><NumberOfSeats>${seats}</NumberOfSeats><Length>24000</Length></Vehicle>`).join("");
+
+  const darwin = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T11:00:00Z",
+      uR: {
+        schedule: {
+          rid: "202611287300001",
+          uid: "W73001",
+          trainId: "1G50",
+          ssd: "2026-11-28",
+          toc: "LN",
+          OR: { tpl: "EUSTON", ptd: "10:00" },
+          DT: { tpl: "BHAMNWS", pta: "12:15" },
+        },
+        TS: {
+          rid: "202611287300001",
+          ssd: "2026-11-28",
+          Location: [
+            { tpl: "EUSTON", ptd: "10:00", length: 20, dep: { at: "10:00" } },
+          ],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(darwin);
+
+  const consist = parseConsistXml(`<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-28</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1G50</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>EUSTON</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>BHAMNWS</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup><ResourceGroupId>730101</ResourceGroupId><FleetId>730/2</FleetId>${makeVehicles("A", 5, 72)}</ResourceGroup>
+      <ResourceGroup><ResourceGroupId>730102</ResourceGroupId><FleetId>730/2</FleetId>${makeVehicles("B", 5, 72)}</ResourceGroup>
+      <ResourceGroup><ResourceGroupId>730103</ResourceGroupId><FleetId>730/2</FleetId>${makeVehicles("C", 5, 72)}</ResourceGroup>
+      <ResourceGroup><ResourceGroupId>730104</ResourceGroupId><FleetId>730/2</FleetId>${makeVehicles("D", 5, 74)}</ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`);
+  store.applyConsistAllocations(consist);
+
+  const svc = store.getService("202611287300001")!;
+  assert.equal(svc.trainClass, "Class 730");
+  assert.equal(svc.carriageCount, null);
+  assert.equal(svc.totalSeats, null);
+
+  // Valid 10-car TS length update still applies
+  const validTs = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T11:05:00Z",
+      uR: {
+        TS: {
+          rid: "202611287300001",
+          ssd: "2026-11-28",
+          Location: [
+            { tpl: "EUSTON", ptd: "10:00", length: 10 },
+          ],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(validTs);
+  assert.equal(svc.carriageCount, 10);
+});

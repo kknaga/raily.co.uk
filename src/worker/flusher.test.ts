@@ -104,6 +104,16 @@ test("isValidServiceForDb rejects UNK, <2 stop services, and <3 stop circular se
 
   assert.equal(
     isValidServiceForDb({
+      tocCode: "SJ",
+      originTiploc: "SHFFDCT",
+      destTiploc: "PARKGTE",
+      stops: [makeStop(0, "SHFFDCT", "OR"), makeStop(1, "PARKGTE", "DT")],
+    }),
+    false,
+  );
+
+  assert.equal(
+    isValidServiceForDb({
       tocCode: "XR",
       originTiploc: "STFD",
       destTiploc: "STFD",

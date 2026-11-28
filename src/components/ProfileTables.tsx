@@ -114,6 +114,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
         <DelayRepayBadge
           tier={r.delayRepayTier}
           eligible={r.delayRepayEligible}
+          isCancelled={r.isCancelled || r.isPartCancelled}
         />
       ),
     },

@@ -188,16 +188,20 @@ export function RouteLeaderboardTable({
       align: "right",
       sortable: true,
       sortValue: (r) => r.drEligibleRuns,
-      render: (r) => (
-        <div className="inline-flex flex-col items-end">
-          <span className="font-semibold text-[var(--text-primary)]">
-            {r.drEligibleRuns.toLocaleString()}
-          </span>
-          <span className="text-[11px] text-[var(--text-muted)]">
-            15+:{r.dr15Runs} · 30+:{r.dr30Runs} · 60+:{r.dr60Runs}
-          </span>
-        </div>
-      ),
+      render: (r) => {
+        const cancelledTotal = r.cancelledRuns + r.partCancelledRuns;
+        return (
+          <div className="inline-flex flex-col items-end">
+            <span className="font-semibold text-[var(--text-primary)]">
+              {r.drEligibleRuns.toLocaleString()}
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              15+:{r.dr15Runs} · 30+:{r.dr30Runs} · 60+:{r.dr60Runs}
+              {cancelledTotal > 0 ? ` · Canc:${cancelledTotal}` : ""}
+            </span>
+          </div>
+        );
+      },
     },
   ];
 
@@ -266,7 +270,16 @@ export function OperatorLeaderboardTable({
       align: "right",
       sortable: true,
       sortValue: (r) => r.evaluatedRuns || r.totalRuns,
-      render: (r) => (r.evaluatedRuns || r.totalRuns).toLocaleString(),
+      render: (r) => (
+        <div className="inline-flex flex-col items-end">
+          <span>{(r.evaluatedRuns || r.totalRuns).toLocaleString()}</span>
+          {r.isLowSample ? (
+            <span className="mt-0.5 rounded bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+              Low sample
+            </span>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: "ppm",
@@ -435,6 +448,7 @@ export function DelayedServicesTable({
         <DelayRepayBadge
           tier={r.delayRepayTier}
           eligible={r.delayRepayEligible}
+          isCancelled={r.isCancelled}
         />
       ),
     },
@@ -1041,7 +1055,7 @@ export function StationFrequencyTable({
       caption={caption}
       rows={rows}
       columns={columns}
-      rowKey={(r) => r.tiploc}
+      rowKey={(r) => r.crs ?? r.tiploc}
       initialSortKey="perDay"
       initialDirection={initialDirection}
       emptyMessage={emptyMessage}

@@ -2,7 +2,12 @@ import "dotenv/config";
 import { and, eq, sql } from "drizzle-orm";
 import { closeDb, db } from "@/db";
 import { serviceRuns, serviceStops, type ServiceStopRow } from "@/db/schema";
-import { computeDelayRepay } from "@/lib/rail/operators";
+import { isPlausibleFormation } from "@/lib/rail/consist-validation";
+import {
+  computeDelayRepay,
+  EXCLUDED_TOC_CODES,
+  getTodayUkDateStr,
+} from "@/lib/rail/operators";
 import { refreshDailyRollups } from "@/worker/aggregator";
 import {
   actualDurationMinutes,
@@ -44,14 +49,26 @@ function sortCleanedStops(stops: ServiceStopRow[]): ServiceStopRow[] {
 }
 
 async function runDryRun() {
+  const today = getTodayUkDateStr();
+  const excludedTocsSql = sql.join(
+    EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
+    sql`, `,
+  );
+
   const stats = await db.execute(sql`
     SELECT
       (SELECT COUNT(*)::int FROM service_runs) AS total_runs,
       (SELECT COUNT(*)::int FROM service_runs WHERE toc_code = 'UNK') AS unk_runs,
-      (SELECT COUNT(*)::int FROM service_runs WHERE toc_code <> 'UNK' AND route_id IS NULL) AS runs_missing_route_id,
+      (SELECT COUNT(*)::int FROM service_runs WHERE toc_code IN (${excludedTocsSql})) AS excluded_toc_runs,
+      (SELECT COUNT(*)::int FROM service_runs WHERE service_date > ${today}) AS future_service_runs,
+      (SELECT COUNT(*)::int FROM service_runs
+       WHERE carriage_count > (CASE WHEN toc_code = 'ES' THEN 18 WHEN toc_code = 'CS' THEN 16 ELSE 12 END)
+          OR total_seats > 1250
+      ) AS implausible_consist_runs,
+      (SELECT COUNT(*)::int FROM service_runs WHERE toc_code NOT IN (${excludedTocsSql}) AND route_id IS NULL) AS runs_missing_route_id,
       (SELECT COUNT(*)::int FROM service_runs sr
        INNER JOIN routes r ON r.id = sr.route_id
-       WHERE sr.toc_code <> 'UNK'
+       WHERE sr.toc_code NOT IN (${excludedTocsSql})
          AND (sr.origin_tiploc <> r.origin_tiploc OR sr.dest_tiploc <> r.dest_tiploc)
       ) AS runs_mismatched_route_id,
       (SELECT COUNT(*)::int FROM service_runs sr
@@ -89,7 +106,7 @@ async function runDryRun() {
       (SELECT COUNT(*)::int FROM consist_allocations
        WHERE rid IS NULL AND (origin_tiploc ~ '^[0-9]+$' OR dest_tiploc ~ '^[0-9]+$')
       ) AS numeric_stanox_consists,
-      (SELECT COUNT(DISTINCT service_date)::int FROM service_runs WHERE toc_code <> 'UNK') AS valid_dates
+      (SELECT COUNT(DISTINCT service_date)::int FROM service_runs WHERE toc_code NOT IN (${excludedTocsSql}) AND service_date <= ${today}) AS valid_dates
   `);
 
   console.log("[db:repair] Dry-run summary (no changes made):");
@@ -117,10 +134,16 @@ async function runReset() {
 }
 
 async function runApply() {
-  console.log("[db:repair] Step 1/5: Removing orphan UNK and invalid single-stop runs...");
+  const today = getTodayUkDateStr();
+  const excludedTocsSql = sql.join(
+    EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
+    sql`, `,
+  );
+
+  console.log("[db:repair] Step 1/5: Removing excluded TOCs and invalid single-stop runs...");
   const deletedRuns = await db.execute(sql`
     DELETE FROM service_runs sr
-    WHERE sr.toc_code = 'UNK'
+    WHERE sr.toc_code IN (${excludedTocsSql})
        OR (
          sr.origin_tiploc = sr.dest_tiploc
          AND (SELECT COUNT(*) FROM service_stops st WHERE st.rid = sr.rid) < 3
@@ -128,6 +151,22 @@ async function runApply() {
        OR NOT EXISTS (SELECT 1 FROM service_stops st WHERE st.rid = sr.rid)
   `);
   console.log(`[db:repair] Deleted ${deletedRuns.rowCount ?? 0} invalid service_runs.`);
+
+  const clearedConsistAllocations = await db.execute(sql`
+    UPDATE consist_allocations
+    SET
+      carriage_count = NULL,
+      total_seats = NULL,
+      total_length_mm = NULL,
+      total_weight_tonnes = NULL,
+      updated_at = NOW()
+    WHERE carriage_count > (CASE WHEN train_class IN ('Class 373', 'Class 374') THEN 18 ELSE 12 END)
+       OR total_seats > 1250
+       OR total_length_mm > 420000
+  `);
+  console.log(
+    `[db:repair] Cleared implausible formation metrics on ${clearedConsistAllocations.rowCount ?? 0} consist_allocations.`,
+  );
 
   console.log("[db:repair] Step 2/5: Pruning corrupted, trailing, and spurious OR/DT stop times...");
   const deletedNullStops = await db.execute(sql`
@@ -332,6 +371,13 @@ async function runApply() {
 
       const routeId =
         routeIdByPair.get(`${first.tiploc}|${last.tiploc}`) ?? null;
+      const plausibleFormation = isPlausibleFormation({
+        carriageCount: run.carriageCount,
+        totalSeats: run.totalSeats,
+        totalLengthMm: run.totalLengthMm,
+        tocCode: run.tocCode,
+        trainClass: run.trainClass,
+      });
 
       await db
         .update(serviceRuns)
@@ -351,6 +397,9 @@ async function runApply() {
           isPartCancelled,
           delayRepayTier: dr.tier,
           delayRepayEligible: dr.eligible,
+          carriageCount: plausibleFormation ? run.carriageCount : null,
+          totalSeats: plausibleFormation ? run.totalSeats : null,
+          totalLengthMm: plausibleFormation ? run.totalLengthMm : null,
           status,
           updatedAt: now,
         })
@@ -393,7 +442,10 @@ async function runApply() {
   `);
 
   const dateRes = await db.execute(sql`
-    SELECT DISTINCT service_date FROM service_runs ORDER BY service_date ASC
+    SELECT DISTINCT service_date
+    FROM service_runs
+    WHERE service_date <= ${today}
+    ORDER BY service_date ASC
   `);
   const dates = (dateRes.rows as Array<{ service_date: string }>).map(
     (r) => r.service_date,

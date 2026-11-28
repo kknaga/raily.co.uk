@@ -12,7 +12,38 @@ export interface ResolvedStation {
   known: boolean;
 }
 
-const STATION_MAP = stationsJson as Record<string, StationEntry>;
+/**
+ * Canonical station overrides for major UK terminal/interchange TIPLOCs that
+ * CORPUS either omits a 3-letter CRS for or splits into sub-station pseudo-CRS
+ * codes (e.g. Waterloo Main/Windsor, Victoria Eastern/Central, London Bridge
+ * Central/Eastern, Clapham Junction Main/Windsor/Central).
+ */
+export const TIPLOC_OVERRIDES: Record<string, StationEntry> = {
+  WATRLMN: { name: "London Waterloo", crs: "WAT" },
+  WATRLOW: { name: "London Waterloo", crs: "WAT" },
+  WATR: { name: "London Waterloo", crs: "WAT" },
+  VICTRIC: { name: "London Victoria", crs: "VIC" },
+  VICTRIE: { name: "London Victoria", crs: "VIC" },
+  LNDNBDC: { name: "London Bridge", crs: "LBG" },
+  LNDNBDE: { name: "London Bridge", crs: "LBG" },
+  CLPHMJC: { name: "Clapham Junction", crs: "CLJ" },
+  CLPHMJM: { name: "Clapham Junction", crs: "CLJ" },
+  CLPHMJW: { name: "Clapham Junction", crs: "CLJ" },
+  CLPHMJ1: { name: "Clapham Junction", crs: "CLJ" },
+  CLPHMJ2: { name: "Clapham Junction", crs: "CLJ" },
+  VAUXHLM: { name: "Vauxhall", crs: "VXH" },
+  VAUXHLW: { name: "Vauxhall", crs: "VXH" },
+  STPADOM: { name: "London St Pancras International", crs: "STP" },
+  STPXBOX: { name: "London St Pancras International", crs: "STP" },
+  FNTLSR: { name: "Farringdon", crs: "ZFD" },
+  PADTLL: { name: "London Paddington", crs: "PAD" },
+  LIVSTLL: { name: "London Liverpool Street", crs: "LST" },
+};
+
+const STATION_MAP: Record<string, StationEntry> = {
+  ...(stationsJson as Record<string, StationEntry>),
+  ...TIPLOC_OVERRIDES,
+};
 
 function formatFallbackTiploc(tiploc: string): string {
   const clean = tiploc.trim().toUpperCase();

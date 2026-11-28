@@ -18,6 +18,7 @@ import {
   trainClassToSlug,
 } from "@/lib/format";
 import { getTrainProfile } from "@/lib/queries/profiles";
+import { isFutureService } from "@/lib/rail/operators";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,12 @@ export default async function TrainProfilePage({
 
   const depTime = formatTimeHm(latestRun.scheduledDeparture);
   const titlePrefix = depTime !== "-" ? `${depTime} ` : "";
+  const isFutureLatest = isFutureService(
+    latestRun.serviceDate,
+    latestRun.scheduledDeparture,
+  );
+  const isCancelledLatest =
+    latestRun.isCancelled || latestRun.isPartCancelled;
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
@@ -102,8 +109,10 @@ export default async function TrainProfilePage({
             tier={latestRun.delayRepayTier}
             eligible={latestRun.delayRepayEligible}
             thresholdMin={operator.delayRepayMin}
+            isCancelled={isCancelledLatest}
+            isFuture={isFutureLatest}
           />
-          {latestRun.delayRepayEligible ? (
+          {latestRun.delayRepayEligible && !isFutureLatest ? (
             <a
               href={operator.claimUrl}
               target="_blank"
@@ -122,6 +131,13 @@ export default async function TrainProfilePage({
             </Link>
           ) : null}
         </div>
+        {isFutureLatest && isCancelledLatest ? (
+          <p className="text-xs text-[var(--text-muted)]">
+            Pre-cancelled ahead of departure: Delay Repay is claimed after
+            travel, while advance timetable cancellations follow operator refund
+            or rebooking rules.
+          </p>
+        ) : null}
         {latestRun.reasonText ? (
           <p className="text-sm text-[#C8102E] dark:text-[#F87171]">
             Reported cause: {latestRun.reasonText}
@@ -247,6 +263,8 @@ export default async function TrainProfilePage({
                   <DelayRepayBadge
                     tier={h.delayRepayTier}
                     eligible={h.delayRepayEligible}
+                    isCancelled={h.isCancelled || h.isPartCancelled}
+                    isFuture={isFutureService(h.serviceDate, null)}
                   />
                 </div>
               </li>

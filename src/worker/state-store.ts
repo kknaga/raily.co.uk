@@ -8,6 +8,10 @@ import {
   type ParsedDarwinEvents,
 } from "@/lib/feeds/darwin-parser";
 import { computeDelayRepay } from "@/lib/rail/operators";
+import {
+  isPlausibleCarriageCount,
+  isPlausibleFormation,
+} from "@/lib/rail/consist-validation";
 
 export interface ActiveStopState {
   stopSeq: number;
@@ -285,8 +289,11 @@ export class TrainStateStore {
 
     for (const form of events.formations) {
       const svc = this.services.get(form.rid);
-      if (svc && form.carriageCount != null) {
-        if (svc.carriageCount == null || svc.carriageCount < form.carriageCount) {
+      if (
+        svc &&
+        isPlausibleCarriageCount(form.carriageCount, svc.tocCode, svc.trainClass)
+      ) {
+        if (svc.carriageCount == null || svc.carriageCount < form.carriageCount!) {
           svc.carriageCount = form.carriageCount;
         }
         svc.lastUpdatedAt = now;
@@ -383,17 +390,27 @@ export class TrainStateStore {
     svc: ActiveServiceState,
     alloc: ParsedConsistAllocation,
   ): void {
-    if (alloc.carriageCount > 0) {
-      svc.carriageCount = alloc.carriageCount;
-    }
-    if (alloc.totalSeats > 0) {
-      svc.totalSeats = alloc.totalSeats;
-    }
-    if (alloc.totalLengthMm > 0) {
-      svc.totalLengthMm = alloc.totalLengthMm;
+    const effectiveClass = alloc.trainClass ?? svc.trainClass;
+    const plausible = isPlausibleFormation({
+      carriageCount: alloc.carriageCount,
+      totalSeats: alloc.totalSeats,
+      totalLengthMm: alloc.totalLengthMm,
+      tocCode: svc.tocCode,
+      trainClass: effectiveClass,
+    });
+    if (plausible) {
+      if (alloc.carriageCount > 0) {
+        svc.carriageCount = alloc.carriageCount;
+      }
+      if (alloc.totalSeats > 0) {
+        svc.totalSeats = alloc.totalSeats;
+      }
+      if (alloc.totalLengthMm > 0) {
+        svc.totalLengthMm = alloc.totalLengthMm;
+      }
     }
     svc.fleetId = alloc.fleetId ?? svc.fleetId;
-    svc.trainClass = alloc.trainClass ?? svc.trainClass;
+    svc.trainClass = effectiveClass;
     svc.unitNumbers =
       alloc.unitNumbers.length > 0 ? alloc.unitNumbers : svc.unitNumbers;
     svc.defectCount = alloc.defectCount;
@@ -602,14 +619,20 @@ export class TrainStateStore {
     if (ts.cancelReasonCode != null) {
       svc.cancelReasonCode = ts.cancelReasonCode;
     }
-    if (ts.maxLength != null && ts.maxLength > 0) {
+    if (
+      ts.maxLength != null &&
+      isPlausibleCarriageCount(ts.maxLength, svc.tocCode, svc.trainClass)
+    ) {
       if (svc.carriageCount == null || svc.carriageCount < ts.maxLength) {
         svc.carriageCount = ts.maxLength;
       }
     }
 
     for (const loc of ts.locations) {
-      if (loc.length != null && loc.length > 0) {
+      if (
+        loc.length != null &&
+        isPlausibleCarriageCount(loc.length, svc.tocCode, svc.trainClass)
+      ) {
         if (svc.carriageCount == null || svc.carriageCount < loc.length) {
           svc.carriageCount = loc.length;
         }

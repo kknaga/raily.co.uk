@@ -1,5 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import type { ConsistDefectEntry } from "@/db/schema";
+import { isPlausibleFormation } from "@/lib/rail/consist-validation";
 import { parseDarwinTime } from "./darwin-parser";
 
 export interface ParsedConsistAllocation {
@@ -134,6 +135,152 @@ export function normalizeTrainClass(
   return null;
 }
 
+const CANCELLED_STATUS_VALUES = new Set([
+  "3",
+  "C",
+  "CAN",
+  "CANCELLED",
+  "D",
+  "DEL",
+  "DELETED",
+  "REMOVED",
+  "U",
+  "UNALLOCATED",
+]);
+
+function isCancelledStatus(obj: Record<string, unknown>, keys: string[]): boolean {
+  for (const key of keys) {
+    const raw = asString(obj[key]);
+    if (raw && CANCELLED_STATUS_VALUES.has(raw.toUpperCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+interface VehicleStats {
+  seats: number;
+  lengthMm: number;
+  weightTonnes: number;
+  maxSpeedMph: number | null;
+}
+
+interface AllocationSlice {
+  startMs: number | null;
+  endMs: number | null;
+  unitSet: Set<string>;
+  fleetIds: string[];
+  specificTypes: string[];
+  vehiclesById: Map<string, VehicleStats>;
+  anonVehicles: VehicleStats[];
+  defects: ConsistDefectEntry[];
+  seenDefects: Set<string>;
+}
+
+interface CombinedFormation {
+  unitSet: Set<string>;
+  fleetIds: string[];
+  specificTypes: string[];
+  vehiclesById: Map<string, VehicleStats>;
+  anonVehicles: VehicleStats[];
+  defects: ConsistDefectEntry[];
+}
+
+function combineSlices(slices: AllocationSlice[]): CombinedFormation {
+  const unitSet = new Set<string>();
+  const fleetIds: string[] = [];
+  const specificTypes: string[] = [];
+  const vehiclesById = new Map<string, VehicleStats>();
+  const anonVehicles: VehicleStats[] = [];
+  const defects: ConsistDefectEntry[] = [];
+  const seenDefects = new Set<string>();
+  const seenResourceGroups = new Set<string>();
+
+  for (const slice of slices) {
+    const sliceUnits = Array.from(slice.unitSet);
+    const allUnitsAlreadySeen =
+      sliceUnits.length > 0 &&
+      sliceUnits.every((u) => seenResourceGroups.has(u));
+
+    for (const u of sliceUnits) {
+      unitSet.add(u);
+      seenResourceGroups.add(u);
+    }
+    for (const f of slice.fleetIds) {
+      if (!fleetIds.includes(f)) fleetIds.push(f);
+    }
+    for (const st of slice.specificTypes) {
+      if (!specificTypes.includes(st)) specificTypes.push(st);
+    }
+
+    for (const [vid, stats] of slice.vehiclesById.entries()) {
+      vehiclesById.set(vid, stats);
+    }
+    if (!allUnitsAlreadySeen) {
+      anonVehicles.push(...slice.anonVehicles);
+    }
+    for (const d of slice.defects) {
+      const key = `${d.code ?? ""}|${d.description ?? ""}|${d.status ?? ""}`;
+      if (!seenDefects.has(key)) {
+        seenDefects.add(key);
+        defects.push(d);
+      }
+    }
+  }
+
+  return { unitSet, fleetIds, specificTypes, vehiclesById, anonVehicles, defects };
+}
+
+function selectSimultaneousFormation(slices: AllocationSlice[]): CombinedFormation {
+  if (slices.length <= 1) return combineSlices(slices);
+
+  const timedSlices = slices.filter(
+    (s): s is AllocationSlice & { startMs: number; endMs: number } =>
+      s.startMs != null && s.endMs != null && s.endMs > s.startMs,
+  );
+  if (timedSlices.length !== slices.length) {
+    return combineSlices(slices);
+  }
+
+  // Check if all intervals mutually overlap; if not, compute peak simultaneous set
+  let hasNonOverlappingPair = false;
+  for (let i = 0; i < timedSlices.length && !hasNonOverlappingPair; i++) {
+    for (let j = i + 1; j < timedSlices.length; j++) {
+      if (
+        timedSlices[i].endMs <= timedSlices[j].startMs ||
+        timedSlices[j].endMs <= timedSlices[i].startMs
+      ) {
+        hasNonOverlappingPair = true;
+        break;
+      }
+    }
+  }
+  if (!hasNonOverlappingPair) {
+    return combineSlices(slices);
+  }
+
+  let bestCombined: CombinedFormation | null = null;
+  let bestCars = -1;
+  let bestSeats = -1;
+
+  const samplePoints = Array.from(new Set(timedSlices.map((s) => s.startMs)));
+  for (const t of samplePoints) {
+    const active = timedSlices.filter((s) => s.startMs <= t && t < s.endMs);
+    const combined = combineSlices(active);
+    const cars = combined.vehiclesById.size + combined.anonVehicles.length;
+    const seats =
+      Array.from(combined.vehiclesById.values()).reduce((a, v) => a + v.seats, 0) +
+      combined.anonVehicles.reduce((a, v) => a + v.seats, 0);
+    if (cars > bestCars || (cars === bestCars && seats > bestSeats)) {
+      bestCars = cars;
+      bestSeats = seats;
+      bestCombined = combined;
+    }
+  }
+
+  return bestCombined ?? combineSlices(slices);
+}
+
 export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[] {
   const text = typeof raw === "string" ? raw : raw.toString("utf8");
   if (!text.trim().startsWith("<")) return [];
@@ -151,6 +298,14 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
     asObject(doc.PassengerTrainConsistMessage) ??
     asObject(doc.ConsistMessage) ??
     doc;
+
+  const msgHeader = asObject(root.MessageHeader);
+  if (
+    isCancelledStatus(root, ["MessageStatus"]) ||
+    (msgHeader && isCancelledStatus(msgHeader, ["MessageStatus"]))
+  ) {
+    return [];
+  }
 
   const toi = asObject(root.TrainOperationalIdentification);
   const identList = toi ? asArray<unknown>(toi.TransportOperationalIdentifiers) : [];
@@ -196,32 +351,16 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
       destTiploc: string;
       originDateTime: Date | null;
       destDateTime: Date | null;
-      unitSet: Set<string>;
-      fleetIds: string[];
-      specificTypes: string[];
-      vehiclesById: Map<
-        string,
-        {
-          seats: number;
-          lengthMm: number;
-          weightTonnes: number;
-          maxSpeedMph: number | null;
-        }
-      >;
-      anonVehicles: Array<{
-        seats: number;
-        lengthMm: number;
-        weightTonnes: number;
-        maxSpeedMph: number | null;
-      }>;
-      defects: ConsistDefectEntry[];
-      seenDefects: Set<string>;
+      slices: AllocationSlice[];
     }
   >();
 
   for (const rawAlloc of allocations) {
     const alloc = asObject(rawAlloc);
     if (!alloc) continue;
+    if (isCancelledStatus(alloc, ["AllocationStatus", "Status", "Action"])) {
+      continue;
+    }
 
     const originTiploc =
       extractTiploc(alloc.TrainOriginLocation) ??
@@ -232,12 +371,15 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
 
     if (!originTiploc || !destTiploc) continue;
 
-    const originDateTime =
-      parseDate(alloc.TrainOriginDateTime) ??
-      parseDate(alloc.AllocationOriginDateTime);
-    const destDateTime =
-      parseDate(alloc.TrainDestDateTime) ??
-      parseDate(alloc.AllocationDestinationDateTime);
+    const trainOriginDt = parseDate(alloc.TrainOriginDateTime);
+    const trainDestDt = parseDate(alloc.TrainDestDateTime);
+    const sliceOriginDt =
+      parseDate(alloc.AllocationOriginDateTime) ?? trainOriginDt;
+    const sliceDestDt =
+      parseDate(alloc.AllocationDestinationDateTime) ?? trainDestDt;
+
+    const originDateTime = trainOriginDt ?? sliceOriginDt;
+    const destDateTime = trainDestDt ?? sliceDestDt;
 
     const serviceDate =
       startDate ??
@@ -257,51 +399,70 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
         destTiploc,
         originDateTime,
         destDateTime,
-        unitSet: new Set<string>(),
-        fleetIds: [],
-        specificTypes: [],
-        vehiclesById: new Map(),
-        anonVehicles: [],
-        defects: [],
-        seenDefects: new Set<string>(),
+        slices: [],
       };
       grouped.set(allocationKey, group);
     }
 
+    const slice: AllocationSlice = {
+      startMs: sliceOriginDt ? sliceOriginDt.getTime() : null,
+      endMs: sliceDestDt ? sliceDestDt.getTime() : null,
+      unitSet: new Set<string>(),
+      fleetIds: [],
+      specificTypes: [],
+      vehiclesById: new Map(),
+      anonVehicles: [],
+      defects: [],
+      seenDefects: new Set<string>(),
+    };
+
+    const seenRgsInSlice = new Set<string>();
     for (const rawRg of asArray<unknown>(alloc.ResourceGroup)) {
       const rg = asObject(rawRg);
       if (!rg) continue;
+      if (isCancelledStatus(rg, ["ResourceGroupStatus", "Status", "Action"])) {
+        continue;
+      }
       const unitId = asString(rg.ResourceGroupId);
-      if (unitId) group.unitSet.add(unitId);
+      const isDuplicateRg = Boolean(unitId && seenRgsInSlice.has(unitId));
+      if (unitId) {
+        slice.unitSet.add(unitId);
+        seenRgsInSlice.add(unitId);
+      }
       const fleetId = asString(rg.FleetId);
-      if (fleetId && !group.fleetIds.includes(fleetId)) {
-        group.fleetIds.push(fleetId);
+      if (fleetId && !slice.fleetIds.includes(fleetId)) {
+        slice.fleetIds.push(fleetId);
       }
 
-      // Vehicles may live inside ResourceGroup or directly on Allocation
-      const rgVehicles = asArray<unknown>(rg.Vehicle);
-      for (const v of rgVehicles) {
-        ingestVehicle(v, group);
+      if (!isDuplicateRg) {
+        // Vehicles may live inside ResourceGroup or directly on Allocation
+        const rgVehicles = asArray<unknown>(rg.Vehicle);
+        for (const v of rgVehicles) {
+          ingestVehicle(v, slice);
+        }
       }
     }
 
     for (const v of asArray<unknown>(alloc.Vehicle)) {
-      ingestVehicle(v, group);
+      ingestVehicle(v, slice);
     }
+
+    group.slices.push(slice);
   }
 
   const results: ParsedConsistAllocation[] = [];
   for (const [allocationKey, group] of grouped.entries()) {
+    const combined = selectSimultaneousFormation(group.slices);
     const allVehicles = [
-      ...group.vehiclesById.values(),
-      ...group.anonVehicles,
+      ...combined.vehiclesById.values(),
+      ...combined.anonVehicles,
     ];
-    if (allVehicles.length === 0 && group.unitSet.size === 0) continue;
+    if (allVehicles.length === 0 && combined.unitSet.size === 0) continue;
 
-    const carriageCount = allVehicles.length;
-    const totalSeats = allVehicles.reduce((acc, v) => acc + v.seats, 0);
-    const totalLengthMm = allVehicles.reduce((acc, v) => acc + v.lengthMm, 0);
-    const totalWeightTonnes = Math.round(
+    const rawCarriageCount = allVehicles.length;
+    const rawTotalSeats = allVehicles.reduce((acc, v) => acc + v.seats, 0);
+    const rawTotalLengthMm = allVehicles.reduce((acc, v) => acc + v.lengthMm, 0);
+    const rawTotalWeightTonnes = Math.round(
       allVehicles.reduce((acc, v) => acc + v.weightTonnes, 0),
     );
     const speeds = allVehicles
@@ -309,13 +470,20 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
       .filter((s): s is number => s != null);
     const maxSpeedMph = speeds.length > 0 ? Math.max(...speeds) : null;
 
-    const unitNumbers = Array.from(group.unitSet);
-    const fleetId = group.fleetIds[0] ?? null;
+    const unitNumbers = Array.from(combined.unitSet);
+    const fleetId = combined.fleetIds[0] ?? null;
     const trainClass = normalizeTrainClass(
       fleetId,
       unitNumbers,
-      group.specificTypes,
+      combined.specificTypes,
     );
+
+    const plausible = isPlausibleFormation({
+      carriageCount: rawCarriageCount,
+      totalSeats: rawTotalSeats,
+      totalLengthMm: rawTotalLengthMm,
+      trainClass,
+    });
 
     results.push({
       allocationKey,
@@ -330,13 +498,13 @@ export function parseConsistXml(raw: string | Buffer): ParsedConsistAllocation[]
       unitNumbers,
       fleetId,
       trainClass,
-      carriageCount,
-      totalSeats,
-      totalLengthMm,
-      totalWeightTonnes,
+      carriageCount: plausible ? rawCarriageCount : 0,
+      totalSeats: plausible ? rawTotalSeats : 0,
+      totalLengthMm: plausible ? rawTotalLengthMm : 0,
+      totalWeightTonnes: plausible ? rawTotalWeightTonnes : 0,
       maxSpeedMph,
-      defectCount: group.defects.length,
-      defects: group.defects,
+      defectCount: combined.defects.length,
+      defects: combined.defects,
     });
   }
 
@@ -347,21 +515,8 @@ function ingestVehicle(
   rawVehicle: unknown,
   group: {
     specificTypes: string[];
-    vehiclesById: Map<
-      string,
-      {
-        seats: number;
-        lengthMm: number;
-        weightTonnes: number;
-        maxSpeedMph: number | null;
-      }
-    >;
-    anonVehicles: Array<{
-      seats: number;
-      lengthMm: number;
-      weightTonnes: number;
-      maxSpeedMph: number | null;
-    }>;
+    vehiclesById: Map<string, VehicleStats>;
+    anonVehicles: VehicleStats[];
     defects: ConsistDefectEntry[];
     seenDefects: Set<string>;
   },
@@ -369,7 +524,10 @@ function ingestVehicle(
   const v = asObject(rawVehicle);
   if (!v) return;
 
-  const vehicleId = asString(v.VehicleId);
+  const vehicleId =
+    asString(v.VehicleId) ??
+    asString(v.VehicleNumber) ??
+    asString(v.VehicleIdentification);
   const specificType = asString(v.SpecificType);
   if (specificType && !group.specificTypes.includes(specificType)) {
     group.specificTypes.push(specificType);

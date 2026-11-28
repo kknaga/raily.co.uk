@@ -2,15 +2,35 @@ export function DelayRepayBadge({
   tier,
   eligible,
   thresholdMin,
+  isCancelled,
+  isFuture,
 }: {
   tier: string;
   eligible: boolean;
   thresholdMin?: number;
+  isCancelled?: boolean;
+  isFuture?: boolean;
 }) {
+  if (isFuture) {
+    return (
+      <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+        {isCancelled ? "Pre-cancelled" : "Not yet run"}
+      </span>
+    );
+  }
+
   if (!eligible || tier === "none") {
     return (
       <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
         No DR{thresholdMin ? ` (${thresholdMin}m+)` : ""}
+      </span>
+    );
+  }
+
+  if (isCancelled) {
+    return (
+      <span className="inline-flex items-center rounded-full bg-[#C8102E]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]">
+        DR (Cancelled)
       </span>
     );
   }

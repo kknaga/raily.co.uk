@@ -207,7 +207,7 @@ export default async function RouteProfilePage({
           value={`${summary.delayRepayRatePct.toFixed(1)}%`}
           tone={summary.delayRepayRatePct >= 10 ? "warn" : "default"}
           barPct={summary.delayRepayRatePct}
-          subtext={`${summary.drEligibleRuns} qualifying · 15+:${summary.dr15Runs} · 30+:${summary.dr30Runs} · 60+:${summary.dr60Runs}`}
+          subtext={`${summary.drEligibleRuns} qualifying · 15+:${summary.dr15Runs} · 30+:${summary.dr30Runs} · 60+:${summary.dr60Runs}${summary.cancelledRuns + summary.partCancelledRuns > 0 ? ` · Canc:${summary.cancelledRuns + summary.partCancelledRuns}` : ""}`}
         />
         <MetricCard
           label="Typical Journey & Size"

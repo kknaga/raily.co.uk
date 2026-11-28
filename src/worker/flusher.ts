@@ -1,4 +1,4 @@
-import { and, eq, gte, ne, or, sql } from "drizzle-orm";
+import { and, eq, gte, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   consistAllocations,
@@ -8,6 +8,7 @@ import {
   workerHeartbeats,
 } from "@/db/schema";
 import type { ParsedConsistAllocation } from "@/lib/feeds/consist-parser";
+import { EXCLUDED_TOC_CODES, isExcludedToc } from "@/lib/rail/operators";
 import { buildRouteSlug, resolveStation } from "@/lib/rail/stations";
 import type {
   ActiveServiceState,
@@ -205,7 +206,7 @@ export function isValidServiceForDb(
   svc: Pick<ActiveServiceState, "stops" | "tocCode" | "originTiploc" | "destTiploc">,
 ): boolean {
   if (svc.stops.length < 2) return false;
-  if (svc.tocCode === "UNK") return false;
+  if (isExcludedToc(svc.tocCode)) return false;
   if (svc.originTiploc === svc.destTiploc && svc.stops.length < 3) return false;
   return true;
 }
@@ -544,9 +545,27 @@ export async function backfillConsistAllocations(): Promise<void> {
   await db.execute(sql`
     UPDATE service_runs sr
     SET
-      carriage_count = COALESCE(ca.carriage_count, sr.carriage_count),
-      total_seats = COALESCE(ca.total_seats, sr.total_seats),
-      total_length_mm = COALESCE(ca.total_length_mm, sr.total_length_mm),
+      carriage_count = CASE
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= 1250
+          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
+        THEN COALESCE(ca.carriage_count, sr.carriage_count)
+        ELSE sr.carriage_count
+      END,
+      total_seats = CASE
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= 1250
+          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
+        THEN COALESCE(ca.total_seats, sr.total_seats)
+        ELSE sr.total_seats
+      END,
+      total_length_mm = CASE
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= 1250
+          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
+        THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
+        ELSE sr.total_length_mm
+      END,
       fleet_id = COALESCE(ca.fleet_id, sr.fleet_id),
       train_class = COALESCE(ca.train_class, sr.train_class),
       unit_numbers = COALESCE(ca.unit_numbers, sr.unit_numbers),
@@ -576,9 +595,27 @@ export async function backfillConsistAllocations(): Promise<void> {
   await db.execute(sql`
     UPDATE service_runs sr
     SET
-      carriage_count = COALESCE(ca.carriage_count, sr.carriage_count),
-      total_seats = COALESCE(ca.total_seats, sr.total_seats),
-      total_length_mm = COALESCE(ca.total_length_mm, sr.total_length_mm),
+      carriage_count = CASE
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= 1250
+          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
+        THEN COALESCE(ca.carriage_count, sr.carriage_count)
+        ELSE sr.carriage_count
+      END,
+      total_seats = CASE
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= 1250
+          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
+        THEN COALESCE(ca.total_seats, sr.total_seats)
+        ELSE sr.total_seats
+      END,
+      total_length_mm = CASE
+        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+          AND COALESCE(ca.total_seats, 0) <= 1250
+          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
+        THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
+        ELSE sr.total_length_mm
+      END,
       fleet_id = COALESCE(ca.fleet_id, sr.fleet_id),
       train_class = COALESCE(ca.train_class, sr.train_class),
       unit_numbers = COALESCE(ca.unit_numbers, sr.unit_numbers),
@@ -629,7 +666,7 @@ export async function hydrateActiveServicesFromDb(
     .where(
       and(
         gte(serviceRuns.serviceDate, yesterday),
-        ne(serviceRuns.tocCode, "UNK"),
+        notInArray(serviceRuns.tocCode, [...EXCLUDED_TOC_CODES]),
         or(
           eq(serviceRuns.serviceDate, today),
           eq(serviceRuns.status, "scheduled"),

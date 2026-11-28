@@ -2,11 +2,14 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { consistAllocations, routes, serviceRuns, serviceStops } from "@/db/schema";
 import {
+  getTodayUkDateStr,
+  isExcludedToc,
   isLongDistanceOperator,
   LONG_DISTANCE_TOC_CODES,
   resolveOperator,
   type RailOperator,
 } from "@/lib/rail/operators";
+import { isPlausibleFormation } from "@/lib/rail/consist-validation";
 import { resolveReason } from "@/lib/rail/reasons";
 import {
   displayStationName,
@@ -19,6 +22,7 @@ import {
   computeRollupMetrics,
   getCutoffDateStr,
   mapRouteLeaderboardRow,
+  sqlExcludedTocs,
   type ReasonBreakdownRow,
   type RouteLeaderboardRow,
   type TimeWindow,
@@ -111,6 +115,8 @@ export async function getRouteProfile(
     if (!route) return null;
 
     const cutoff = getCutoffDateStr(window);
+    const today = getTodayUkDateStr();
+    const excludedTocs = sqlExcludedTocs();
 
     const [aggRes, classRes, runsRes, reverseRes, reasonRes] = await Promise.all([
       db.execute(sql`
@@ -120,7 +126,8 @@ export async function getRouteProfile(
             FROM daily_route_stats d2
             WHERE d2.route_id = ${route.id}
               AND d2.stat_date >= ${cutoff}
-              AND d2.toc_code <> 'UNK'
+              AND d2.stat_date <= ${today}
+              AND d2.toc_code NOT IN (${excludedTocs})
             GROUP BY d2.toc_code
             ORDER BY SUM(d2.total_runs) DESC
             LIMIT 1
@@ -150,13 +157,15 @@ export async function getRouteProfile(
         FROM daily_route_stats
         WHERE route_id = ${route.id}
           AND stat_date >= ${cutoff}
-          AND toc_code <> 'UNK'
+          AND stat_date <= ${today}
+          AND toc_code NOT IN (${excludedTocs})
       `),
       db.execute(sql`
         SELECT train_class, COUNT(*)::int AS cnt
         FROM service_runs
         WHERE route_id = ${route.id}
           AND service_date >= ${cutoff}
+          AND service_date <= ${today}
           AND train_class IS NOT NULL
         GROUP BY train_class
         ORDER BY cnt DESC
@@ -168,7 +177,8 @@ export async function getRouteProfile(
         .where(
           and(
             eq(serviceRuns.routeId, route.id),
-            sql`${serviceRuns.tocCode} <> 'UNK'`,
+            sql`${serviceRuns.serviceDate} <= ${today}`,
+            sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
           ),
         )
         .orderBy(desc(serviceRuns.serviceDate), desc(serviceRuns.scheduledDeparture))
@@ -191,7 +201,8 @@ export async function getRouteProfile(
         FROM service_runs
         WHERE route_id = ${route.id}
           AND service_date >= ${cutoff}
-          AND toc_code <> 'UNK'
+          AND service_date <= ${today}
+          AND toc_code NOT IN (${excludedTocs})
           AND COALESCE(late_reason_code, cancel_reason_code) IS NOT NULL
         GROUP BY COALESCE(late_reason_code, cancel_reason_code), CASE WHEN is_cancelled OR is_part_cancelled THEN 'cancel' ELSE 'late' END
         ORDER BY cnt DESC
@@ -540,6 +551,13 @@ export async function getTrainProfile(
       targetRun.isCancelled || targetRun.isPartCancelled
         ? targetRun.cancelReasonCode ?? targetRun.lateReasonCode
         : targetRun.lateReasonCode;
+    const hasPlausibleFormation = isPlausibleFormation({
+      carriageCount: targetRun.carriageCount,
+      totalSeats: targetRun.totalSeats,
+      totalLengthMm: targetRun.totalLengthMm,
+      tocCode: targetRun.tocCode,
+      trainClass: targetRun.trainClass,
+    });
 
     return {
       lookupKind,
@@ -573,10 +591,12 @@ export async function getTrainProfile(
         reasonCode,
         delayRepayTier: targetRun.delayRepayTier,
         delayRepayEligible: targetRun.delayRepayEligible,
-        carriageCount: targetRun.carriageCount,
-        totalSeats: targetRun.totalSeats,
-        totalLengthMm: targetRun.totalLengthMm,
-        totalWeightTonnes: consist?.totalWeightTonnes ?? null,
+        carriageCount: hasPlausibleFormation ? targetRun.carriageCount : null,
+        totalSeats: hasPlausibleFormation ? targetRun.totalSeats : null,
+        totalLengthMm: hasPlausibleFormation ? targetRun.totalLengthMm : null,
+        totalWeightTonnes: hasPlausibleFormation
+          ? (consist?.totalWeightTonnes ?? null)
+          : null,
         maxSpeedMph: consist?.maxSpeedMph ?? null,
         coreId: consist?.coreId ?? null,
         fleetId: targetRun.fleetId,
@@ -674,9 +694,10 @@ export async function getOperatorProfile(
   window: TimeWindow,
 ): Promise<OperatorProfileData | null> {
   const code = toc.trim().toUpperCase();
-  if (code === "UNK") return null;
+  if (isExcludedToc(code)) return null;
   const operator = resolveOperator(code);
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
 
   try {
     const [aggRes, delayedRes, punctualRes, reasonsRes] = await Promise.all([
@@ -702,6 +723,7 @@ export async function getOperatorProfile(
         FROM daily_operator_stats
         WHERE toc_code = ${code}
           AND stat_date >= ${cutoff}
+          AND stat_date <= ${today}
       `),
       db.execute(sql`
         SELECT
@@ -732,7 +754,7 @@ export async function getOperatorProfile(
           ROUND(AVG(d.avg_seats))::int AS avg_seats
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
-        WHERE d.toc_code = ${code} AND d.stat_date >= ${cutoff}
+        WHERE d.toc_code = ${code} AND d.stat_date >= ${cutoff} AND d.stat_date <= ${today}
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
         HAVING SUM(d.evaluated_runs) >= 1
         ORDER BY SUM(d.delayed_runs) DESC, SUM(d.total_delay_min) DESC
@@ -767,7 +789,7 @@ export async function getOperatorProfile(
           ROUND(AVG(d.avg_seats))::int AS avg_seats
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
-        WHERE d.toc_code = ${code} AND d.stat_date >= ${cutoff}
+        WHERE d.toc_code = ${code} AND d.stat_date >= ${cutoff} AND d.stat_date <= ${today}
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
         HAVING SUM(d.evaluated_runs) >= 1
         ORDER BY (SUM(d.ppm_runs)::float / GREATEST(SUM(d.evaluated_runs), 1)) DESC, SUM(d.evaluated_runs) DESC
@@ -781,6 +803,7 @@ export async function getOperatorProfile(
         FROM service_runs
         WHERE toc_code = ${code}
           AND service_date >= ${cutoff}
+          AND service_date <= ${today}
           AND COALESCE(late_reason_code, cancel_reason_code) IS NOT NULL
         GROUP BY COALESCE(late_reason_code, cancel_reason_code), CASE WHEN is_cancelled OR is_part_cancelled THEN 'cancel' ELSE 'late' END
         ORDER BY cnt DESC
@@ -932,6 +955,8 @@ export async function getStationProfile(
 
   const tiplocs = getTiplocsForStationCode(rawCode);
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
 
   try {
     const [statRes, routesRes, callsRes] = await Promise.all([
@@ -948,6 +973,7 @@ export async function getStationProfile(
         FROM daily_station_stats
         WHERE tiploc IN (${sql.join(tiplocs.map((t) => sql`${t}`), sql`, `)})
           AND stat_date >= ${cutoff}
+          AND stat_date <= ${today}
       `),
       db.execute(sql`
         SELECT
@@ -983,7 +1009,8 @@ export async function getStationProfile(
           OR r.dest_tiploc IN (${sql.join(tiplocs.map((t) => sql`${t}`), sql`, `)})
         )
           AND d.stat_date >= ${cutoff}
-          AND d.toc_code <> 'UNK'
+          AND d.stat_date <= ${today}
+          AND d.toc_code NOT IN (${excludedTocs})
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 25
@@ -1014,7 +1041,8 @@ export async function getStationProfile(
         INNER JOIN service_runs sr ON sr.rid = st.rid
         LEFT JOIN routes r ON r.id = sr.route_id
         WHERE st.tiploc IN (${sql.join(tiplocs.map((t) => sql`${t}`), sql`, `)})
-          AND sr.toc_code <> 'UNK'
+          AND st.service_date <= ${today}
+          AND sr.toc_code NOT IN (${excludedTocs})
         ORDER BY st.service_date DESC, COALESCE(st.scheduled_dep, st.scheduled_arr) DESC NULLS LAST
         LIMIT 25
       `),
@@ -1160,6 +1188,8 @@ export async function getTrainClassProfile(
 ): Promise<TrainClassProfileData | null> {
   const cleanSlug = decodeURIComponent(slug).trim().toLowerCase();
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
 
   try {
     const classNamesRes = await db.execute(sql`
@@ -1204,16 +1234,17 @@ export async function getTrainClassProfile(
           (
             SELECT COALESCE(jsonb_agg(DISTINCT f), '[]'::jsonb)
             FROM daily_fleet_stats df2, jsonb_array_elements_text(df2.fleet_ids) f
-            WHERE df2.train_class = ${matchedClass} AND df2.stat_date >= ${cutoff}
+            WHERE df2.train_class = ${matchedClass} AND df2.stat_date >= ${cutoff} AND df2.stat_date <= ${today}
           ) AS fleet_ids,
           (
             SELECT COALESCE(jsonb_agg(DISTINCT t), '[]'::jsonb)
             FROM daily_fleet_stats df3, jsonb_array_elements_text(df3.toc_codes) t
-            WHERE df3.train_class = ${matchedClass} AND df3.stat_date >= ${cutoff}
+            WHERE df3.train_class = ${matchedClass} AND df3.stat_date >= ${cutoff} AND df3.stat_date <= ${today}
           ) AS toc_codes
         FROM daily_fleet_stats
         WHERE train_class = ${matchedClass}
           AND stat_date >= ${cutoff}
+          AND stat_date <= ${today}
       `),
       db.execute(sql`
         SELECT
@@ -1245,13 +1276,14 @@ export async function getTrainClassProfile(
           COUNT(*) FILTER (WHERE sr.delay_repay_eligible)::int AS dr_eligible_runs,
           ROUND(AVG(sr.actual_duration_min) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_duration_min > 0))::int AS avg_duration_min,
           ROUND(AVG(sr.scheduled_duration_min) FILTER (WHERE sr.scheduled_duration_min > 0))::int AS avg_scheduled_duration_min,
-          ROUND(AVG(sr.carriage_count))::int AS avg_carriages,
-          ROUND(AVG(sr.total_seats))::int AS avg_seats
+          ROUND(AVG(sr.carriage_count) FILTER (WHERE sr.carriage_count BETWEEN 1 AND 18 AND COALESCE(sr.total_seats, 0) <= 1250))::int AS avg_carriages,
+          ROUND(AVG(sr.total_seats) FILTER (WHERE sr.carriage_count BETWEEN 1 AND 18 AND sr.total_seats BETWEEN 1 AND 1250))::int AS avg_seats
         FROM service_runs sr
         INNER JOIN routes r ON r.id = sr.route_id
         WHERE sr.train_class = ${matchedClass}
           AND sr.service_date >= ${cutoff}
-          AND sr.toc_code <> 'UNK'
+          AND sr.service_date <= ${today}
+          AND sr.toc_code NOT IN (${excludedTocs})
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
         ORDER BY COUNT(*) DESC
         LIMIT 20
@@ -1265,7 +1297,8 @@ export async function getTrainClassProfile(
         FROM service_runs sr
         LEFT JOIN routes r ON r.id = sr.route_id
         WHERE sr.train_class = ${matchedClass}
-          AND sr.toc_code <> 'UNK'
+          AND sr.service_date <= ${today}
+          AND sr.toc_code NOT IN (${excludedTocs})
         ORDER BY sr.service_date DESC, sr.scheduled_departure DESC NULLS LAST
         LIMIT 25
       `),

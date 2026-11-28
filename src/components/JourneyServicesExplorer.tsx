@@ -197,8 +197,10 @@ export function JourneyServicesExplorer({
             tier={r.delayRepayTier}
             eligible={r.delayRepayEligible}
             thresholdMin={r.delayRepayThresholdMin}
+            isCancelled={r.isCancelled || r.isPartCancelled}
+            isFuture={r.isFuture}
           />
-          {r.delayRepayEligible ? (
+          {r.delayRepayEligible && !r.isFuture ? (
             <a
               href={r.claimUrl}
               target="_blank"

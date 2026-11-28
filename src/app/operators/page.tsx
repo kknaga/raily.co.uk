@@ -22,7 +22,9 @@ export default async function OperatorsPage({
 }) {
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
-  const operators = await getOperatorLeaderboard(window, "punctual");
+  const operators = await getOperatorLeaderboard(window, "punctual", {
+    includeLowSample: true,
+  });
   const directory = getCanonicalOperators();
 
   return (

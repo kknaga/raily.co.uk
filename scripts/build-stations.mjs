@@ -21,6 +21,32 @@ const CURATED_TIPLOCS = {
   WATRLMN: { name: "London Waterloo", crs: "WAT" },
 };
 
+/**
+ * Unconditional overrides for split-platform / multi-section terminal TIPLOCs
+ * that CORPUS leaves without a CRS or under sub-location pseudo-CRS codes.
+ */
+const TIPLOC_OVERRIDES = {
+  WATRLMN: { name: "London Waterloo", crs: "WAT" },
+  WATRLOW: { name: "London Waterloo", crs: "WAT" },
+  WATR: { name: "London Waterloo", crs: "WAT" },
+  VICTRIC: { name: "London Victoria", crs: "VIC" },
+  VICTRIE: { name: "London Victoria", crs: "VIC" },
+  LNDNBDC: { name: "London Bridge", crs: "LBG" },
+  LNDNBDE: { name: "London Bridge", crs: "LBG" },
+  CLPHMJC: { name: "Clapham Junction", crs: "CLJ" },
+  CLPHMJM: { name: "Clapham Junction", crs: "CLJ" },
+  CLPHMJW: { name: "Clapham Junction", crs: "CLJ" },
+  CLPHMJ1: { name: "Clapham Junction", crs: "CLJ" },
+  CLPHMJ2: { name: "Clapham Junction", crs: "CLJ" },
+  VAUXHLM: { name: "Vauxhall", crs: "VXH" },
+  VAUXHLW: { name: "Vauxhall", crs: "VXH" },
+  STPADOM: { name: "London St Pancras International", crs: "STP" },
+  STPXBOX: { name: "London St Pancras International", crs: "STP" },
+  FNTLSR: { name: "Farringdon", crs: "ZFD" },
+  PADTLL: { name: "London Paddington", crs: "PAD" },
+  LIVSTLL: { name: "London Liverpool Street", crs: "LST" },
+};
+
 const LOWERCASE_WORDS = new Set([
   "of",
   "on",
@@ -181,6 +207,11 @@ async function main() {
     if (!stations[tiploc]) {
       stations[tiploc] = entry;
     }
+  }
+
+  // 4. Apply unconditional London hub / split-station TIPLOC overrides
+  for (const [tiploc, entry] of Object.entries(TIPLOC_OVERRIDES)) {
+    stations[tiploc] = entry;
   }
 
   // Sort deterministically and write compact JSON

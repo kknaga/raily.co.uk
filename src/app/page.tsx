@@ -30,6 +30,7 @@ import {
   getStationFrequencyLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { isFutureService } from "@/lib/rail/operators";
 
 export const dynamic = "force-dynamic";
 
@@ -343,71 +344,80 @@ export default async function HomePage({
 
           <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             <ul className="divide-y divide-[var(--border-subtle)]">
-              {latestDisruptions.map((d) => (
-                <li
-                  key={d.rid}
-                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-[var(--bg-subtle)]/45"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                    <OperatorLogo tocCode={d.tocCode} size="sm" />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <Link
-                          href={`/train/${encodeURIComponent(d.rid)}`}
-                          className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
-                        >
-                          {formatTimeHm(d.scheduledDeparture)}
-                        </Link>
-                        {d.routeSlug ? (
+              {latestDisruptions.map((d) => {
+                const isFuture = isFutureService(
+                  d.serviceDate,
+                  d.scheduledDeparture,
+                );
+                const isCancelled = d.isCancelled || d.isPartCancelled;
+                return (
+                  <li
+                    key={d.rid}
+                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-[var(--bg-subtle)]/45"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                      <OperatorLogo tocCode={d.tocCode} size="sm" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
                           <Link
-                            href={`/route/${d.routeSlug}`}
-                            className="truncate font-medium text-[var(--text-primary)] hover:underline"
+                            href={`/train/${encodeURIComponent(d.rid)}`}
+                            className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
                           >
-                            {d.originName} → {d.destName}
+                            {formatTimeHm(d.scheduledDeparture)}
                           </Link>
-                        ) : (
-                          <span className="truncate font-medium text-[var(--text-primary)]">
-                            {d.originName} → {d.destName}
-                          </span>
-                        )}
+                          {d.routeSlug ? (
+                            <Link
+                              href={`/route/${d.routeSlug}`}
+                              className="truncate font-medium text-[var(--text-primary)] hover:underline"
+                            >
+                              {d.originName} → {d.destName}
+                            </Link>
+                          ) : (
+                            <span className="truncate font-medium text-[var(--text-primary)]">
+                              {d.originName} → {d.destName}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {d.serviceDate} ·{" "}
+                          <Link
+                            href={`/operator/${d.tocCode}`}
+                            className="hover:text-[var(--text-primary)]"
+                          >
+                            {d.operatorShortName}
+                          </Link>
+                          {d.trainClass ? ` · ${d.trainClass}` : ""}
+                          {d.reasonText ? ` · ${d.reasonText}` : ""}
+                        </p>
                       </div>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {d.serviceDate} ·{" "}
-                        <Link
-                          href={`/operator/${d.tocCode}`}
-                          className="hover:text-[var(--text-primary)]"
-                        >
-                          {d.operatorShortName}
-                        </Link>
-                        {d.trainClass ? ` · ${d.trainClass}` : ""}
-                        {d.reasonText ? ` · ${d.reasonText}` : ""}
-                      </p>
                     </div>
-                  </div>
 
-                  <div className="flex shrink-0 items-center gap-2.5">
-                    <StatusBadge
-                      delayMin={d.delayMin}
-                      isCancelled={d.isCancelled}
-                      isPartCancelled={d.isPartCancelled}
-                    />
-                    <DelayRepayBadge
-                      tier={d.delayRepayTier}
-                      eligible={d.delayRepayEligible}
-                    />
-                    {d.delayRepayEligible ? (
-                      <a
-                        href={d.claimUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="hidden rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:inline-flex"
-                      >
-                        Claim
-                      </a>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <StatusBadge
+                        delayMin={d.delayMin}
+                        isCancelled={d.isCancelled}
+                        isPartCancelled={d.isPartCancelled}
+                      />
+                      <DelayRepayBadge
+                        tier={d.delayRepayTier}
+                        eligible={d.delayRepayEligible}
+                        isCancelled={isCancelled}
+                        isFuture={isFuture}
+                      />
+                      {d.delayRepayEligible && !isFuture ? (
+                        <a
+                          href={d.claimUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hidden rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:inline-flex"
+                        >
+                          Claim
+                        </a>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </section>
@@ -503,8 +513,9 @@ export default async function HomePage({
             ) : (
               delayRepayRoutes.map((r, idx) => {
                 const eligiblePct = Math.round(
-                  (r.drEligibleRuns / Math.max(r.totalRuns, 1)) * 100,
+                  (r.drEligibleRuns / Math.max(r.evaluatedRuns, 1)) * 100,
                 );
+                const cancelledTotal = r.cancelledRuns + r.partCancelledRuns;
                 return (
                   <div
                     key={r.routeId}
@@ -526,13 +537,14 @@ export default async function HomePage({
                           <span>
                             {r.operatorShortName} · 15+: {r.dr15Runs} · 30+:{" "}
                             {r.dr30Runs} · 60+: {r.dr60Runs}
+                            {cancelledTotal > 0 ? ` · Canc: ${cancelledTotal}` : ""}
                           </span>
                         </p>
                       </div>
                     </div>
                     <div className="shrink-0 text-right tabular-nums">
                       <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
-                        {r.drEligibleRuns.toLocaleString()} claims
+                        {r.drEligibleRuns.toLocaleString()} eligible
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
                         {eligiblePct}% of runs
@@ -777,7 +789,7 @@ export default async function HomePage({
           <ul className="mt-4 space-y-3 text-xs">
             {busiestStations.slice(0, 4).map((s) => (
               <li
-                key={s.tiploc}
+                key={s.crs ?? s.tiploc}
                 className="flex items-center justify-between gap-2"
               >
                 <Link

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { effectiveStationCrsSql } from "@/lib/queries/leaderboards";
+import { getTodayUkDateStr } from "@/lib/rail/operators";
 import { getStationMatchRank, searchStations } from "@/lib/rail/stations";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +20,19 @@ async function getStationVolumeMap(): Promise<Map<string, number>> {
   }
 
   const volumes = new Map<string, number>();
+  const crsExpr = effectiveStationCrsSql();
+  const today = getTodayUkDateStr();
   try {
     const res = await db.execute(sql`
-      SELECT crs, SUM(total_calls)::int AS calls
-      FROM daily_station_stats
-      WHERE crs IS NOT NULL
-      GROUP BY crs
+      WITH station_rows AS (
+        SELECT ${crsExpr} AS effective_crs, total_calls
+        FROM daily_station_stats
+        WHERE stat_date <= ${today}
+      )
+      SELECT effective_crs AS crs, SUM(total_calls)::int AS calls
+      FROM station_rows
+      WHERE effective_crs IS NOT NULL
+      GROUP BY effective_crs
     `);
     for (const row of res.rows as Array<{ crs: string; calls: number }>) {
       if (row.crs) {

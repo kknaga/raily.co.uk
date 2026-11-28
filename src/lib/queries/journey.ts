@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   computeDelayRepay,
+  isFutureService,
   isLongDistanceOperator,
   resolveOperator,
   type DelayRepayTier,
@@ -14,7 +15,7 @@ import {
   resolveStation,
   resolveStationFromQuery,
 } from "@/lib/rail/stations";
-import { getCutoffDateStr, type TimeWindow } from "./leaderboards";
+import { getCutoffDateStr, sqlExcludedTocs, type TimeWindow } from "./leaderboards";
 
 export interface JourneyStationRef {
   code: string;
@@ -55,6 +56,7 @@ export interface JourneyServiceRow {
   carriageCount: number | null;
   totalSeats: number | null;
   status: string;
+  isFuture?: boolean;
 }
 
 export interface JourneyOperatorSummary {
@@ -325,6 +327,7 @@ export async function getJourneyLookup({
   let exactRouteSlug: string | null = null;
   const services: JourneyServiceRow[] = [];
 
+  const excludedTocs = sqlExcludedTocs();
   try {
     const [routeRes, callsRes] = await Promise.all([
       db.execute(sql`
@@ -376,7 +379,7 @@ export async function getJourneyLookup({
           WHERE s1.tiploc IN (${fromTiplocSql})
             AND s2.tiploc IN (${toTiplocSql})
             AND ${dateFilterSql}
-            AND sr.toc_code <> 'UNK'
+            AND sr.toc_code NOT IN (${excludedTocs})
           ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
         )
         SELECT *
@@ -469,6 +472,7 @@ export async function getJourneyLookup({
           row.carriage_count != null ? Number(row.carriage_count) : null,
         totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
         status: String(row.status ?? "scheduled"),
+        isFuture: isFutureService(String(row.service_date), scheduledDeparture),
       });
     }
   } catch {

@@ -1,9 +1,19 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { workerHeartbeats } from "@/db/schema";
-import { resolveOperator } from "@/lib/rail/operators";
+import { isPlausibleFormation } from "@/lib/rail/consist-validation";
+import {
+  EXCLUDED_TOC_CODES,
+  getTodayUkDateStr,
+  resolveOperator,
+} from "@/lib/rail/operators";
 import { resolveReason } from "@/lib/rail/reasons";
-import { displayStationName, resolveStation } from "@/lib/rail/stations";
+import {
+  displayStationName,
+  resolveStation,
+  resolveStationByCode,
+  TIPLOC_OVERRIDES,
+} from "@/lib/rail/stations";
 
 export type TimeWindow = "24h" | "7d" | "30d" | "90d";
 
@@ -31,7 +41,22 @@ export function windowToDays(window: TimeWindow): number {
 export function getCutoffDateStr(window: TimeWindow): string {
   const days = windowToDays(window);
   const d = new Date(Date.now() - (days - 1) * 86_400_000);
-  return d.toISOString().slice(0, 10);
+  return getTodayUkDateStr(d);
+}
+
+export function sqlExcludedTocs(): SQL {
+  return sql.join(
+    EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
+    sql`, `,
+  );
+}
+
+export function effectiveStationCrsSql(columnRef: SQL = sql`tiploc`, crsRef: SQL = sql`crs`): SQL {
+  const whenClauses = Object.entries(TIPLOC_OVERRIDES)
+    .filter(([, entry]) => Boolean(entry.crs))
+    .map(([tiploc, entry]) => sql`WHEN ${columnRef} = ${tiploc} THEN ${entry.crs}`);
+  if (whenClauses.length === 0) return crsRef;
+  return sql`CASE ${sql.join(whenClauses, sql` `)} ELSE ${crsRef} END`;
 }
 
 export interface RollupCountInputs {
@@ -177,6 +202,7 @@ export interface OperatorLeaderboardRow {
   drEligibleRuns: number;
   loadingReportedRuns: number;
   avgLoadingPct: number | null;
+  isLowSample: boolean;
 }
 
 export interface DelayedServiceRow {
@@ -292,19 +318,53 @@ export interface StationFrequencyRow {
   cancelledCalls: number;
 }
 
-async function getAdaptiveMinRuns(): Promise<number> {
+export function computeAdaptiveOperatorMinRuns(
+  networkEvaluatedRuns: number,
+  window: TimeWindow,
+): number {
+  if (networkEvaluatedRuns < 400) return 1;
+  if (networkEvaluatedRuns < 2500) return 5;
+  return window === "24h" ? 15 : 25;
+}
+
+async function getNetworkEvaluatedRuns(
+  cutoff: string,
+  today: string,
+): Promise<number> {
+  const excludedTocs = sqlExcludedTocs();
   try {
     const res = await db.execute(sql`
       SELECT COALESCE(SUM(evaluated_runs), 0)::int AS total
       FROM daily_operator_stats
-      WHERE toc_code <> 'UNK'
+      WHERE stat_date >= ${cutoff}
+        AND stat_date <= ${today}
+        AND toc_code NOT IN (${excludedTocs})
+    `);
+    return Number(
+      (res.rows[0] as { total?: number } | undefined)?.total ?? 0,
+    );
+  } catch {
+    return 0;
+  }
+}
+
+async function getAdaptiveMinRuns(window: TimeWindow = "7d"): Promise<number> {
+  try {
+    const today = getTodayUkDateStr();
+    const excludedTocs = sqlExcludedTocs();
+    const res = await db.execute(sql`
+      SELECT COALESCE(SUM(evaluated_runs), 0)::int AS total
+      FROM daily_operator_stats
+      WHERE stat_date <= ${today}
+        AND toc_code NOT IN (${excludedTocs})
     `);
     const total = Number(
       (res.rows[0] as { total?: number } | undefined)?.total ?? 0,
     );
     if (total < 400) return 1;
     if (total < 2500) return 3;
-    return 5;
+    if (window === "24h") return 5;
+    return total >= 10_000 ? 10 : 5;
   } catch {
     return 1;
   }
@@ -331,6 +391,8 @@ export async function getNetworkSummary(
   window: TimeWindow,
 ): Promise<NetworkSummary> {
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
   try {
     const [aggRes, routeCountRes] = await Promise.all([
       db.execute(sql`
@@ -350,13 +412,15 @@ export async function getNetworkSummary(
           MAX(stat_date) AS latest_date
         FROM daily_operator_stats
         WHERE stat_date >= ${cutoff}
-          AND toc_code <> 'UNK'
+          AND stat_date <= ${today}
+          AND toc_code NOT IN (${excludedTocs})
       `),
       db.execute(sql`
         SELECT COUNT(DISTINCT route_id)::int AS active_routes
         FROM daily_route_stats
         WHERE stat_date >= ${cutoff}
-          AND toc_code <> 'UNK'
+          AND stat_date <= ${today}
+          AND toc_code NOT IN (${excludedTocs})
       `),
     ]);
 
@@ -434,7 +498,9 @@ export async function getRouteLeaderboard(
   limit = 50,
 ): Promise<RouteLeaderboardRow[]> {
   const cutoff = getCutoffDateStr(window);
-  const minRuns = await getAdaptiveMinRuns();
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
+  const minRuns = await getAdaptiveMinRuns(window);
 
   const orderSql =
     sortBy === "avg_delay"
@@ -488,7 +554,8 @@ export async function getRouteLeaderboard(
       FROM daily_route_stats d
       INNER JOIN routes r ON r.id = d.route_id
       WHERE d.stat_date >= ${cutoff}
-        AND d.toc_code <> 'UNK'
+        AND d.stat_date <= ${today}
+        AND d.toc_code NOT IN (${excludedTocs})
       GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
       HAVING SUM(d.evaluated_runs) >= ${minRuns}
       ${orderSql}
@@ -579,17 +646,34 @@ export function mapRouteLeaderboardRow(
 export async function getOperatorLeaderboard(
   window: TimeWindow,
   sortBy: "punctual" | "cancelled" | "delayed" | "delay_repay",
+  options?: { includeLowSample?: boolean; minRuns?: number },
 ): Promise<OperatorLeaderboardRow[]> {
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
+  const includeLowSample = Boolean(options?.includeLowSample);
+  const networkEvaluated =
+    options?.minRuns != null
+      ? 0
+      : await getNetworkEvaluatedRuns(cutoff, today);
+  const minRuns =
+    options?.minRuns ?? computeAdaptiveOperatorMinRuns(networkEvaluated, window);
+  const havingMinRuns =
+    !includeLowSample && sortBy !== "delay_repay" ? minRuns : 1;
+
+  const baseOrderSql =
+    sortBy === "cancelled"
+      ? sql`((SUM(cancelled_runs) + 0.5 * SUM(part_cancelled_runs))::float / GREATEST(SUM(evaluated_runs), 1)) DESC, SUM(cancelled_runs) DESC`
+      : sortBy === "delayed"
+        ? sql`(SUM(total_delay_min)::float / GREATEST(SUM(completed_runs), 1)) DESC`
+        : sortBy === "delay_repay"
+          ? sql`SUM(dr_eligible_runs) DESC`
+          : sql`(SUM(ppm_runs)::float / GREATEST(SUM(evaluated_runs), 1)) DESC, SUM(evaluated_runs) DESC`;
 
   const orderSql =
-    sortBy === "cancelled"
-      ? sql`ORDER BY ((SUM(cancelled_runs) + 0.5 * SUM(part_cancelled_runs))::float / GREATEST(SUM(evaluated_runs), 1)) DESC, SUM(cancelled_runs) DESC`
-      : sortBy === "delayed"
-        ? sql`ORDER BY (SUM(total_delay_min)::float / GREATEST(SUM(completed_runs), 1)) DESC`
-        : sortBy === "delay_repay"
-          ? sql`ORDER BY SUM(dr_eligible_runs) DESC`
-          : sql`ORDER BY (SUM(ppm_runs)::float / GREATEST(SUM(evaluated_runs), 1)) DESC, SUM(evaluated_runs) DESC`;
+    includeLowSample && sortBy !== "delay_repay"
+      ? sql`ORDER BY CASE WHEN SUM(evaluated_runs) >= ${minRuns} THEN 0 ELSE 1 END ASC, ${baseOrderSql}`
+      : sql`ORDER BY ${baseOrderSql}`;
 
   try {
     const res = await db.execute(sql`
@@ -615,9 +699,10 @@ export async function getOperatorLeaderboard(
         ROUND(AVG(avg_loading_pct))::int AS avg_loading_pct
       FROM daily_operator_stats
       WHERE stat_date >= ${cutoff}
-        AND toc_code <> 'UNK'
+        AND stat_date <= ${today}
+        AND toc_code NOT IN (${excludedTocs})
       GROUP BY toc_code
-      HAVING SUM(evaluated_runs) >= 1
+      HAVING SUM(evaluated_runs) >= ${havingMinRuns}
       ${orderSql}
     `);
 
@@ -671,6 +756,7 @@ export async function getOperatorLeaderboard(
         loadingReportedRuns: Number(row.loading_reported_runs ?? 0),
         avgLoadingPct:
           row.avg_loading_pct != null ? Number(row.avg_loading_pct) : null,
+        isLowSample: evaluatedRuns < minRuns,
       };
     });
   } catch {
@@ -683,6 +769,8 @@ export async function getMostDelayedServices(
   limit = 25,
 ): Promise<DelayedServiceRow[]> {
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
   try {
     const res = await db.execute(sql`
       SELECT
@@ -708,7 +796,8 @@ export async function getMostDelayedServices(
       FROM service_runs sr
       LEFT JOIN routes r ON r.id = sr.route_id
       WHERE sr.service_date >= ${cutoff}
-        AND sr.toc_code <> 'UNK'
+        AND sr.service_date <= ${today}
+        AND sr.toc_code NOT IN (${excludedTocs})
         AND sr.actual_arrival IS NOT NULL
         AND sr.delay_min IS NOT NULL
         AND sr.delay_min > 0
@@ -761,6 +850,8 @@ export async function getReasonBreakdown(
   limit = 15,
 ): Promise<ReasonBreakdownRow[]> {
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
   try {
     const res =
       kind === "cancel"
@@ -768,7 +859,8 @@ export async function getReasonBreakdown(
             SELECT cancel_reason_code AS code, COUNT(*)::int AS cnt
             FROM service_runs
             WHERE service_date >= ${cutoff}
-              AND toc_code <> 'UNK'
+              AND service_date <= ${today}
+              AND toc_code NOT IN (${excludedTocs})
               AND cancel_reason_code IS NOT NULL
               AND (is_cancelled OR is_part_cancelled)
             GROUP BY cancel_reason_code
@@ -779,7 +871,8 @@ export async function getReasonBreakdown(
             SELECT late_reason_code AS code, COUNT(*)::int AS cnt
             FROM service_runs
             WHERE service_date >= ${cutoff}
-              AND toc_code <> 'UNK'
+              AND service_date <= ${today}
+              AND toc_code NOT IN (${excludedTocs})
               AND late_reason_code IS NOT NULL
               AND actual_arrival IS NOT NULL
               AND COALESCE(delay_min, 0) > 0
@@ -822,7 +915,9 @@ export async function getJourneyDurationLeaderboard(
   limit = 25,
 ): Promise<JourneyDurationRow[]> {
   const cutoff = getCutoffDateStr(window);
-  const minRuns = await getAdaptiveMinRuns();
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
+  const minRuns = await getAdaptiveMinRuns(window);
   const orderSql =
     direction === "longest"
       ? sql`ORDER BY COALESCE(ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int, ROUND(AVG(d.avg_scheduled_duration_min))::int) DESC, MAX(d.max_duration_min) DESC`
@@ -857,7 +952,8 @@ export async function getJourneyDurationLeaderboard(
       FROM daily_route_stats d
       INNER JOIN routes r ON r.id = d.route_id
       WHERE d.stat_date >= ${cutoff}
-        AND d.toc_code <> 'UNK'
+        AND d.stat_date <= ${today}
+        AND d.toc_code NOT IN (${excludedTocs})
         AND (d.duration_runs > 0 OR d.avg_scheduled_duration_min > 0)
         ${circularFilter}
       GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
@@ -909,6 +1005,8 @@ export async function getTrainSizeLeaderboard(
   limit = 20,
 ): Promise<TrainSizeRow[]> {
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
 
   try {
     const res = await db.execute(sql`
@@ -931,37 +1029,49 @@ export async function getTrainSizeLeaderboard(
       FROM service_runs sr
       LEFT JOIN routes r ON r.id = sr.route_id
       WHERE sr.service_date >= ${cutoff}
-        AND sr.toc_code <> 'UNK'
+        AND sr.service_date <= ${today}
+        AND sr.toc_code NOT IN (${excludedTocs})
         AND sr.carriage_count IS NOT NULL
-        AND sr.carriage_count > 0
+        AND sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 18 WHEN sr.toc_code = 'CS' THEN 16 ELSE 12 END)
+        AND COALESCE(sr.total_seats, 0) <= 1250
       ORDER BY sr.uid, sr.carriage_count, sr.total_seats, sr.service_date DESC
     `);
 
-    const rows = (res.rows as Array<Record<string, unknown>>).map((row) => {
-      const tocCode = String(row.toc_code ?? "UNK");
-      const op = resolveOperator(tocCode);
-      const originTiploc = String(row.origin_tiploc ?? "");
-      const destTiploc = String(row.dest_tiploc ?? "");
-      return {
-        rid: String(row.rid),
-        uid: String(row.uid),
-        headcode: row.headcode ? String(row.headcode) : null,
-        serviceDate: String(row.service_date),
-        tocCode,
-        operatorShortName: op.shortName,
-        routeSlug: row.route_slug ? String(row.route_slug) : null,
-        originName: displayStationName(originTiploc, row.origin_name),
-        destName: displayStationName(destTiploc, row.dest_name),
-        carriageCount: Number(row.carriage_count),
-        totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
-        totalLengthMm:
-          row.total_length_mm != null ? Number(row.total_length_mm) : null,
-        trainClass: row.train_class ? String(row.train_class) : null,
-        unitNumbers: Array.isArray(row.unit_numbers)
-          ? (row.unit_numbers as string[])
-          : [],
-      };
-    });
+    const rows = (res.rows as Array<Record<string, unknown>>)
+      .map((row) => {
+        const tocCode = String(row.toc_code ?? "UNK");
+        const op = resolveOperator(tocCode);
+        const originTiploc = String(row.origin_tiploc ?? "");
+        const destTiploc = String(row.dest_tiploc ?? "");
+        return {
+          rid: String(row.rid),
+          uid: String(row.uid),
+          headcode: row.headcode ? String(row.headcode) : null,
+          serviceDate: String(row.service_date),
+          tocCode,
+          operatorShortName: op.shortName,
+          routeSlug: row.route_slug ? String(row.route_slug) : null,
+          originName: displayStationName(originTiploc, row.origin_name),
+          destName: displayStationName(destTiploc, row.dest_name),
+          carriageCount: Number(row.carriage_count),
+          totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
+          totalLengthMm:
+            row.total_length_mm != null ? Number(row.total_length_mm) : null,
+          trainClass: row.train_class ? String(row.train_class) : null,
+          unitNumbers: Array.isArray(row.unit_numbers)
+            ? (row.unit_numbers as string[])
+            : [],
+        };
+      })
+      .filter((r) =>
+        isPlausibleFormation({
+          carriageCount: r.carriageCount,
+          totalSeats: r.totalSeats,
+          totalLengthMm: r.totalLengthMm,
+          tocCode: r.tocCode,
+          trainClass: r.trainClass,
+        }),
+      );
 
     rows.sort((a, b) => {
       const carDiff =
@@ -984,6 +1094,7 @@ export async function getFleetReliabilityLeaderboard(
   window: TimeWindow,
 ): Promise<FleetReliabilityRow[]> {
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
   try {
     const res = await db.execute(sql`
       SELECT
@@ -1005,15 +1116,16 @@ export async function getFleetReliabilityLeaderboard(
         (
           SELECT COALESCE(jsonb_agg(DISTINCT f), '[]'::jsonb)
           FROM daily_fleet_stats df2, jsonb_array_elements_text(df2.fleet_ids) f
-          WHERE df2.train_class = d.train_class AND df2.stat_date >= ${cutoff}
+          WHERE df2.train_class = d.train_class AND df2.stat_date >= ${cutoff} AND df2.stat_date <= ${today}
         ) AS fleet_ids,
         (
           SELECT COALESCE(jsonb_agg(DISTINCT t), '[]'::jsonb)
           FROM daily_fleet_stats df3, jsonb_array_elements_text(df3.toc_codes) t
-          WHERE df3.train_class = d.train_class AND df3.stat_date >= ${cutoff}
+          WHERE df3.train_class = d.train_class AND df3.stat_date >= ${cutoff} AND df3.stat_date <= ${today}
         ) AS toc_codes
       FROM daily_fleet_stats d
       WHERE stat_date >= ${cutoff}
+        AND stat_date <= ${today}
       GROUP BY train_class
       ORDER BY SUM(total_runs) DESC
     `);
@@ -1073,6 +1185,7 @@ export async function getFleetReliabilityLeaderboard(
 export async function getLiveLoadingServices(
   limit = 50,
 ): Promise<LiveLoadingRow[]> {
+  const excludedTocs = sqlExcludedTocs();
   try {
     const res = await db.execute(sql`
       SELECT
@@ -1095,7 +1208,7 @@ export async function getLiveLoadingServices(
       FROM service_runs sr
       LEFT JOIN routes r ON r.id = sr.route_id
       WHERE sr.live_loading_pct IS NOT NULL
-        AND sr.toc_code <> 'UNK'
+        AND sr.toc_code NOT IN (${excludedTocs})
       ORDER BY sr.live_loading_updated_at DESC NULLS LAST, sr.live_loading_pct DESC
       LIMIT ${limit}
     `);
@@ -1146,46 +1259,81 @@ export async function getStationFrequencyLeaderboard(
   limit = 40,
 ): Promise<StationFrequencyRow[]> {
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
   const days = windowToDays(window);
+  const crsExpr = effectiveStationCrsSql();
   const orderSql =
     direction === "busiest"
-      ? sql`ORDER BY SUM(total_calls) DESC`
-      : sql`ORDER BY SUM(total_calls) ASC, station_name ASC`;
+      ? sql`ORDER BY SUM(total_calls) DESC, effective_crs ASC`
+      : sql`ORDER BY SUM(total_calls) ASC, effective_crs ASC`;
 
   try {
-    const res = await db.execute(sql`
-      SELECT
-        tiploc,
-        MAX(station_name) AS station_name,
-        MAX(crs) AS crs,
-        SUM(total_calls)::int AS total_calls,
-        SUM(origin_count)::int AS origin_count,
-        SUM(dest_count)::int AS dest_count,
-        SUM(delayed_calls)::int AS delayed_calls,
-        SUM(total_delay_min)::int AS total_delay_min,
-        SUM(cancelled_calls)::int AS cancelled_calls,
-        COUNT(DISTINCT stat_date)::int AS active_days
-      FROM daily_station_stats
-      WHERE stat_date >= ${cutoff}
-        AND crs IS NOT NULL
-      GROUP BY tiploc
-      HAVING SUM(total_calls) > 0
-      ${orderSql}
-      LIMIT ${limit}
-    `);
+    const [activeDaysRes, res] = await Promise.all([
+      db.execute(sql`
+        SELECT COUNT(DISTINCT stat_date)::int AS active_days
+        FROM daily_station_stats
+        WHERE stat_date >= ${cutoff}
+          AND stat_date <= ${today}
+      `),
+      db.execute(sql`
+        WITH station_rows AS (
+          SELECT
+            tiploc,
+            ${crsExpr} AS effective_crs,
+            total_calls,
+            origin_count,
+            dest_count,
+            delayed_calls,
+            total_delay_min,
+            cancelled_calls
+          FROM daily_station_stats
+          WHERE stat_date >= ${cutoff}
+            AND stat_date <= ${today}
+        )
+        SELECT
+          effective_crs AS crs,
+          (ARRAY_AGG(tiploc ORDER BY total_calls DESC))[1] AS tiploc,
+          SUM(total_calls)::int AS total_calls,
+          SUM(origin_count)::int AS origin_count,
+          SUM(dest_count)::int AS dest_count,
+          SUM(delayed_calls)::int AS delayed_calls,
+          SUM(total_delay_min)::int AS total_delay_min,
+          SUM(cancelled_calls)::int AS cancelled_calls
+        FROM station_rows
+        WHERE effective_crs IS NOT NULL
+          AND LEFT(effective_crs, 1) <> 'X'
+        GROUP BY effective_crs
+        HAVING SUM(total_calls) > 0
+        ${orderSql}
+        LIMIT ${limit}
+      `),
+    ]);
+
+    const windowActiveDays = Math.min(
+      days,
+      Math.max(
+        Number(
+          (activeDaysRes.rows[0] as { active_days?: number } | undefined)
+            ?.active_days ?? 1,
+        ),
+        1,
+      ),
+    );
 
     return (res.rows as Array<Record<string, unknown>>).map((row) => {
-      const tiploc = String(row.tiploc);
-      const resolved = resolveStation(tiploc);
+      const crs = row.crs ? String(row.crs) : null;
+      const rawTiploc = String(row.tiploc ?? "");
+      const canonical = crs ? resolveStationByCode(crs) : null;
+      const tiploc = canonical?.known ? canonical.tiploc : rawTiploc;
       const totalCalls = Number(row.total_calls ?? 0);
-      const activeDays = Math.max(Number(row.active_days ?? 1), 1);
-      const divisor = Math.min(days, activeDays);
       return {
         tiploc,
-        stationName: displayStationName(tiploc, row.station_name),
-        crs: resolved.crs ?? (row.crs ? String(row.crs) : null),
+        stationName: canonical?.known
+          ? canonical.name
+          : displayStationName(tiploc, crs),
+        crs: canonical?.crs ?? crs,
         totalCalls,
-        avgCallsPerDay: Math.round(totalCalls / divisor),
+        avgCallsPerDay: Math.round(totalCalls / windowActiveDays),
         originCount: Number(row.origin_count ?? 0),
         destCount: Number(row.dest_count ?? 0),
         delayedCalls: Number(row.delayed_calls ?? 0),
@@ -1225,6 +1373,8 @@ export interface LatestDisruptionRow {
 export async function getLatestDisruptions(
   limit = 8,
 ): Promise<LatestDisruptionRow[]> {
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
   try {
     const res = await db.execute(sql`
       SELECT
@@ -1249,13 +1399,18 @@ export async function getLatestDisruptions(
         r.dest_name
       FROM service_runs sr
       LEFT JOIN routes r ON r.id = sr.route_id
-      WHERE sr.toc_code <> 'UNK'
+      WHERE sr.toc_code NOT IN (${excludedTocs})
+        AND sr.service_date <= ${today}
+        AND (
+          sr.actual_arrival IS NOT NULL
+          OR (sr.scheduled_departure IS NOT NULL AND sr.scheduled_departure <= NOW())
+        )
         AND (
           sr.is_cancelled
           OR sr.is_part_cancelled
           OR (sr.actual_arrival IS NOT NULL AND COALESCE(sr.delay_min, 0) >= 15)
         )
-      ORDER BY sr.service_date DESC, sr.scheduled_departure DESC NULLS LAST
+      ORDER BY COALESCE(sr.actual_arrival, sr.scheduled_departure) DESC NULLS LAST, sr.service_date DESC
       LIMIT ${limit}
     `);
 
@@ -1429,6 +1584,9 @@ export async function getPopularQuickLinks(): Promise<
   Array<{ label: string; href: string }>
 > {
   const links: Array<{ label: string; href: string }> = [];
+  const today = getTodayUkDateStr();
+  const excludedTocs = sqlExcludedTocs();
+  const crsExpr = effectiveStationCrsSql();
   try {
     const [topRoutes, topStations] = await Promise.all([
       db.execute(sql`
@@ -1437,16 +1595,25 @@ export async function getPopularQuickLinks(): Promise<
         INNER JOIN routes r ON r.id = d.route_id
         WHERE NOT r.is_circular
           AND r.origin_tiploc <> r.dest_tiploc
-          AND d.toc_code <> 'UNK'
+          AND d.stat_date <= ${today}
+          AND d.toc_code NOT IN (${excludedTocs})
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 3
       `),
       db.execute(sql`
-        SELECT tiploc, MAX(station_name) AS station_name, MAX(crs) AS crs
-        FROM daily_station_stats
-        WHERE crs IS NOT NULL
-        GROUP BY tiploc
+        WITH station_rows AS (
+          SELECT tiploc, ${crsExpr} AS effective_crs, total_calls
+          FROM daily_station_stats
+          WHERE stat_date <= ${today}
+        )
+        SELECT
+          effective_crs AS crs,
+          (ARRAY_AGG(tiploc ORDER BY total_calls DESC))[1] AS tiploc
+        FROM station_rows
+        WHERE effective_crs IS NOT NULL
+          AND LEFT(effective_crs, 1) <> 'X'
+        GROUP BY effective_crs
         ORDER BY SUM(total_calls) DESC
         LIMIT 3
       `),
@@ -1467,10 +1634,13 @@ export async function getPopularQuickLinks(): Promise<
       });
     }
     for (const s of topStations.rows as Array<Record<string, unknown>>) {
+      const crs = s.crs ? String(s.crs) : null;
       const tiploc = String(s.tiploc ?? "");
-      const resolved = resolveStation(tiploc);
-      const code = resolved.crs ?? (s.crs ? String(s.crs) : tiploc);
-      const name = displayStationName(tiploc, s.station_name);
+      const resolved = crs ? resolveStationByCode(crs) : resolveStation(tiploc);
+      const code = resolved?.crs ?? crs ?? tiploc;
+      const name = resolved?.known
+        ? resolved.name
+        : displayStationName(tiploc, crs);
       links.push({
         label: `${name} (${code})`,
         href: `/station/${code}`,

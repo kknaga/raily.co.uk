@@ -12,6 +12,68 @@ export interface RailOperator {
   accentHex: string;
   publishesLoading: boolean;
   logoPath: string | null;
+  participatesInDelayRepay: boolean;
+}
+
+/**
+ * Non-National-Rail, heritage, or placeholder TOC codes excluded from
+ * National Rail punctuality leaderboards and Delay Repay eligibility
+ * (e.g. SJ = South Yorkshire Supertram tram-train, UNK = unknown).
+ */
+export const EXCLUDED_TOC_CODES = [
+  "UNK",
+  "SJ",
+  "NY",
+  "WR",
+  "SP",
+  "LS",
+  "ZZ",
+] as const;
+
+const EXCLUDED_TOC_SET = new Set<string>(EXCLUDED_TOC_CODES);
+
+export function isExcludedToc(tocCode: string | null | undefined): boolean {
+  const code = (tocCode ?? "").trim().toUpperCase();
+  return !code || EXCLUDED_TOC_SET.has(code);
+}
+
+const UK_DATE_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/London",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/**
+ * Returns the YYYY-MM-DD calendar date in Europe/London local time.
+ */
+export function getTodayUkDateStr(now: Date = new Date()): string {
+  return UK_DATE_FMT.format(now);
+}
+
+/**
+ * Returns true when a service is scheduled for a future UK date or its
+ * scheduled departure is still in the future relative to `now`.
+ */
+export function isFutureService(
+  serviceDate: string,
+  scheduledDeparture: string | Date | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  const todayUk = getTodayUkDateStr(now);
+  if (serviceDate > todayUk) {
+    return true;
+  }
+  if (scheduledDeparture) {
+    const depMs =
+      scheduledDeparture instanceof Date
+        ? scheduledDeparture.getTime()
+        : Date.parse(scheduledDeparture);
+    if (Number.isFinite(depMs) && depMs > now.getTime()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export const LONG_DISTANCE_TOC_CODES = [
@@ -37,7 +99,9 @@ export function isLongDistanceOperator(tocCode: string | null | undefined): bool
   return LONG_DISTANCE_SET.has(code);
 }
 
-const OPERATORS: Record<string, RailOperator> = {
+type BaseRailOperator = Omit<RailOperator, "participatesInDelayRepay">;
+
+const OPERATORS: Record<string, BaseRailOperator> = {
   VT: {
     code: "VT",
     name: "Avanti West Coast",
@@ -487,7 +551,10 @@ const OPERATORS: Record<string, RailOperator> = {
 export function resolveOperator(tocCode: string | null | undefined): RailOperator {
   const code = (tocCode ?? "").trim().toUpperCase();
   if (code && OPERATORS[code]) {
-    return OPERATORS[code];
+    return {
+      ...OPERATORS[code],
+      participatesInDelayRepay: !isExcludedToc(code),
+    };
   }
   return {
     code: code || "UNK",
@@ -500,6 +567,7 @@ export function resolveOperator(tocCode: string | null | undefined): RailOperato
     accentHex: "#003875",
     publishesLoading: false,
     logoPath: null,
+    participatesInDelayRepay: false,
   };
 }
 
@@ -509,7 +577,10 @@ export function getAllOperators(): RailOperator[] {
   for (const op of Object.values(OPERATORS)) {
     if (!seen.has(op.code)) {
       seen.add(op.code);
-      list.push(op);
+      list.push({
+        ...op,
+        participatesInDelayRepay: !isExcludedToc(op.code),
+      });
     }
   }
   return list.sort((a, b) => a.name.localeCompare(b.name));
@@ -521,7 +592,10 @@ export function getCanonicalOperators(): RailOperator[] {
   for (const op of Object.values(OPERATORS)) {
     if (!seen.has(op.name)) {
       seen.add(op.name);
-      list.push(op);
+      list.push({
+        ...op,
+        participatesInDelayRepay: !isExcludedToc(op.code),
+      });
     }
   }
   return list.sort((a, b) => a.name.localeCompare(b.name));
@@ -534,6 +608,14 @@ export function computeDelayRepay(
 ): { tier: DelayRepayTier; eligible: boolean; thresholdMin: number } {
   const op = resolveOperator(tocCode);
   const thresholdMin = op.delayRepayMin;
+
+  if (!op.participatesInDelayRepay || isExcludedToc(tocCode)) {
+    return {
+      tier: "none",
+      eligible: false,
+      thresholdMin,
+    };
+  }
 
   if (isCancelled) {
     return {
