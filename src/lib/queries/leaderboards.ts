@@ -3,6 +3,11 @@ import { db } from "@/db";
 import { workerHeartbeats } from "@/db/schema";
 import { isPlausibleFormation } from "@/lib/rail/consist-validation";
 import {
+  summarizeObservedFormations,
+  type DailyFormationCountsMap,
+  type ObservedFormation,
+} from "@/lib/rail/formations";
+import {
   EXCLUDED_TOC_CODES,
   getTodayUkDateStr,
   offsetUkDateStr,
@@ -283,6 +288,10 @@ export interface FleetReliabilityRow {
   dr15Runs: number;
   avgCarriages: number | null;
   avgSeats: number | null;
+  formations: ObservedFormation[];
+  primaryCarriages: number | null;
+  primarySeats: number | null;
+  isLowSample: boolean;
   totalDefects: number;
   runsWithDefects: number;
 }
@@ -326,6 +335,15 @@ export function computeAdaptiveOperatorMinRuns(
   if (networkEvaluatedRuns < 400) return 1;
   if (networkEvaluatedRuns < 2500) return 5;
   return window === "24h" ? 15 : 25;
+}
+
+export function computeAdaptiveFleetMinRuns(
+  networkEvaluatedRuns: number,
+  window: TimeWindow,
+): number {
+  if (networkEvaluatedRuns < 400) return 1;
+  if (networkEvaluatedRuns < 2500) return 5;
+  return window === "24h" ? 20 : 25;
 }
 
 async function getNetworkEvaluatedRuns(
@@ -1166,6 +1184,8 @@ export async function getFleetReliabilityLeaderboard(
   const cutoff = getCutoffDateStr(window);
   const today = getTodayUkDateStr();
   try {
+    const networkEvaluated = await getNetworkEvaluatedRuns(cutoff, today);
+    const minRuns = computeAdaptiveFleetMinRuns(networkEvaluated, window);
     const res = await db.execute(sql`
       SELECT
         train_class,
@@ -1187,6 +1207,10 @@ export async function getFleetReliabilityLeaderboard(
           THEN ROUND(SUM(sum_seats)::numeric / SUM(seats_runs))::int
           ELSE ROUND(AVG(avg_seats))::int
         END AS avg_seats,
+        COALESCE(
+          jsonb_agg(d.formation_counts) FILTER (WHERE d.formation_counts IS NOT NULL),
+          '[]'::jsonb
+        ) AS daily_formation_counts,
         SUM(total_defects)::int AS total_defects,
         SUM(runs_with_defects)::int AS runs_with_defects,
         (
@@ -1203,7 +1227,10 @@ export async function getFleetReliabilityLeaderboard(
       WHERE stat_date >= ${cutoff}
         AND stat_date <= ${today}
       GROUP BY train_class
-      ORDER BY SUM(total_runs) DESC
+      ORDER BY
+        CASE WHEN SUM(evaluated_runs) >= ${minRuns} THEN 0 ELSE 1 END ASC,
+        SUM(evaluated_runs) DESC,
+        SUM(total_runs) DESC
     `);
 
     return (res.rows as Array<Record<string, unknown>>).map((row) => {
@@ -1214,6 +1241,16 @@ export async function getFleetReliabilityLeaderboard(
       const partCancelledRuns = Number(row.part_cancelled_runs ?? 0);
       const totalDelayMin = Number(row.total_delay_min ?? 0);
       const dr15Runs = Number(row.dr15_runs ?? 0);
+      const avgCarriages =
+        row.avg_carriages != null ? Number(row.avg_carriages) : null;
+      const avgSeats = row.avg_seats != null ? Number(row.avg_seats) : null;
+      const dailyFormationCounts = Array.isArray(row.daily_formation_counts)
+        ? (row.daily_formation_counts as DailyFormationCountsMap[])
+        : [];
+      const formationSummary = summarizeObservedFormations(dailyFormationCounts, {
+        avgCarriages,
+        avgSeats,
+      });
 
       const metrics = computeRollupMetrics({
         totalRuns,
@@ -1246,9 +1283,12 @@ export async function getFleetReliabilityLeaderboard(
         partCancelledRuns,
         cancelRatePct: metrics.cancelRatePct,
         dr15Runs,
-        avgCarriages:
-          row.avg_carriages != null ? Number(row.avg_carriages) : null,
-        avgSeats: row.avg_seats != null ? Number(row.avg_seats) : null,
+        avgCarriages,
+        avgSeats,
+        formations: formationSummary.formations,
+        primaryCarriages: formationSummary.primaryCarriages,
+        primarySeats: formationSummary.primarySeats,
+        isLowSample: evaluatedRuns < minRuns,
         totalDefects: Number(row.total_defects ?? 0),
         runsWithDefects: Number(row.runs_with_defects ?? 0),
       };

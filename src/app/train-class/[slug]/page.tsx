@@ -9,6 +9,10 @@ import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { WindowTabs } from "@/components/WindowTabs";
 import { parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getTrainClassProfile } from "@/lib/queries/profiles";
+import {
+  formatFormationBreakdown,
+  formatFormationHeadline,
+} from "@/lib/rail/formations";
 
 export const dynamic = "force-dynamic";
 
@@ -75,27 +79,64 @@ export default async function TrainClassPage({
         <WindowTabs basePath={`/train-class/${profile.slug}`} current={window} />
       </div>
 
+      {window === "24h" ? (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/8 px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
+          <strong className="text-[var(--text-primary)]">
+            Today live snapshot:
+          </strong>{" "}
+          Single-day reliability figures reflect concluded runs so far today and
+          can fluctuate on small samples. Compare with{" "}
+          <Link
+            href={`/train-class/${profile.slug}?window=7d`}
+            className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+          >
+            7 days
+          </Link>{" "}
+          or{" "}
+          <Link
+            href={`/train-class/${profile.slug}?window=30d`}
+            className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+          >
+            30 days
+          </Link>{" "}
+          for broader fleet trends.
+        </div>
+      ) : null}
+
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
           label="PPM Punctuality"
-          value={`${summary.ppmPct.toFixed(1)}%`}
-          tone={summary.ppmPct >= 85 ? "good" : "default"}
-          barPct={summary.ppmPct}
+          value={
+            summary.evaluatedRuns > 0 ? `${summary.ppmPct.toFixed(1)}%` : "-"
+          }
+          tone={
+            summary.evaluatedRuns > 0 && summary.ppmPct >= 85 ? "good" : "default"
+          }
+          barPct={summary.evaluatedRuns > 0 ? summary.ppmPct : undefined}
           subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.evaluatedRuns.toLocaleString()} concluded`}
         />
         <MetricCard
           label="Average Delay"
-          value={`${summary.avgDelayMin.toFixed(1)} min`}
-          tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
+          value={
+            summary.evaluatedRuns > 0
+              ? `${summary.avgDelayMin.toFixed(1)} min`
+              : "-"
+          }
+          tone={
+            summary.evaluatedRuns > 0 && summary.avgDelayMin >= 5
+              ? "warn"
+              : "default"
+          }
           subtext={`Cancelled: ${summary.cancelRatePct.toFixed(1)}% (${summary.cancelledRuns} full${summary.partCancelledRuns > 0 ? `, ${summary.partCancelledRuns} part` : ""})`}
         />
         <MetricCard
-          label="Typical Formation"
-          value={summary.avgCarriages ? `${summary.avgCarriages} carriages` : "-"}
+          label="Observed Formations"
+          value={formatFormationHeadline(summary.formations)}
           subtext={
-            summary.avgSeats
+            formatFormationBreakdown(summary.formations) ??
+            (summary.avgSeats
               ? `Avg ${summary.avgSeats} seats (max ${summary.maxSeats ?? summary.avgSeats})`
-              : "Seating data pending"
+              : "Seating data pending")
           }
         />
         <MetricCard
@@ -136,6 +177,10 @@ export default async function TrainClassPage({
             label: "Fleet IDs",
             value: fleetIds.length > 0 ? fleetIds.join(", ") : "-",
             mono: true,
+          },
+          {
+            label: "Observed Formations",
+            value: formatFormationBreakdown(summary.formations) ?? "-",
           },
           {
             label: "Max Carriages Observed",

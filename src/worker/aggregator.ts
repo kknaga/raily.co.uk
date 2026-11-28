@@ -26,6 +26,21 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
     EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
     sql`, `,
   );
+  const maxCarriagesSql = sql`CASE
+    WHEN sr.toc_code = 'ES' OR sr.train_class = 'Class 373' THEN 20
+    WHEN sr.train_class = 'Class 374' THEN 16
+    WHEN sr.toc_code = 'CS' OR LOWER(COALESCE(sr.train_class, '')) IN ('class 66', 'class 67', 'class 73', 'class 92', 'mark 5', 'mk5') THEN 18
+    WHEN sr.train_class = 'Class 139' THEN 1
+    WHEN sr.train_class = 'Class 717' THEN 6
+    WHEN sr.train_class = 'Class 345' THEN 9
+    WHEN sr.train_class IN ('Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 807', 'Class 810') THEN 10
+    WHEN sr.train_class = 'Class 390' THEN 11
+    ELSE 12
+  END`;
+  const maxSeatsSql = sql`CASE
+    WHEN sr.toc_code IN ('ES', 'CS') OR sr.train_class IN ('Class 373', 'Class 374') THEN 1400
+    ELSE 1250
+  END`;
 
   for (const statDate of dates) {
     await db.transaction(async (tx) => {
@@ -62,8 +77,8 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
                  (sr.is_cancelled OR sr.is_part_cancelled)
                  AND (
                    sr.actual_arrival IS NOT NULL
-                   OR sr.scheduled_departure IS NULL
-                   OR sr.scheduled_departure <= NOW()
+                   OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                   OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
                  )
                )
           )::int,
@@ -131,16 +146,16 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
             WHERE sr.is_cancelled
               AND (
                 sr.actual_arrival IS NOT NULL
-                OR sr.scheduled_departure IS NULL
-                OR sr.scheduled_departure <= NOW()
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
               )
           )::int,
           COUNT(*) FILTER (
             WHERE sr.is_part_cancelled
               AND (
                 sr.actual_arrival IS NOT NULL
-                OR sr.scheduled_departure IS NULL
-                OR sr.scheduled_departure <= NOW()
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
               )
           )::int,
           COUNT(*) FILTER (
@@ -162,8 +177,8 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
             WHERE sr.delay_repay_eligible
               AND (
                 sr.actual_arrival IS NOT NULL
-                OR sr.scheduled_departure IS NULL
-                OR sr.scheduled_departure <= NOW()
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
               )
           )::int,
           COUNT(*) FILTER (
@@ -328,8 +343,8 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
                  (sr.is_cancelled OR sr.is_part_cancelled)
                  AND (
                    sr.actual_arrival IS NOT NULL
-                   OR sr.scheduled_departure IS NULL
-                   OR sr.scheduled_departure <= NOW()
+                   OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                   OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
                  )
                )
           )::int,
@@ -397,16 +412,16 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
             WHERE sr.is_cancelled
               AND (
                 sr.actual_arrival IS NOT NULL
-                OR sr.scheduled_departure IS NULL
-                OR sr.scheduled_departure <= NOW()
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
               )
           )::int,
           COUNT(*) FILTER (
             WHERE sr.is_part_cancelled
               AND (
                 sr.actual_arrival IS NOT NULL
-                OR sr.scheduled_departure IS NULL
-                OR sr.scheduled_departure <= NOW()
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
               )
           )::int,
           COUNT(*) FILTER (
@@ -428,8 +443,8 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
             WHERE sr.delay_repay_eligible
               AND (
                 sr.actual_arrival IS NOT NULL
-                OR sr.scheduled_departure IS NULL
-                OR sr.scheduled_departure <= NOW()
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
               )
           )::int,
           COUNT(*) FILTER (WHERE sr.live_loading_pct IS NOT NULL)::int,
@@ -564,6 +579,77 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
       `);
 
       await tx.execute(sql`
+        WITH valid_fleet_runs AS (
+          SELECT
+            sr.train_class,
+            sr.carriage_count,
+            sr.total_seats
+          FROM service_runs sr
+          WHERE sr.service_date = ${statDate}
+            AND sr.train_class IS NOT NULL
+            AND sr.toc_code NOT IN (${excludedTocsSql})
+            AND sr.carriage_count BETWEEN 1 AND (${maxCarriagesSql})
+            AND COALESCE(sr.total_seats, 0) <= (${maxSeatsSql})
+            AND COALESCE(sr.total_seats, 0) <= sr.carriage_count * 125
+        ),
+        class_has_seats AS (
+          SELECT
+            train_class,
+            BOOL_OR(total_seats IS NOT NULL AND total_seats > 0) AS has_seats
+          FROM valid_fleet_runs
+          GROUP BY train_class
+        ),
+        consistent_fleet_runs AS (
+          SELECT
+            v.train_class,
+            v.carriage_count,
+            v.total_seats
+          FROM valid_fleet_runs v
+          INNER JOIN class_has_seats chs ON chs.train_class = v.train_class
+          WHERE (NOT chs.has_seats)
+             OR (v.total_seats IS NOT NULL AND v.total_seats > 0)
+        ),
+        formation_buckets AS (
+          SELECT
+            train_class,
+            carriage_count,
+            COUNT(*)::int AS runs,
+            COUNT(*) FILTER (WHERE total_seats IS NOT NULL AND total_seats > 0)::int AS seat_runs,
+            COALESCE(SUM(total_seats) FILTER (WHERE total_seats IS NOT NULL AND total_seats > 0), 0)::int AS sum_seats,
+            (MODE() WITHIN GROUP (ORDER BY total_seats) FILTER (WHERE total_seats IS NOT NULL AND total_seats > 0))::int AS mode_seats
+          FROM consistent_fleet_runs
+          GROUP BY train_class, carriage_count
+        ),
+        fleet_formations AS (
+          SELECT
+            train_class,
+            SUM(runs)::int AS carriages_runs,
+            SUM(runs * carriage_count)::int AS sum_carriages,
+            ROUND(SUM(runs * carriage_count)::numeric / NULLIF(SUM(runs), 0))::int AS avg_carriages,
+            MAX(carriage_count)::int AS max_carriages,
+            SUM(seat_runs)::int AS seats_runs,
+            SUM(sum_seats)::int AS sum_seats,
+            ROUND(SUM(sum_seats)::numeric / NULLIF(SUM(seat_runs), 0))::int AS avg_seats,
+            MAX(mode_seats)::int AS max_seats,
+            jsonb_object_agg(
+              carriage_count::text,
+              jsonb_build_object(
+                'runs', runs,
+                'seatRuns', seat_runs,
+                'sumSeats', sum_seats,
+                'modeSeats', mode_seats
+              )
+            ) AS formation_counts
+          FROM formation_buckets
+          GROUP BY train_class
+        ),
+        consistent_seat_max AS (
+          SELECT
+            train_class,
+            MAX(total_seats) FILTER (WHERE total_seats IS NOT NULL AND total_seats > 0)::int AS max_seats
+          FROM consistent_fleet_runs
+          GROUP BY train_class
+        )
         INSERT INTO daily_fleet_stats (
           stat_date, train_class, fleet_ids, toc_codes,
           total_runs, evaluated_runs, completed_runs,
@@ -572,6 +658,7 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
           cancelled_runs, part_cancelled_runs, dr15_runs,
           carriages_runs, sum_carriages, avg_carriages, max_carriages,
           seats_runs, sum_seats, avg_seats, max_seats,
+          formation_counts,
           total_defects, runs_with_defects, updated_at
         )
         SELECT
@@ -586,8 +673,8 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
                  (sr.is_cancelled OR sr.is_part_cancelled)
                  AND (
                    sr.actual_arrival IS NOT NULL
-                   OR sr.scheduled_departure IS NULL
-                   OR sr.scheduled_departure <= NOW()
+                   OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                   OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
                  )
                )
           )::int,
@@ -638,16 +725,16 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
             WHERE sr.is_cancelled
               AND (
                 sr.actual_arrival IS NOT NULL
-                OR sr.scheduled_departure IS NULL
-                OR sr.scheduled_departure <= NOW()
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
               )
           )::int,
           COUNT(*) FILTER (
             WHERE sr.is_part_cancelled
               AND (
                 sr.actual_arrival IS NOT NULL
-                OR sr.scheduled_departure IS NULL
-                OR sr.scheduled_departure <= NOW()
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
               )
           )::int,
           COUNT(*) FILTER (
@@ -655,52 +742,21 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
               AND sr.actual_arrival IS NOT NULL
               AND sr.delay_min >= 15
           )::int,
-          COUNT(*) FILTER (
-            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-              AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          )::int,
-          COALESCE(
-            SUM(sr.carriage_count) FILTER (
-              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-                AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-            ),
-            0
-          )::int,
-          ROUND(
-            AVG(sr.carriage_count) FILTER (
-              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-                AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-            )
-          )::int,
-          MAX(sr.carriage_count) FILTER (
-            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-              AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          )::int,
-          COUNT(*) FILTER (
-            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-              AND sr.total_seats BETWEEN 1 AND (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          )::int,
-          COALESCE(
-            SUM(sr.total_seats) FILTER (
-              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-                AND sr.total_seats BETWEEN 1 AND (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-            ),
-            0
-          )::int,
-          ROUND(
-            AVG(sr.total_seats) FILTER (
-              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-                AND sr.total_seats BETWEEN 1 AND (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-            )
-          )::int,
-          MAX(sr.total_seats) FILTER (
-            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-              AND sr.total_seats BETWEEN 1 AND (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          )::int,
+          COALESCE(MAX(ff.carriages_runs), 0)::int,
+          COALESCE(MAX(ff.sum_carriages), 0)::int,
+          MAX(ff.avg_carriages)::int,
+          MAX(ff.max_carriages)::int,
+          COALESCE(MAX(ff.seats_runs), 0)::int,
+          COALESCE(MAX(ff.sum_seats), 0)::int,
+          MAX(ff.avg_seats)::int,
+          MAX(csm.max_seats)::int,
+          (ARRAY_AGG(ff.formation_counts))[1],
           COALESCE(SUM(sr.defect_count), 0)::int,
           COUNT(*) FILTER (WHERE sr.defect_count > 0)::int,
           NOW()
         FROM service_runs sr
+        LEFT JOIN fleet_formations ff ON ff.train_class = sr.train_class
+        LEFT JOIN consistent_seat_max csm ON csm.train_class = sr.train_class
         WHERE sr.service_date = ${statDate}
           AND sr.train_class IS NOT NULL
           AND sr.toc_code NOT IN (${excludedTocsSql})
@@ -727,6 +783,7 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
           sum_seats = EXCLUDED.sum_seats,
           avg_seats = EXCLUDED.avg_seats,
           max_seats = EXCLUDED.max_seats,
+          formation_counts = EXCLUDED.formation_counts,
           total_defects = EXCLUDED.total_defects,
           runs_with_defects = EXCLUDED.runs_with_defects,
           updated_at = NOW()

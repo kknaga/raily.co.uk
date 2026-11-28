@@ -13,6 +13,11 @@ import {
   type RailOperator,
 } from "@/lib/rail/operators";
 import { isPlausibleFormation } from "@/lib/rail/consist-validation";
+import {
+  summarizeObservedFormations,
+  type DailyFormationCountsMap,
+  type ObservedFormation,
+} from "@/lib/rail/formations";
 import { resolveReason } from "@/lib/rail/reasons";
 import {
   displayStationName,
@@ -1310,6 +1315,9 @@ export interface TrainClassProfileData {
     maxCarriages: number | null;
     avgSeats: number | null;
     maxSeats: number | null;
+    formations: ObservedFormation[];
+    primaryCarriages: number | null;
+    primarySeats: number | null;
     totalDefects: number;
     runsWithDefects: number;
   };
@@ -1396,6 +1404,10 @@ export async function getTrainClassProfile(
             ELSE ROUND(AVG(avg_seats))::int
           END AS avg_seats,
           MAX(max_seats)::int AS max_seats,
+          COALESCE(
+            jsonb_agg(formation_counts) FILTER (WHERE formation_counts IS NOT NULL),
+            '[]'::jsonb
+          ) AS daily_formation_counts,
           SUM(total_defects)::int AS total_defects,
           SUM(runs_with_defects)::int AS runs_with_defects,
           (
@@ -1437,13 +1449,37 @@ export async function getTrainClassProfile(
           r.id AS route_id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular,
           MAX(rpt.toc_code) AS toc_code,
           COUNT(*)::int AS total_runs,
-          COUNT(*) FILTER (WHERE sr.is_cancelled OR sr.is_part_cancelled OR (sr.actual_arrival IS NOT NULL AND sr.delay_min IS NOT NULL))::int AS evaluated_runs,
+          COUNT(*) FILTER (
+            WHERE (sr.actual_arrival IS NOT NULL AND sr.delay_min IS NOT NULL)
+               OR (
+                 (sr.is_cancelled OR sr.is_part_cancelled)
+                 AND (
+                   sr.actual_arrival IS NOT NULL
+                   OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                   OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
+                 )
+               )
+          )::int AS evaluated_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min IS NOT NULL)::int AS completed_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min > 0)::int AS delayed_runs,
           COALESCE(SUM(GREATEST(sr.delay_min, 0)) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min IS NOT NULL), 0)::int AS total_delay_min,
           COALESCE(MAX(sr.delay_min) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL), 0)::int AS max_delay_min,
-          COUNT(*) FILTER (WHERE sr.is_cancelled)::int AS cancelled_runs,
-          COUNT(*) FILTER (WHERE sr.is_part_cancelled)::int AS part_cancelled_runs,
+          COUNT(*) FILTER (
+            WHERE sr.is_cancelled
+              AND (
+                sr.actual_arrival IS NOT NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
+              )
+          )::int AS cancelled_runs,
+          COUNT(*) FILTER (
+            WHERE sr.is_part_cancelled
+              AND (
+                sr.actual_arrival IS NOT NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
+              )
+          )::int AS part_cancelled_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min <= 0)::int AS on_time_1m_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min <= 2)::int AS on_time_3m_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min <= 4)::int AS on_time_5m_runs,
@@ -1459,7 +1495,14 @@ export async function getTrainClassProfile(
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min >= 15)::int AS dr15_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min >= 30)::int AS dr30_runs,
           COUNT(*) FILTER (WHERE NOT sr.is_cancelled AND sr.actual_arrival IS NOT NULL AND sr.delay_min >= 60)::int AS dr60_runs,
-          COUNT(*) FILTER (WHERE sr.delay_repay_eligible AND (sr.actual_arrival IS NOT NULL OR sr.scheduled_departure IS NULL OR sr.scheduled_departure <= NOW()))::int AS dr_eligible_runs,
+          COUNT(*) FILTER (
+            WHERE sr.delay_repay_eligible
+              AND (
+                sr.actual_arrival IS NOT NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) IS NULL
+                OR COALESCE(sr.scheduled_arrival, sr.scheduled_departure) <= NOW()
+              )
+          )::int AS dr_eligible_runs,
           ROUND(AVG(sr.actual_duration_min) FILTER (WHERE NOT sr.is_cancelled AND NOT sr.is_part_cancelled AND sr.actual_duration_min > 0))::int AS avg_duration_min,
           ROUND(AVG(sr.scheduled_duration_min) FILTER (WHERE sr.scheduled_duration_min > 0))::int AS avg_scheduled_duration_min,
           ROUND(AVG(sr.carriage_count) FILTER (WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END) AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)))::int AS avg_carriages,
@@ -1520,6 +1563,16 @@ export async function getTrainClassProfile(
     const tocCodes = Array.isArray(agg?.toc_codes)
       ? (agg.toc_codes as string[])
       : [];
+    const avgCarriages =
+      agg?.avg_carriages != null ? Number(agg.avg_carriages) : null;
+    const avgSeats = agg?.avg_seats != null ? Number(agg.avg_seats) : null;
+    const dailyFormationCounts = Array.isArray(agg?.daily_formation_counts)
+      ? (agg.daily_formation_counts as DailyFormationCountsMap[])
+      : [];
+    const formationSummary = summarizeObservedFormations(dailyFormationCounts, {
+      avgCarriages,
+      avgSeats,
+    });
 
     const metrics = computeRollupMetrics({
       totalRuns,
@@ -1552,12 +1605,14 @@ export async function getTrainClassProfile(
         partCancelledRuns,
         cancelRatePct: metrics.cancelRatePct,
         dr15Runs,
-        avgCarriages:
-          agg?.avg_carriages != null ? Number(agg.avg_carriages) : null,
+        avgCarriages,
         maxCarriages:
           agg?.max_carriages != null ? Number(agg.max_carriages) : null,
-        avgSeats: agg?.avg_seats != null ? Number(agg.avg_seats) : null,
+        avgSeats,
         maxSeats: agg?.max_seats != null ? Number(agg.max_seats) : null,
+        formations: formationSummary.formations,
+        primaryCarriages: formationSummary.primaryCarriages,
+        primarySeats: formationSummary.primarySeats,
         totalDefects: Number(agg?.total_defects ?? 0),
         runsWithDefects: Number(agg?.runs_with_defects ?? 0),
       },

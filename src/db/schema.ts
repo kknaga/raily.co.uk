@@ -10,6 +10,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { DailyFormationCountsMap } from "@/lib/rail/formations";
 
 export interface CoachLoadingEntry {
   coachNumber: string;
@@ -325,6 +326,7 @@ export const dailyFleetStats = pgTable(
     sumSeats: integer("sum_seats").notNull().default(0),
     avgSeats: integer("avg_seats"),
     maxSeats: integer("max_seats"),
+    formationCounts: jsonb("formation_counts").$type<DailyFormationCountsMap>(),
     totalDefects: integer("total_defects").notNull().default(0),
     runsWithDefects: integer("runs_with_defects").notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true })

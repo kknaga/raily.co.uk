@@ -730,22 +730,27 @@ export default async function HomePage({
               </Link>
             </div>
             <ul className="mt-4 space-y-3 text-xs">
-              {fleetRows.slice(0, 4).map((f) => (
-                <li
-                  key={f.trainClass}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <Link
-                    href={`/train-class/${trainClassToSlug(f.trainClass)}`}
-                    className="truncate font-medium hover:underline"
+              {(fleetRows.some((f) => f.evaluatedRuns > 0)
+                ? fleetRows.filter((f) => f.evaluatedRuns > 0)
+                : fleetRows
+              )
+                .slice(0, 4)
+                .map((f) => (
+                  <li
+                    key={f.trainClass}
+                    className="flex items-center justify-between gap-2"
                   >
-                    {f.trainClass}
-                  </Link>
-                  <span className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-300">
-                    {f.ppmPct.toFixed(0)}% PPM
-                  </span>
-                </li>
-              ))}
+                    <Link
+                      href={`/train-class/${trainClassToSlug(f.trainClass)}`}
+                      className="truncate font-medium hover:underline"
+                    >
+                      {f.trainClass}
+                    </Link>
+                    <span className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-300">
+                      {f.evaluatedRuns > 0 ? `${f.ppmPct.toFixed(0)}% PPM` : "-"}
+                    </span>
+                  </li>
+                ))}
             </ul>
           </div>
         ) : null}

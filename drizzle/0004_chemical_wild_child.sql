@@ -1,0 +1,1 @@
+ALTER TABLE "daily_fleet_stats" ADD COLUMN "formation_counts" jsonb;

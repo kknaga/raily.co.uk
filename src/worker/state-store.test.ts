@@ -669,3 +669,97 @@ test("TrainStateStore applies ORR >50% cancellation rule, deleted schedule remov
   assert.deepEqual(dirty.deletedAllocationKeys, ["2026-11-28|1A89|PADTON|DIDCOTP"]);
   assert.deepEqual(dirty.deletedTrainKeys, [{ serviceDate: "2026-11-28", headcode: "1A89" }]);
 });
+
+test("TrainStateStore keeps authoritative Consist carriageCount against Darwin TS and Formation length updates", () => {
+  const store = new TrainStateStore();
+
+  store.applyConsistAllocations([
+    {
+      allocationKey: "2026-11-28|1P10|LIVST|STANSTD",
+      serviceDate: "2026-11-28",
+      headcode: "1P10",
+      coreId: null,
+      responsibleRu: "LE",
+      originTiploc: "LIVST",
+      destTiploc: "STANSTD",
+      originDateTime: null,
+      destDateTime: null,
+      unitNumbers: ["745003"],
+      fleetId: "745/0",
+      trainClass: "Class 745",
+      carriageCount: 11,
+      totalSeats: 704,
+      totalLengthMm: 240_000,
+      totalWeightTonnes: 400,
+      maxSpeedMph: 100,
+      defectCount: 0,
+      defects: [],
+    },
+  ]);
+
+  const sched = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T10:00:00Z",
+      uR: {
+        schedule: {
+          rid: "202611288800010",
+          uid: "L88010",
+          trainId: "1P10",
+          ssd: "2026-11-28",
+          toc: "LE",
+          OR: { tpl: "LIVST", ptd: "10:00" },
+          DT: { tpl: "STANSTD", pta: "10:47" },
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(sched);
+
+  // Suppose Consist has 11 cars with 704 seats; Darwin TS length=12 must NOT overwrite when totalSeats > 0
+  // And conversely if Consist has 12 cars (704 seats), Darwin TS/Formation length=12 or 11 cannot alter it.
+  store.applyConsistAllocations([
+    {
+      allocationKey: "2026-11-28|1P10|LIVST|STANSTD",
+      serviceDate: "2026-11-28",
+      headcode: "1P10",
+      coreId: null,
+      responsibleRu: "LE",
+      originTiploc: "LIVST",
+      destTiploc: "STANSTD",
+      originDateTime: null,
+      destDateTime: null,
+      unitNumbers: ["745003"],
+      fleetId: "745/0",
+      trainClass: "Class 745",
+      carriageCount: 9,
+      totalSeats: 704,
+      totalLengthMm: 240_000,
+      totalWeightTonnes: 400,
+      maxSpeedMph: 100,
+      defectCount: 0,
+      defects: [],
+    },
+  ]);
+
+  const darwinLenUpdate = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T10:05:00Z",
+      uR: {
+        TS: {
+          rid: "202611288800010",
+          ssd: "2026-11-28",
+          Location: [{ tpl: "LIVST", length: "12" }],
+        },
+        formation: {
+          rid: "202611288800010",
+          coaches: [{ number: "1" }, { number: "2" }, { number: "3" }, { number: "4" }, { number: "5" }, { number: "6" }, { number: "7" }, { number: "8" }, { number: "9" }, { number: "10" }, { number: "11" }, { number: "12" }],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(darwinLenUpdate);
+
+  const svc = store.getService("202611288800010")!;
+  assert.equal(svc.carriageCount, 9);
+  assert.equal(svc.totalSeats, 704);
+});

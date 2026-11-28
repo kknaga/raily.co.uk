@@ -313,8 +313,11 @@ export class TrainStateStore {
 
     for (const form of events.formations) {
       const svc = this.services.get(form.rid);
+      const hasAuthoritativeConsist =
+        svc?.totalSeats != null && svc.totalSeats > 0;
       if (
         svc &&
+        !hasAuthoritativeConsist &&
         isPlausibleCarriageCount(form.carriageCount, svc.tocCode, svc.trainClass)
       ) {
         if (svc.carriageCount == null || svc.carriageCount < form.carriageCount!) {
@@ -725,7 +728,10 @@ export class TrainStateStore {
     if (ts.cancelReasonCode != null) {
       svc.cancelReasonCode = ts.cancelReasonCode;
     }
+    const hasAuthoritativeConsist =
+      svc.totalSeats != null && svc.totalSeats > 0;
     if (
+      !hasAuthoritativeConsist &&
       ts.maxLength != null &&
       isPlausibleCarriageCount(ts.maxLength, svc.tocCode, svc.trainClass)
     ) {
@@ -736,6 +742,7 @@ export class TrainStateStore {
 
     for (const loc of ts.locations) {
       if (
+        !hasAuthoritativeConsist &&
         loc.length != null &&
         isPlausibleCarriageCount(loc.length, svc.tocCode, svc.trainClass)
       ) {

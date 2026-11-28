@@ -83,8 +83,12 @@ export default function AboutPage() {
             Average journey times include only completed, non-part-cancelled
             end-to-end runs, excluding curtailed journeys and implausible feed
             outliers. Train formation figures (carriage counts, seats, and
-            lengths) are validated against physical fleet limits to reject
-            duplicate-allocation artefacts in upstream consist feeds.
+            lengths) are validated against physical class limits to reject
+            duplicate-allocation artefacts and Darwin length-only overrides.
+            Multi-length fleets list their distinct observed carriage
+            configurations and verbatim Network Rail Consist seating counts
+            (fixed passenger seats reported per vehicle) rather than averaging
+            across incompatible formations.
           </li>
           <li>
             <strong className="text-[var(--text-primary)]">
@@ -93,8 +97,8 @@ export default function AboutPage() {
             Non-National-Rail metro/urban networks (London Underground, Tyne and
             Wear Metro), international services (Eurostar), tram-train, and
             heritage services are excluded from National Rail punctuality and
-            Delay Repay rankings. Operator punctuality leaderboards require a
-            minimum concluded service sample so low-frequency services do not
+            Delay Repay rankings. Operator and rolling stock leaderboards flag
+            and separate low-sample entries so small single-day counts do not
             distort top rankings.
           </li>
         </ul>
@@ -159,10 +163,13 @@ export default function AboutPage() {
             <dd>
               raily.co.uk provides near-real-time analytics from National Rail
               Darwin, where public timings are rounded to the whole minute and
-              measured primarily at the final destination. The ORR publishes
-              official quarterly statistics retrospectively using Network Rail
-              TRUST data, which captures sub-minute timings at every scheduled
-              intermediate stop.
+              measured primarily at the final destination. Cancelled services
+              without an actual arrival are gated by scheduled arrival time so
+              intraday &ldquo;Today&rdquo; cohorts match completed arrivals,
+              though single-day snapshots will still show wider variance than
+              the ORR&apos;s retrospective quarterly releases (which use Network
+              Rail TRUST data with sub-minute timings at every scheduled
+              intermediate stop).
             </dd>
           </div>
           <div>

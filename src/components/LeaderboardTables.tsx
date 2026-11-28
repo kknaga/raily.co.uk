@@ -17,6 +17,10 @@ import {
   formatTimeHm,
   trainClassToSlug,
 } from "@/lib/format";
+import {
+  formatFormationHeadline,
+  formatFormationSeats,
+} from "@/lib/rail/formations";
 import { resolveOperator } from "@/lib/rail/operators";
 import {
   DelayRepayBadge,
@@ -772,8 +776,22 @@ export function FleetReliabilityTable({
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.totalRuns,
-      render: (r) => r.totalRuns.toLocaleString(),
+      sortValue: (r) => r.evaluatedRuns || r.totalRuns,
+      render: (r) => (
+        <div className="inline-flex flex-col items-end">
+          <span>{r.evaluatedRuns.toLocaleString()}</span>
+          {r.totalRuns > r.evaluatedRuns ? (
+            <span className="text-[11px] text-[var(--text-muted)]">
+              of {r.totalRuns.toLocaleString()} total
+            </span>
+          ) : null}
+          {r.isLowSample ? (
+            <span className="mt-0.5 rounded bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+              Low sample
+            </span>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: "ppm",
@@ -781,17 +799,20 @@ export function FleetReliabilityTable({
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.ppmPct,
-      render: (r) => (
-        <div className="inline-flex flex-col items-end">
-          <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-            {r.ppmPct.toFixed(1)}%
-          </span>
-          <span className="text-[11px] text-[var(--text-muted)]">
-            {r.onTime3mPct.toFixed(1)}% ≤3m
-          </span>
-        </div>
-      ),
+      sortValue: (r) => (r.evaluatedRuns > 0 ? r.ppmPct : -1),
+      render: (r) =>
+        r.evaluatedRuns > 0 ? (
+          <div className="inline-flex flex-col items-end">
+            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+              {r.ppmPct.toFixed(1)}%
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {r.onTime3mPct.toFixed(1)}% ≤3m
+            </span>
+          </div>
+        ) : (
+          <span className="text-[var(--text-muted)]">-</span>
+        ),
     },
     {
       key: "avgDelay",
@@ -799,8 +820,13 @@ export function FleetReliabilityTable({
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.avgDelayMin,
-      render: (r) => `${r.avgDelayMin.toFixed(1)}m`,
+      sortValue: (r) => (r.evaluatedRuns > 0 ? r.avgDelayMin : -1),
+      render: (r) =>
+        r.evaluatedRuns > 0 ? (
+          `${r.avgDelayMin.toFixed(1)}m`
+        ) : (
+          <span className="text-[var(--text-muted)]">-</span>
+        ),
     },
     {
       key: "cancelRate",
@@ -808,20 +834,48 @@ export function FleetReliabilityTable({
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.cancelRatePct,
-      render: (r) => `${r.cancelRatePct.toFixed(1)}%`,
+      sortValue: (r) => (r.evaluatedRuns > 0 ? r.cancelRatePct : -1),
+      render: (r) =>
+        r.evaluatedRuns > 0 ? (
+          <div className="inline-flex flex-col items-end">
+            <span>{r.cancelRatePct.toFixed(1)}%</span>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {r.cancelledRuns.toLocaleString()} full
+              {r.partCancelledRuns > 0
+                ? ` · ${r.partCancelledRuns.toLocaleString()} part`
+                : ""}
+            </span>
+          </div>
+        ) : (
+          <span className="text-[var(--text-muted)]">-</span>
+        ),
     },
     {
       key: "capacity",
-      label: "Typical Formation",
+      label: "Observed Formations",
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.avgSeats ?? 0,
-      render: (r) =>
-        r.avgCarriages != null
-          ? `${r.avgCarriages} carriages${r.avgSeats ? ` · ${r.avgSeats} seats` : ""}`
-          : "-",
+      sortValue: (r) => r.primarySeats ?? r.avgSeats ?? 0,
+      render: (r) => {
+        const headline = formatFormationHeadline(r.formations);
+        const seatsLabel = formatFormationSeats(r.formations);
+        if (headline === "-") {
+          return <span className="text-[var(--text-muted)]">-</span>;
+        }
+        return (
+          <div className="inline-flex flex-col items-end">
+            <span className="font-medium text-[var(--text-primary)]">
+              {headline}
+            </span>
+            {seatsLabel ? (
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {seatsLabel}
+              </span>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: "defects",
@@ -849,6 +903,7 @@ export function FleetReliabilityTable({
       rowKey={(r) => r.trainClass}
       initialSortKey="runs"
       initialDirection="descending"
+      pinLast={(r) => Boolean(r.isLowSample)}
       emptyMessage={emptyMessage}
     />
   );

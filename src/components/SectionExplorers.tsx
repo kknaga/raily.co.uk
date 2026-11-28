@@ -725,7 +725,12 @@ export function TrainsExplorer({
   const filteredFleet = useMemo(() => {
     return fleet.filter((f) => {
       if (toc !== "ALL" && !f.tocCodes.includes(toc)) return false;
-      if (!matchCarriages(f.avgCarriages)) return false;
+      const matchesBand =
+        sizeBand === "all" ||
+        (f.formations.length > 0
+          ? f.formations.some((form) => matchCarriages(form.carriages))
+          : matchCarriages(f.primaryCarriages ?? f.avgCarriages));
+      if (!matchesBand) return false;
       if (defectsOnly && f.totalDefects <= 0) return false;
       return matchesQuery(q, [
         f.trainClass,
@@ -808,9 +813,17 @@ export function TrainsExplorer({
       />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Rolling Stock Class Reliability
-        </h2>
+        <div className="space-y-1">
+          <h2 className="text-lg font-semibold tracking-tight">
+            Rolling Stock Class Reliability
+          </h2>
+          <p className="text-xs text-[var(--text-muted)]">
+            Live Darwin concluded services and observed Network Rail Consist
+            formations. Multi-length fleets list their actual carriage
+            configurations rather than an averaged length; low-sample classes
+            are pinned below.
+          </p>
+        </div>
         <FleetReliabilityTable
           caption="UK rolling stock classes ranked by runs and reliability"
           rows={filteredFleet}

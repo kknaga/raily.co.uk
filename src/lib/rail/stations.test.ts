@@ -12,7 +12,10 @@ import {
   resolveOperator,
 } from "./operators";
 import { isPlausibleFormation } from "./consist-validation";
-import { computeAdaptiveOperatorMinRuns } from "../queries/leaderboards";
+import {
+  computeAdaptiveFleetMinRuns,
+  computeAdaptiveOperatorMinRuns,
+} from "../queries/leaderboards";
 import { resolveReason } from "./reasons";
 import {
   buildRouteSlug,
@@ -232,6 +235,28 @@ test("excluded TOCs, Delay Repay non-participants, future-service checks, adapti
   assert.equal(computeAdaptiveOperatorMinRuns(1500, "7d"), 5);
   assert.equal(computeAdaptiveOperatorMinRuns(5000, "24h"), 15);
   assert.equal(computeAdaptiveOperatorMinRuns(5000, "7d"), 25);
+
+  assert.equal(computeAdaptiveFleetMinRuns(300, "7d"), 1);
+  assert.equal(computeAdaptiveFleetMinRuns(1500, "7d"), 5);
+  assert.equal(computeAdaptiveFleetMinRuns(5000, "24h"), 20);
+  assert.equal(computeAdaptiveFleetMinRuns(5000, "7d"), 25);
+
+  assert.equal(
+    isPlausibleFormation({ carriageCount: 1, totalSeats: 23, trainClass: "Class 139" }),
+    true,
+  );
+  assert.equal(
+    isPlausibleFormation({ carriageCount: 2, totalSeats: 46, trainClass: "Class 139" }),
+    false,
+  );
+  assert.equal(
+    isPlausibleFormation({ carriageCount: 12, totalSeats: 704, trainClass: "Class 745" }),
+    true,
+  );
+  assert.equal(
+    isPlausibleFormation({ carriageCount: 13, totalSeats: 760, trainClass: "Class 745" }),
+    false,
+  );
 
   assert.equal(
     isPlausibleFormation({ carriageCount: 20, totalSeats: 1448, trainClass: "Class 730" }),
