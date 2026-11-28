@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { closeDb, db } from "@/db";
 import { serviceRuns, serviceStops, type ServiceStopRow } from "@/db/schema";
 import { computeDelayRepay } from "@/lib/rail/operators";
@@ -9,6 +9,7 @@ import {
   backfillConsistAllocations,
   backfillStoredStationNames,
   ensureRouteIdsForPairs,
+  sanitizeCorruptedStopActuals,
   scheduledDurationMinutes,
 } from "@/worker/flusher";
 
@@ -63,6 +64,19 @@ async function runDryRun() {
       (SELECT COUNT(*)::int FROM service_stops
        WHERE scheduled_arr IS NULL AND scheduled_dep IS NULL
       ) AS non_schedule_stops,
+      (SELECT COUNT(*)::int FROM service_stops
+       WHERE (
+         actual_arr IS NOT NULL
+         AND scheduled_arr IS NOT NULL
+         AND delay_arr_min IS NOT NULL
+         AND ABS(ROUND(EXTRACT(EPOCH FROM (actual_arr - scheduled_arr)) / 60.0) - delay_arr_min) > 2
+       ) OR (
+         actual_dep IS NOT NULL
+         AND scheduled_dep IS NOT NULL
+         AND delay_dep_min IS NOT NULL
+         AND ABS(ROUND(EXTRACT(EPOCH FROM (actual_dep - scheduled_dep)) / 60.0) - delay_dep_min) > 2
+       )
+      ) AS corrupted_stop_actuals,
       (SELECT COUNT(*)::int FROM service_stops st
        WHERE EXISTS (
          SELECT 1 FROM service_stops dt
@@ -141,8 +155,30 @@ async function runApply() {
       AND scheduled_arr IS NOT NULL
       AND (scheduled_dep IS NOT NULL OR actual_dep IS NOT NULL)
   `);
+  const clearedMismatchedArr = await db.execute(sql`
+    UPDATE service_stops
+    SET
+      actual_arr = NULL,
+      delay_arr_min = NULL,
+      platform = CASE WHEN actual_dep IS NULL THEN NULL ELSE platform END
+    WHERE actual_arr IS NOT NULL
+      AND scheduled_arr IS NOT NULL
+      AND delay_arr_min IS NOT NULL
+      AND ABS(ROUND(EXTRACT(EPOCH FROM (actual_arr - scheduled_arr)) / 60.0) - delay_arr_min) > 2
+  `);
+  const clearedMismatchedDep = await db.execute(sql`
+    UPDATE service_stops
+    SET
+      actual_dep = NULL,
+      delay_dep_min = NULL,
+      platform = CASE WHEN actual_arr IS NULL THEN NULL ELSE platform END
+    WHERE actual_dep IS NOT NULL
+      AND scheduled_dep IS NOT NULL
+      AND delay_dep_min IS NOT NULL
+      AND ABS(ROUND(EXTRACT(EPOCH FROM (actual_dep - scheduled_dep)) / 60.0) - delay_dep_min) > 2
+  `);
   console.log(
-    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops, ${deletedTrailingStops.rowCount ?? 0} trailing stops; cleared ${clearedOrArr.rowCount ?? 0} OR arrivals and ${clearedDtDep.rowCount ?? 0} DT departures.`,
+    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops, ${deletedTrailingStops.rowCount ?? 0} trailing stops; cleared ${clearedOrArr.rowCount ?? 0} OR arrivals, ${clearedDtDep.rowCount ?? 0} DT departures, ${clearedMismatchedArr.rowCount ?? 0} mismatched stop arrivals, and ${clearedMismatchedDep.rowCount ?? 0} mismatched stop departures.`,
   );
 
   console.log("[db:repair] Step 3/5: Recomputing service_runs metrics and repairing route_id by date...");
@@ -157,6 +193,7 @@ async function runApply() {
 
   let updatedCount = 0;
   let prunedShortCount = 0;
+  let sanitizedStopCount = 0;
 
   for (const serviceDate of rawDates) {
     const [runsForDate, stopsForDate] = await Promise.all([
@@ -185,17 +222,41 @@ async function runApply() {
       stops: ServiceStopRow[];
     }> = [];
     const pairs: Array<{ originTiploc: string; destTiploc: string }> = [];
+    const now = new Date();
 
     for (const run of runsForDate) {
       const rawStops = stopsByRid.get(run.rid) ?? [];
-      const stops = sortCleanedStops(rawStops);
+      const sortedStops = sortCleanedStops(rawStops);
       if (
-        stops.length < 2 ||
-        (stops[0].tiploc === stops[stops.length - 1].tiploc && stops.length < 3)
+        sortedStops.length < 2 ||
+        (sortedStops[0].tiploc === sortedStops[sortedStops.length - 1].tiploc &&
+          sortedStops.length < 3)
       ) {
         await db.delete(serviceRuns).where(eq(serviceRuns.rid, run.rid));
         prunedShortCount += 1;
         continue;
+      }
+
+      const { stops, modifiedIndices } = sanitizeCorruptedStopActuals(sortedStops);
+      for (const idx of modifiedIndices) {
+        const stop = stops[idx];
+        await db
+          .update(serviceStops)
+          .set({
+            actualArr: stop.actualArr,
+            actualDep: stop.actualDep,
+            delayArrMin: stop.delayArrMin,
+            delayDepMin: stop.delayDepMin,
+            platform: stop.platform,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(serviceStops.rid, run.rid),
+              eq(serviceStops.stopSeq, stop.stopSeq),
+            ),
+          );
+        sanitizedStopCount += 1;
       }
 
       surviving.push({ run, stops });
@@ -206,7 +267,6 @@ async function runApply() {
     }
 
     const routeIdByPair = await ensureRouteIdsForPairs(pairs);
-    const now = new Date();
 
     for (const { run, stops } of surviving) {
       const first = stops[0];
@@ -300,7 +360,7 @@ async function runApply() {
     }
   }
   console.log(
-    `[db:repair] Recomputed ${updatedCount} service_runs (pruned ${prunedShortCount} invalid runs).`,
+    `[db:repair] Recomputed ${updatedCount} service_runs (pruned ${prunedShortCount} invalid runs${sanitizedStopCount > 0 ? `, sanitized ${sanitizedStopCount} non-monotonic stops` : ""}).`,
   );
 
   console.log("[db:repair] Step 4/5: Removing empty routes and backfilling station metadata...");

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  actualDurationMinutes,
   buildMissingRouteRows,
   collectUniqueRoutePairs,
   isValidServiceForDb,
+  sanitizeCorruptedStopActuals,
 } from "./flusher";
 import type { ActiveStopState } from "./state-store";
 
@@ -123,4 +125,168 @@ test("isValidServiceForDb rejects UNK, <2 stop services, and <3 stop circular se
     }),
     true,
   );
+});
+
+test("actualDurationMinutes rejects implausibly short long-distance runs while keeping padded sleepers", () => {
+  // 15:30 Euston -> Glasgow (272m sched), corrupt 17:37->20:26 = 169m (62.1%) -> null
+  assert.equal(
+    actualDurationMinutes(
+      {
+        isCancelled: false,
+        isPartCancelled: false,
+        actualDeparture: new Date("2026-11-27T17:37:00Z"),
+        actualArrival: new Date("2026-11-27T20:26:00Z"),
+      },
+      272,
+    ),
+    null,
+  );
+
+  // 14:52 Edinburgh -> Euston (362m sched), corrupt 17:36->21:07 = 211m (58.3%) -> null
+  assert.equal(
+    actualDurationMinutes(
+      {
+        isCancelled: false,
+        isPartCancelled: false,
+        actualDeparture: new Date("2026-11-27T17:36:00Z"),
+        actualArrival: new Date("2026-11-27T21:07:00Z"),
+      },
+      362,
+    ),
+    null,
+  );
+
+  // Caledonian Sleeper 23:45 -> 07:30 (465m sched), late dep 01:15 -> arr 07:16 = 361m (77.6%) -> kept
+  assert.equal(
+    actualDurationMinutes(
+      {
+        isCancelled: false,
+        isPartCancelled: false,
+        actualDeparture: new Date("2026-11-28T01:15:00Z"),
+        actualArrival: new Date("2026-11-28T07:16:00Z"),
+      },
+      465,
+    ),
+    361,
+  );
+
+  // Short journey < 30m retains 50% threshold (e.g. 12m vs 20m scheduled = 60%) -> kept
+  assert.equal(
+    actualDurationMinutes(
+      {
+        isCancelled: false,
+        isPartCancelled: false,
+        actualDeparture: new Date("2026-11-28T10:00:00Z"),
+        actualArrival: new Date("2026-11-28T10:12:00Z"),
+      },
+      20,
+    ),
+    12,
+  );
+});
+
+test("sanitizeCorruptedStopActuals clears grafted 15:30 Euston actuals and non-monotonic outliers without touching valid runs", () => {
+  // Reproduces 202611278734082: EUSTON Dep 15:30 -> actual 17:37 (+11m), WBQ Arr 17:14 -> actual 17:23 (+9m)
+  const graftedStops: ActiveStopState[] = [
+    {
+      ...makeStop(0, "EUSTON", "OR"),
+      scheduledDep: new Date("2026-11-27T15:30:00Z"),
+      actualDep: new Date("2026-11-27T17:37:00Z"),
+      delayDepMin: 11,
+      platform: "9",
+    },
+    {
+      ...makeStop(1, "WARRWBQ", "IP"),
+      scheduledArr: new Date("2026-11-27T17:14:00Z"),
+      scheduledDep: new Date("2026-11-27T17:15:00Z"),
+      actualArr: new Date("2026-11-27T17:23:00Z"),
+      actualDep: new Date("2026-11-27T17:24:00Z"),
+      delayArrMin: 9,
+      delayDepMin: 9,
+      platform: "3",
+    },
+    {
+      ...makeStop(2, "GLGC", "DT"),
+      scheduledArr: new Date("2026-11-27T20:02:00Z"),
+      actualArr: new Date("2026-11-27T20:26:00Z"),
+      delayArrMin: 24,
+      platform: "5",
+    },
+  ];
+
+  const res1 = sanitizeCorruptedStopActuals(graftedStops);
+  assert.deepEqual(res1.modifiedIndices, [0]);
+  assert.equal(res1.stops[0].actualDep, null);
+  assert.equal(res1.stops[0].delayDepMin, null);
+  assert.equal(res1.stops[0].platform, null);
+  // Original input is not mutated
+  assert.ok(graftedStops[0].actualDep);
+  // Downstream stops remain intact
+  assert.equal(res1.stops[1].delayArrMin, 9);
+  assert.equal(res1.stops[2].delayArrMin, 24);
+
+  // Non-monotonic origin outlier even when delayDepMin matches or is null
+  const nonMonotonicStops: ActiveStopState[] = [
+    {
+      ...makeStop(0, "EUSTON", "OR"),
+      scheduledDep: new Date("2026-11-27T15:30:00Z"),
+      actualDep: new Date("2026-11-27T17:37:00Z"),
+      delayDepMin: 127,
+      platform: "4",
+    },
+    {
+      ...makeStop(1, "WARRWBQ", "IP"),
+      scheduledArr: new Date("2026-11-27T17:14:00Z"),
+      actualArr: new Date("2026-11-27T17:23:00Z"),
+      delayArrMin: 9,
+      platform: "3",
+    },
+    {
+      ...makeStop(2, "GLGC", "DT"),
+      scheduledArr: new Date("2026-11-27T20:02:00Z"),
+      actualArr: new Date("2026-11-27T20:26:00Z"),
+      delayArrMin: 24,
+      platform: "5",
+    },
+  ];
+
+  const res2 = sanitizeCorruptedStopActuals(nonMonotonicStops);
+  assert.deepEqual(res2.modifiedIndices, [0]);
+  assert.equal(res2.stops[0].actualDep, null);
+  assert.equal(res2.stops[0].delayDepMin, null);
+  assert.equal(res2.stops[0].platform, null);
+  assert.equal(res2.stops[1].delayArrMin, 9);
+
+  // Valid Caledonian Sleeper recovery remains untouched
+  const sleeperStops: ActiveStopState[] = [
+    {
+      ...makeStop(0, "EUSTON", "OR"),
+      scheduledDep: new Date("2026-11-27T23:45:00Z"),
+      actualDep: new Date("2026-11-28T01:15:00Z"),
+      delayDepMin: 90,
+      platform: "1",
+    },
+    {
+      ...makeStop(1, "CARLISL", "IP"),
+      scheduledArr: new Date("2026-11-28T05:07:00Z"),
+      scheduledDep: new Date("2026-11-28T05:10:00Z"),
+      actualArr: new Date("2026-11-28T05:29:00Z"),
+      actualDep: new Date("2026-11-28T05:31:00Z"),
+      delayArrMin: 22,
+      delayDepMin: 21,
+      platform: "3",
+    },
+    {
+      ...makeStop(2, "GLGC", "DT"),
+      scheduledArr: new Date("2026-11-28T07:30:00Z"),
+      actualArr: new Date("2026-11-28T07:16:00Z"),
+      delayArrMin: -14,
+      platform: "2",
+    },
+  ];
+
+  const res3 = sanitizeCorruptedStopActuals(sleeperStops);
+  assert.deepEqual(res3.modifiedIndices, []);
+  assert.equal(res3.stops[0].delayDepMin, 90);
+  assert.equal(res3.stops[2].delayArrMin, -14);
 });

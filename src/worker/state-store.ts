@@ -638,6 +638,9 @@ export class TrainStateStore {
                 2 * 3600_000)
           ) {
             stop.scheduledArr = parsedSchedArr;
+            if (stop.actualArr != null) {
+              stop.delayArrMin = diffMinutes(stop.actualArr, stop.scheduledArr);
+            }
           }
         }
       }
@@ -655,6 +658,9 @@ export class TrainStateStore {
                 2 * 3600_000)
           ) {
             stop.scheduledDep = parsedSchedDep;
+            if (stop.actualDep != null) {
+              stop.delayDepMin = diffMinutes(stop.actualDep, stop.scheduledDep);
+            }
           }
         }
       }

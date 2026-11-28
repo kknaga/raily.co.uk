@@ -453,3 +453,58 @@ test("TrainStateStore joins attributed Consist XML on TIPLOC and picks represent
   assert.equal(svc.liveLoadingPct, 55);
   assert.equal(svc.liveLoadingTiploc, "BROMLYS");
 });
+
+test("TrainStateStore recomputes stop delay when TS updates scheduled time on a stop with existing actuals", () => {
+  const store = new TrainStateStore();
+
+  const initial = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T10:15:00Z",
+      uR: {
+        schedule: {
+          rid: "202611281234567",
+          uid: "V12345",
+          trainId: "1S78",
+          ssd: "2026-11-28",
+          toc: "VT",
+          OR: { tpl: "EUSTON", ptd: "10:00" },
+          DT: { tpl: "GLGC", pta: "14:30" },
+        },
+        TS: {
+          rid: "202611281234567",
+          ssd: "2026-11-28",
+          Location: [
+            { tpl: "EUSTON", ptd: "10:00", dep: { at: "10:05" } },
+            { tpl: "GLGC", pta: "14:30", arr: { at: "14:35" } },
+          ],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(initial);
+
+  const svc = store.getService("202611281234567")!;
+  assert.equal(svc.stops[0].delayDepMin, 5);
+  assert.equal(svc.stops[1].delayArrMin, 5);
+
+  // Subsequent TS updates scheduled times without re-sending actuals
+  const retimed = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T14:40:00Z",
+      uR: {
+        TS: {
+          rid: "202611281234567",
+          ssd: "2026-11-28",
+          Location: [
+            { tpl: "EUSTON", ptd: "10:02" },
+            { tpl: "GLGC", pta: "14:25" },
+          ],
+        },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(retimed);
+
+  assert.equal(svc.stops[0].delayDepMin, 3);
+  assert.equal(svc.stops[1].delayArrMin, 10);
+});

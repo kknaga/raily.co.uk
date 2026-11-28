@@ -54,12 +54,151 @@ export function actualDurationMinutes(
     (svc.actualArrival.getTime() - svc.actualDeparture.getTime()) / 60_000,
   );
   if (mins < 1 || mins > 1440) return null;
-  if (scheduledMin != null && scheduledMin >= 10) {
+  if (scheduledMin != null && scheduledMin >= 30) {
+    if (mins < Math.floor(scheduledMin * 0.65) || mins > scheduledMin + 480) {
+      return null;
+    }
+  } else if (scheduledMin != null && scheduledMin >= 10) {
     if (mins < Math.floor(scheduledMin * 0.5) || mins > scheduledMin + 480) {
       return null;
     }
   }
   return mins;
+}
+
+export interface StopActualFields {
+  scheduledArr: Date | null;
+  scheduledDep: Date | null;
+  actualArr: Date | null;
+  actualDep: Date | null;
+  delayArrMin: number | null;
+  delayDepMin: number | null;
+  platform: string | null;
+}
+
+/**
+ * Sanitizes corrupted stop actuals (e.g., grafted mid-route actuals from early
+ * TS-before-schedule ingestion) by clearing delay-mismatched and non-monotonic
+ * actual timestamps without mutating the input array.
+ */
+export function sanitizeCorruptedStopActuals<T extends StopActualFields>(
+  stops: ReadonlyArray<T>,
+): { stops: T[]; modifiedIndices: number[] } {
+  const cloned = stops.map((s) => ({ ...s }));
+  const hadActual = stops.map((s) => s.actualArr != null || s.actualDep != null);
+  const modified = new Set<number>();
+
+  // Pass 1: delay-vs-timestamp consistency and arr/dep inversion on the same stop
+  for (let i = 0; i < cloned.length; i++) {
+    const s = cloned[i];
+
+    if (s.actualArr != null && s.scheduledArr != null && s.delayArrMin != null) {
+      const expectedDelay = Math.round(
+        (s.actualArr.getTime() - s.scheduledArr.getTime()) / 60_000,
+      );
+      if (Math.abs(expectedDelay - s.delayArrMin) > 2) {
+        s.actualArr = null;
+        s.delayArrMin = null;
+        modified.add(i);
+      }
+    }
+
+    if (s.actualDep != null && s.scheduledDep != null && s.delayDepMin != null) {
+      const expectedDelay = Math.round(
+        (s.actualDep.getTime() - s.scheduledDep.getTime()) / 60_000,
+      );
+      if (Math.abs(expectedDelay - s.delayDepMin) > 2) {
+        s.actualDep = null;
+        s.delayDepMin = null;
+        modified.add(i);
+      }
+    }
+
+    if (
+      s.actualArr != null &&
+      s.actualDep != null &&
+      s.actualDep.getTime() < s.actualArr.getTime() - 2 * 60_000
+    ) {
+      const arrDev =
+        s.scheduledArr != null
+          ? Math.abs(s.actualArr.getTime() - s.scheduledArr.getTime())
+          : Number.POSITIVE_INFINITY;
+      const depDev =
+        s.scheduledDep != null
+          ? Math.abs(s.actualDep.getTime() - s.scheduledDep.getTime())
+          : Number.POSITIVE_INFINITY;
+
+      if (
+        !Number.isFinite(arrDev) ||
+        !Number.isFinite(depDev) ||
+        Math.abs(arrDev - depDev) <= 15 * 60_000
+      ) {
+        s.actualArr = null;
+        s.delayArrMin = null;
+        s.actualDep = null;
+        s.delayDepMin = null;
+      } else if (arrDev > depDev) {
+        s.actualArr = null;
+        s.delayArrMin = null;
+      } else {
+        s.actualDep = null;
+        s.delayDepMin = null;
+      }
+      modified.add(i);
+    }
+  }
+
+  // Pass 2: cross-stop monotonicity along chronological stop order
+  for (let pass = 0; pass < cloned.length; pass++) {
+    let foundViolation = false;
+
+    for (let i = 0; i < cloned.length; i++) {
+      const si = cloned[i];
+      const tI = si.actualDep ?? si.actualArr;
+      if (!tI) continue;
+
+      for (let j = i + 1; j < cloned.length; j++) {
+        const sj = cloned[j];
+        const tJ = sj.actualArr ?? sj.actualDep;
+        if (!tJ) continue;
+
+        if (tI.getTime() > tJ.getTime() + 2 * 60_000) {
+          const schedI = si.scheduledDep ?? si.scheduledArr;
+          const schedJ = sj.scheduledArr ?? sj.scheduledDep;
+          const devI = schedI
+            ? Math.abs(tI.getTime() - schedI.getTime())
+            : Number.POSITIVE_INFINITY;
+          const devJ = schedJ
+            ? Math.abs(tJ.getTime() - schedJ.getTime())
+            : Number.POSITIVE_INFINITY;
+
+          const clearIdx = devI >= devJ ? i : j;
+          const target = cloned[clearIdx];
+          target.actualArr = null;
+          target.actualDep = null;
+          target.delayArrMin = null;
+          target.delayDepMin = null;
+          modified.add(clearIdx);
+          foundViolation = true;
+          break;
+        }
+      }
+
+      if (foundViolation) break;
+    }
+
+    if (!foundViolation) break;
+  }
+
+  for (const idx of modified) {
+    const s = cloned[idx];
+    if (hadActual[idx] && s.actualArr == null && s.actualDep == null) {
+      s.platform = null;
+    }
+  }
+
+  const modifiedIndices = Array.from(modified).sort((a, b) => a - b);
+  return { stops: cloned, modifiedIndices };
 }
 
 export function isValidServiceForDb(
@@ -381,7 +520,7 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
           delayDepMin: sql`excluded.delay_dep_min`,
           platform: sql`excluded.platform`,
           isCancelled: sql`excluded.is_cancelled`,
-          loadingPct: sql`COALESCE(excluded.loading_pct, ${serviceStops.loadingPct})`,
+          loadingPct: sql`CASE WHEN ${serviceStops.tiploc} = excluded.tiploc THEN COALESCE(excluded.loading_pct, ${serviceStops.loadingPct}) ELSE excluded.loading_pct END`,
           updatedAt: now,
         },
       });
