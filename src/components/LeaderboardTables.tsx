@@ -132,17 +132,20 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.ppmPct,
-      render: (r) => (
-        <div className="inline-flex flex-col items-end">
-          <span className="font-medium text-emerald-700 dark:text-emerald-300">
-            {r.ppmPct.toFixed(1)}%
-          </span>
-          <span className="text-[11px] text-[var(--text-muted)]">
-            {r.onTime3mPct.toFixed(1)}% ≤3m
-          </span>
-        </div>
-      ),
+      sortValue: (r) => (r.evaluatedRuns > 0 ? r.ppmPct : -1),
+      render: (r) =>
+        r.evaluatedRuns > 0 ? (
+          <div className="inline-flex flex-col items-end">
+            <span className="font-medium text-emerald-700 dark:text-emerald-300">
+              {r.ppmPct.toFixed(1)}%
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {r.onTime3mPct.toFixed(1)}% ≤3m
+            </span>
+          </div>
+        ) : (
+          <span className="text-[var(--text-muted)]">-</span>
+        ),
     },
     {
       key: "avgDelay",
@@ -150,8 +153,9 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.avgDelayMin,
-      render: (r) => `${r.avgDelayMin.toFixed(1)}m`,
+      sortValue: (r) => (r.evaluatedRuns > 0 ? r.avgDelayMin : -1),
+      render: (r) =>
+        r.evaluatedRuns > 0 ? `${r.avgDelayMin.toFixed(1)}m` : "-",
     },
     {
       key: "delayedRuns",
@@ -175,15 +179,19 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
-      sortValue: (r) => r.cancelRatePct,
-      render: (r) => (
-        <div className="inline-flex flex-col items-end">
-          <span>{r.cancelRatePct.toFixed(1)}%</span>
-          <span className="text-[11px] text-[var(--text-muted)]">
-            {r.cancelledRuns} full{r.partCancelledRuns > 0 ? ` · ${r.partCancelledRuns} part` : ""}
-          </span>
-        </div>
-      ),
+      sortValue: (r) => (r.evaluatedRuns > 0 ? r.cancelRatePct : -1),
+      render: (r) =>
+        r.evaluatedRuns > 0 ? (
+          <div className="inline-flex flex-col items-end">
+            <span>{r.cancelRatePct.toFixed(1)}%</span>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {r.cancelledRuns} full
+              {r.partCancelledRuns > 0 ? ` · ${r.partCancelledRuns} part` : ""}
+            </span>
+          </div>
+        ) : (
+          <span className="text-[var(--text-muted)]">-</span>
+        ),
     },
     {
       key: "drEligible",
@@ -192,20 +200,17 @@ export function RouteLeaderboardTable({
       align: "right",
       sortable: true,
       sortValue: (r) => r.drEligibleRuns,
-      render: (r) => {
-        const cancelledTotal = r.cancelledRuns + r.partCancelledRuns;
-        return (
-          <div className="inline-flex flex-col items-end">
-            <span className="font-semibold text-[var(--text-primary)]">
-              {r.drEligibleRuns.toLocaleString()}
-            </span>
-            <span className="text-[11px] text-[var(--text-muted)]">
-              15+:{r.dr15Runs} · 30+:{r.dr30Runs} · 60+:{r.dr60Runs}
-              {cancelledTotal > 0 ? ` · Canc:${cancelledTotal}` : ""}
-            </span>
-          </div>
-        );
-      },
+      render: (r) => (
+        <div className="inline-flex flex-col items-end">
+          <span className="font-semibold text-[var(--text-primary)]">
+            {r.drEligibleRuns.toLocaleString()}
+          </span>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            15+:{r.dr15Runs} · 30+:{r.dr30Runs} · 60+:{r.dr60Runs}
+            {r.cancelledRuns > 0 ? ` · Canc:${r.cancelledRuns}` : ""}
+          </span>
+        </div>
+      ),
     },
   ];
 

@@ -27,11 +27,14 @@ import {
 } from "@/lib/rail/stations";
 import { trainClassToSlug } from "@/lib/format";
 import {
+  computeEffectiveActiveDays,
   computeRollupMetrics,
+  effectiveStationCrsSql,
   getCutoffDateStr,
   mapRouteLeaderboardRow,
   sqlExcludedTocs,
   windowToDays,
+  type DailyStationTotalRow,
   type ReasonBreakdownRow,
   type RouteLeaderboardRow,
   type TimeWindow,
@@ -1067,12 +1070,32 @@ export async function getStationProfile(
       tiplocs.map((t) => sql`${t}`),
       sql`, `,
     );
+    const effectiveOriginCrs = effectiveStationCrsSql(
+      sql`r.origin_tiploc`,
+      sql`r.origin_crs`,
+    );
+    const effectiveDestCrs = effectiveStationCrsSql(
+      sql`r.dest_tiploc`,
+      sql`r.dest_crs`,
+    );
     const [activeDaysRes, statRes, routesRes, callsRes] = await Promise.all([
       db.execute(sql`
-        SELECT COUNT(DISTINCT stat_date)::int AS active_days
-        FROM daily_station_stats
-        WHERE stat_date >= ${cutoff}
-          AND stat_date <= ${today}
+        WITH daily_totals AS (
+          SELECT stat_date, SUM(total_calls)::bigint AS day_calls
+          FROM daily_station_stats
+          WHERE stat_date >= ${cutoff}
+            AND stat_date <= ${today}
+          GROUP BY stat_date
+        ),
+        peak AS (
+          SELECT COALESCE(MAX(day_calls), 0) AS max_calls FROM daily_totals
+        )
+        SELECT
+          COUNT(*)::int AS active_days,
+          COUNT(*) FILTER (WHERE dt.day_calls >= p.max_calls * 0.5)::int AS full_days,
+          COALESCE(SUM(dt.day_calls) FILTER (WHERE dt.day_calls >= p.max_calls * 0.5), 0)::bigint AS full_day_calls,
+          COALESCE(SUM(dt.day_calls), 0)::bigint AS all_day_calls
+        FROM daily_totals dt, peak p
       `),
       db.execute(sql`
         SELECT
@@ -1091,13 +1114,68 @@ export async function getStationProfile(
           AND stat_date <= ${today}
       `),
       db.execute(sql`
-        WITH route_primary_toc AS (
-          SELECT DISTINCT ON (d2.route_id)
-            d2.route_id,
-            d2.toc_code
+        WITH route_totals AS (
+          SELECT
+            r.id AS route_id,
+            r.slug,
+            r.origin_tiploc,
+            r.dest_tiploc,
+            r.origin_name,
+            r.dest_name,
+            ${effectiveOriginCrs} AS origin_crs,
+            ${effectiveDestCrs} AS dest_crs,
+            COALESCE(${effectiveOriginCrs}, r.origin_tiploc) AS canon_origin,
+            COALESCE(${effectiveDestCrs}, r.dest_tiploc) AS canon_dest,
+            r.is_circular,
+            SUM(d.total_runs)::int AS total_runs,
+            SUM(d.evaluated_runs)::int AS evaluated_runs,
+            SUM(d.completed_runs)::int AS completed_runs,
+            SUM(d.delayed_runs)::int AS delayed_runs,
+            SUM(d.total_delay_min)::int AS total_delay_min,
+            MAX(d.max_delay_min)::int AS max_delay_min,
+            SUM(d.cancelled_runs)::int AS cancelled_runs,
+            SUM(d.part_cancelled_runs)::int AS part_cancelled_runs,
+            SUM(d.on_time_1m_runs)::int AS on_time_1m_runs,
+            SUM(d.on_time_3m_runs)::int AS on_time_3m_runs,
+            SUM(d.on_time_5m_runs)::int AS on_time_5m_runs,
+            SUM(d.ppm_runs)::int AS ppm_runs,
+            SUM(d.dr15_runs)::int AS dr15_runs,
+            SUM(d.dr30_runs)::int AS dr30_runs,
+            SUM(d.dr60_runs)::int AS dr60_runs,
+            SUM(d.dr_eligible_runs)::int AS dr_eligible_runs,
+            SUM(d.total_duration_min)::bigint AS total_duration_min,
+            SUM(d.duration_runs)::bigint AS duration_runs,
+            SUM(d.sum_sched_duration_min)::bigint AS sum_sched_duration_min,
+            SUM(d.sched_duration_runs)::bigint AS sched_duration_runs,
+            AVG(d.avg_scheduled_duration_min) AS fallback_sched_dur,
+            SUM(d.sum_carriages)::bigint AS sum_carriages,
+            SUM(d.carriages_runs)::bigint AS carriages_runs,
+            AVG(d.avg_carriages) AS fallback_carriages,
+            SUM(d.sum_seats)::bigint AS sum_seats,
+            SUM(d.seats_runs)::bigint AS seats_runs,
+            AVG(d.avg_seats) AS fallback_seats
+          FROM daily_route_stats d
+          INNER JOIN routes r ON r.id = d.route_id
+          WHERE (
+            r.origin_tiploc IN (${tiplocsSql})
+            OR r.dest_tiploc IN (${tiplocsSql})
+          )
+            AND d.stat_date >= ${cutoff}
+            AND d.stat_date <= ${today}
+            AND d.toc_code NOT IN (${excludedTocs})
+          GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
+        ),
+        route_primary_toc AS (
+          SELECT DISTINCT ON (canon_origin, canon_dest, is_circular)
+            canon_origin,
+            canon_dest,
+            is_circular,
+            toc_code
           FROM (
             SELECT
-              d3.route_id,
+              COALESCE(${effectiveOriginCrs}, r3.origin_tiploc) AS canon_origin,
+              COALESCE(${effectiveDestCrs}, r3.dest_tiploc) AS canon_dest,
+              r3.is_circular,
               d3.toc_code,
               SUM(d3.total_runs)::int AS toc_runs
             FROM daily_route_stats d3
@@ -1109,12 +1187,20 @@ export async function getStationProfile(
               AND d3.stat_date >= ${cutoff}
               AND d3.stat_date <= ${today}
               AND d3.toc_code NOT IN (${excludedTocs})
-            GROUP BY d3.route_id, d3.toc_code
+            GROUP BY 1, 2, 3, d3.toc_code
           ) d2
-          ORDER BY d2.route_id, d2.toc_runs DESC, d2.toc_code ASC
+          ORDER BY canon_origin, canon_dest, is_circular, toc_runs DESC, toc_code ASC
         )
         SELECT
-          r.id AS route_id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular,
+          (ARRAY_AGG(d.route_id ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS route_id,
+          (ARRAY_AGG(d.slug ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS slug,
+          (ARRAY_AGG(d.origin_tiploc ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS origin_tiploc,
+          (ARRAY_AGG(d.dest_tiploc ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS dest_tiploc,
+          (ARRAY_AGG(d.origin_name ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS origin_name,
+          (ARRAY_AGG(d.dest_name ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS dest_name,
+          MAX(d.origin_crs) AS origin_crs,
+          MAX(d.dest_crs) AS dest_crs,
+          d.is_circular,
           MAX(rpt.toc_code) AS toc_code,
           SUM(d.total_runs)::int AS total_runs,
           SUM(d.evaluated_runs)::int AS evaluated_runs,
@@ -1134,31 +1220,26 @@ export async function getStationProfile(
           SUM(d.dr_eligible_runs)::int AS dr_eligible_runs,
           COALESCE(
             ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
-            ROUND(AVG(d.avg_scheduled_duration_min))::int
+            ROUND(AVG(d.fallback_sched_dur))::int
           ) AS avg_duration_min,
           CASE WHEN SUM(d.sched_duration_runs) > 0
             THEN ROUND(SUM(d.sum_sched_duration_min)::numeric / SUM(d.sched_duration_runs))::int
-            ELSE ROUND(AVG(d.avg_scheduled_duration_min))::int
+            ELSE ROUND(AVG(d.fallback_sched_dur))::int
           END AS avg_scheduled_duration_min,
           CASE WHEN SUM(d.carriages_runs) > 0
             THEN ROUND(SUM(d.sum_carriages)::numeric / SUM(d.carriages_runs))::int
-            ELSE ROUND(AVG(d.avg_carriages))::int
+            ELSE ROUND(AVG(d.fallback_carriages))::int
           END AS avg_carriages,
           CASE WHEN SUM(d.seats_runs) > 0
             THEN ROUND(SUM(d.sum_seats)::numeric / SUM(d.seats_runs))::int
-            ELSE ROUND(AVG(d.avg_seats))::int
+            ELSE ROUND(AVG(d.fallback_seats))::int
           END AS avg_seats
-        FROM daily_route_stats d
-        INNER JOIN routes r ON r.id = d.route_id
-        LEFT JOIN route_primary_toc rpt ON rpt.route_id = d.route_id
-        WHERE (
-          r.origin_tiploc IN (${tiplocsSql})
-          OR r.dest_tiploc IN (${tiplocsSql})
-        )
-          AND d.stat_date >= ${cutoff}
-          AND d.stat_date <= ${today}
-          AND d.toc_code NOT IN (${excludedTocs})
-        GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
+        FROM route_totals d
+        LEFT JOIN route_primary_toc rpt
+          ON rpt.canon_origin = d.canon_origin
+          AND rpt.canon_dest = d.canon_dest
+          AND rpt.is_circular = d.is_circular
+        GROUP BY d.canon_origin, d.canon_dest, d.is_circular
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 25
       `),
@@ -1202,15 +1283,9 @@ export async function getStationProfile(
       return null;
     }
 
-    const windowActiveDays = Math.min(
+    const windowActiveDays = computeEffectiveActiveDays(
+      activeDaysRes.rows[0] as DailyStationTotalRow | undefined,
       windowToDays(window),
-      Math.max(
-        Number(
-          (activeDaysRes.rows[0] as { active_days?: number } | undefined)
-            ?.active_days ?? 1,
-        ),
-        1,
-      ),
     );
     const observedCalls = Number(agg?.observed_calls ?? 0);
     const evaluatedCalls = Number(agg?.evaluated_calls ?? 0);
@@ -1515,6 +1590,7 @@ export async function getTrainClassProfile(
           AND sr.service_date <= ${today}
           AND sr.toc_code NOT IN (${excludedTocs})
         GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
+        HAVING COUNT(*) FILTER (WHERE sr.is_cancelled OR sr.is_part_cancelled OR sr.actual_arrival IS NOT NULL) >= 1
         ORDER BY COUNT(*) DESC
         LIMIT 20
       `),
@@ -1545,7 +1621,7 @@ export async function getTrainClassProfile(
           and(
             eq(consistAllocations.trainClass, matchedClass),
             sql`${consistAllocations.rid} IS NOT NULL`,
-            sql`${consistAllocations.headcode} !~ '^[035]'`,
+            sql`${consistAllocations.headcode} !~ '^[0345678]'`,
             sql`${consistAllocations.defectCount} > 0`,
             sql`${consistAllocations.serviceDate} >= ${cutoff}`,
             sql`${consistAllocations.serviceDate} <= ${today}`,

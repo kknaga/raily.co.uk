@@ -69,6 +69,10 @@ export function actualDurationMinutes(
     if (mins < Math.floor(scheduledMin * 0.5) || mins > scheduledMin + 480) {
       return null;
     }
+  } else if (scheduledMin != null && scheduledMin >= 4) {
+    if (mins < Math.ceil(scheduledMin * 0.65) || mins > scheduledMin + 480) {
+      return null;
+    }
   }
   return mins;
 }
@@ -808,7 +812,7 @@ export async function hydrateActiveServicesFromDb(
         gte(serviceRuns.serviceDate, yesterday),
         notInArray(serviceRuns.tocCode, [...EXCLUDED_TOC_CODES]),
         or(
-          eq(serviceRuns.serviceDate, today),
+          gte(serviceRuns.serviceDate, today),
           eq(serviceRuns.status, "scheduled"),
           eq(serviceRuns.status, "running"),
         ),

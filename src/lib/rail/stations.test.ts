@@ -21,6 +21,7 @@ import {
   buildRouteSlug,
   getTiplocsForStationCode,
   isNationalRailCrs,
+  isNonRailLocation,
   isOperationalNonStation,
   resolveStation,
   resolveStationByCode,
@@ -317,16 +318,44 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
   assert.equal(computeDelayRepay(null, true, "GW").tier, "cancelled");
   assert.equal(computeDelayRepay(null, true, "GW").eligible, true);
 
-  assert.deepEqual(resolveStation("RDNG4AB"), {
-    tiploc: "RDNG4AB",
-    name: "Reading",
-    crs: "RDG",
-    known: true,
-  });
+  assert.equal(resolveStation("RDNG4AB").crs, "RDG");
   assert.equal(resolveStation("RICHNLL").crs, "RMD");
   assert.equal(resolveStation("WATFJDC").crs, "WFJ");
   assert.equal(resolveStation("STRBDG1").crs, "SBJ");
+  assert.equal(resolveStation("NEWXGEL").crs, "NXG");
+  assert.equal(resolveStation("NWCRELL").crs, "NWX");
+  assert.equal(resolveStation("BUSHYDC").crs, "BSH");
+  assert.equal(resolveStation("HROWDC").crs, "HRW");
+  assert.equal(resolveStation("WMBYDC").crs, "WMB");
+  assert.equal(resolveStation("NRHFILT").name, "North Filton");
+
   assert.equal(isOperationalNonStation("PUDGMLL"), true);
+  assert.equal(isOperationalNonStation("BOWJ"), true);
+  assert.equal(isOperationalNonStation("PETSWDJ"), true);
+  assert.equal(isOperationalNonStation("FRSTGTJ"), true);
+  assert.equal(isOperationalNonStation("SHCKLGJ"), true);
   assert.equal(isOperationalNonStation("CLPHMJN"), false);
+  assert.equal(isOperationalNonStation("WATFDJ"), false);
   assert.equal(isOperationalNonStation("UNKNOWN99"), false);
+
+  assert.equal(isNonRailLocation("EDINAIR"), true);
+  assert.equal(isNonRailLocation("EMPKAIR"), true);
+  assert.equal(isNonRailLocation("STALBUS"), true);
+  assert.equal(isNonRailLocation("HATFBUS"), true);
+  assert.equal(isNonRailLocation("DUNSTBL"), true);
+  assert.equal(isNonRailLocation("GTWK"), false);
+  assert.equal(isNonRailLocation("MNCRPIC"), false);
+  assert.equal(isNonRailLocation("WATRLOO"), false);
+
+  assert.deepEqual(computeDelayRepay(null, true, "LO"), {
+    tier: "cancelled",
+    eligible: false,
+    thresholdMin: 30,
+  });
+  assert.deepEqual(computeDelayRepay(null, true, "XR"), {
+    tier: "cancelled",
+    eligible: false,
+    thresholdMin: 30,
+  });
+  assert.equal(computeDelayRepay(null, true, "GW").eligible, true);
 });

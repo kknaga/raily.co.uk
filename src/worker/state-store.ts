@@ -77,9 +77,9 @@ export interface DrainedBatch {
   deletedTrainKeys: Array<{ serviceDate: string; headcode: string }>;
 }
 
-const MAX_PENDING_TS_RIDS = 5000;
+const MAX_PENDING_TS_RIDS = 25_000;
 const MAX_PENDING_TS_EVENTS_PER_RID = 20;
-const PENDING_TS_TTL_MS = 30 * 60_000;
+const PENDING_TS_TTL_MS = 120 * 60_000;
 
 /**
  * Computes whole-minute delay by truncating sub-minute residuals toward zero
@@ -437,10 +437,13 @@ export class TrainStateStore {
     for (const [rid, list] of loadingsByRid.entries()) {
       const svc = this.services.get(rid);
       if (!svc) continue;
+      if (svc.status === "completed" || svc.status === "cancelled" || svc.isCancelled) {
+        continue;
+      }
       if (
         svc.status === "scheduled" &&
         svc.scheduledDeparture != null &&
-        svc.scheduledDeparture.getTime() > now.getTime() + 30 * 60_000
+        svc.scheduledDeparture.getTime() > now.getTime() + 15 * 60_000
       ) {
         continue;
       }
@@ -458,8 +461,10 @@ export class TrainStateStore {
               stop.loadingPct = null;
             }
           }
-          svc.liveLoadingCoaches = null;
           const rep = pickRepresentativeLoadingStop(svc, now);
+          if (!loading.tiploc || loading.tiploc === svc.liveLoadingTiploc || rep == null) {
+            svc.liveLoadingCoaches = null;
+          }
           svc.liveLoadingPct = rep?.loadingPct ?? null;
           svc.liveLoadingTiploc = rep?.tiploc ?? null;
           touched = true;
@@ -743,6 +748,64 @@ export class TrainStateStore {
       };
     });
 
+    // Preserve dropped planned endpoint stops when a replacement schedule curtails
+    // origin or destination so the train stays on its true planned route.
+    let retainedCurtailment = false;
+    if (existing && prevStops.length > sched.stops.length && usedPrevIndices.size > 0) {
+      const existingTiplocSet = new Set(prevStops.map((s) => s.tiploc));
+      const isSubset = sched.stops.every((s) => existingTiplocSet.has(s.tiploc));
+      const droppedOrigin = first.tiploc !== existing.originTiploc;
+      const droppedDest = last.tiploc !== existing.destTiploc;
+
+      if (isSubset && (droppedOrigin || droppedDest)) {
+        const minUsedIdx = Math.min(...usedPrevIndices);
+        const maxUsedIdx = Math.max(...usedPrevIndices);
+        for (let i = 0; i < prevStops.length; i++) {
+          if (usedPrevIndices.has(i)) continue;
+          const isOutsideTail =
+            (droppedOrigin && i < minUsedIdx) || (droppedDest && i > maxUsedIdx);
+          if (!isOutsideTail) continue;
+          const prev = prevStops[i];
+          nextStops.push({
+            stopSeq: prev.stopSeq,
+            tiploc: prev.tiploc,
+            stopType: prev.stopType,
+            scheduledArr: prev.scheduledArr,
+            scheduledDep: prev.scheduledDep,
+            actualArr: null,
+            actualDep: null,
+            delayArrMin: null,
+            delayDepMin: null,
+            platform: null,
+            isCancelled: true,
+            loadingPct: null,
+          });
+          retainedCurtailment = true;
+        }
+        if (retainedCurtailment) {
+          const rank = (t: "OR" | "IP" | "DT") =>
+            t === "OR" ? 0 : t === "IP" ? 1 : 2;
+          nextStops.sort((a, b) => {
+            const ta = (a.scheduledArr ?? a.scheduledDep)?.getTime() ?? null;
+            const tb = (b.scheduledArr ?? b.scheduledDep)?.getTime() ?? null;
+            if (ta != null && tb != null && ta !== tb) return ta - tb;
+            const rd = rank(a.stopType) - rank(b.stopType);
+            return rd !== 0 ? rd : a.stopSeq - b.stopSeq;
+          });
+          nextStops.forEach((s, idx) => {
+            s.stopSeq = idx;
+            s.stopType =
+              idx === 0 ? "OR" : idx === nextStops.length - 1 ? "DT" : "IP";
+          });
+        }
+      }
+    }
+
+    const effectiveFirst = nextStops[0];
+    const effectiveLast = nextStops[nextStops.length - 1];
+    const effectiveOriginTiploc = effectiveFirst.tiploc;
+    const effectiveDestTiploc = effectiveLast.tiploc;
+
     const allCancelled = nextStops.every((s) => s.isCancelled);
     const anyCancelled = nextStops.some((s) => s.isCancelled);
 
@@ -752,10 +815,11 @@ export class TrainStateStore {
       headcode: sched.headcode,
       serviceDate: sched.ssd,
       tocCode: sched.tocCode,
-      originTiploc,
-      destTiploc,
-      scheduledDeparture: first.scheduledDep ?? first.scheduledArr,
-      scheduledArrival: last.scheduledArr ?? last.scheduledDep,
+      originTiploc: effectiveOriginTiploc,
+      destTiploc: effectiveDestTiploc,
+      scheduledDeparture:
+        effectiveFirst.scheduledDep ?? effectiveFirst.scheduledArr,
+      scheduledArrival: effectiveLast.scheduledArr ?? effectiveLast.scheduledDep,
       actualDeparture: null,
       actualArrival: null,
       delayMin: null,
@@ -796,12 +860,16 @@ export class TrainStateStore {
     svc.uid = sched.uid;
     svc.headcode = sched.headcode ?? svc.headcode;
     svc.tocCode = sched.tocCode !== "UNK" ? sched.tocCode : svc.tocCode;
-    svc.originTiploc = originTiploc;
-    svc.destTiploc = destTiploc;
+    svc.originTiploc = effectiveOriginTiploc;
+    svc.destTiploc = effectiveDestTiploc;
     svc.scheduledDeparture =
-      first.scheduledDep ?? first.scheduledArr ?? svc.scheduledDeparture;
+      effectiveFirst.scheduledDep ??
+      effectiveFirst.scheduledArr ??
+      svc.scheduledDeparture;
     svc.scheduledArrival =
-      last.scheduledArr ?? last.scheduledDep ?? svc.scheduledArrival;
+      effectiveLast.scheduledArr ??
+      effectiveLast.scheduledDep ??
+      svc.scheduledArrival;
     svc.cancelReasonCode =
       sched.cancelReasonCode ??
       (allCancelled || anyCancelled ? svc.cancelReasonCode : null);
@@ -1009,7 +1077,18 @@ export class TrainStateStore {
       } else if (loc.platform) {
         stop.platform = loc.platform;
       }
-      if (loc.isCancelled) stop.isCancelled = true;
+      if (loc.isCancelled) {
+        stop.isCancelled = true;
+        stop.actualArr = null;
+        stop.actualDep = null;
+        stop.delayArrMin = null;
+        stop.delayDepMin = null;
+      } else if (
+        (loc.isArrActual && stop.actualArr != null) ||
+        (loc.isDepActual && stop.actualDep != null)
+      ) {
+        stop.isCancelled = false;
+      }
     }
 
     this.recomputeServiceMetrics(svc);

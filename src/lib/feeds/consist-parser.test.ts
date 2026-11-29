@@ -416,3 +416,85 @@ test("parseConsistMessage handles scientific-notation headcodes, leading-zero RI
   assert.equal(lhcs[0].trainClass, "Class 67");
   assert.equal(lhcs[0].allocationKey, "2026-11-29|1W60|SWANSEA|MNCRPIC|10:15");
 });
+
+test("parseConsistXml strips leading zero on Class 068, excludes power cars/solo locos/DVTs, rejects 4-car Class 323, and converts metre lengths", () => {
+  // 1. FleetId 068/0 -> Class 68, DVT + loco excluded from carriage count, <Length><Value> in metres
+  const class68Xml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-29</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1H15</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>MARYLBN</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>BIRMMS</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>68012</ResourceGroupId>
+        <FleetId>068/0</FleetId>
+        <Vehicle><VehicleId>68012</VehicleId><TypeOfVehicle>LOC</TypeOfVehicle><Length><Value>20.0</Value></Length></Vehicle>
+        <Vehicle><VehicleId>82301</VehicleId><TypeOfVehicle>D</TypeOfVehicle><Length><Value>23.0</Value></Length></Vehicle>
+        <Vehicle><VehicleId>12701</VehicleId><NumberOfSeats>72</NumberOfSeats><Length><Value>23.0</Value></Length></Vehicle>
+        <Vehicle><VehicleId>12702</VehicleId><NumberOfSeats>72</NumberOfSeats><Length><Value>23.0</Value></Length></Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const c68 = parseConsistXml(class68Xml);
+  assert.equal(c68[0].trainClass, "Class 68");
+  assert.equal(c68[0].carriageCount, 2);
+  assert.equal(c68[0].totalLengthMm, 89_000);
+
+  // 2. HST with two Class 43 power cars + 4 passenger coaches = 4 carriages (not 6)
+  const hstXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-29</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>2C10</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>PLYMTH</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>PNZANCE</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>43001</ResourceGroupId>
+        <FleetId>253</FleetId>
+        <Vehicle><VehicleId>43001</VehicleId><TypeOfVehicle>PC</TypeOfVehicle></Vehicle>
+        <Vehicle><VehicleId>42101</VehicleId><NumberOfSeats>70</NumberOfSeats></Vehicle>
+        <Vehicle><VehicleId>42102</VehicleId><NumberOfSeats>70</NumberOfSeats></Vehicle>
+        <Vehicle><VehicleId>42103</VehicleId><NumberOfSeats>70</NumberOfSeats></Vehicle>
+        <Vehicle><VehicleId>42104</VehicleId><NumberOfSeats>45</NumberOfSeats></Vehicle>
+        <Vehicle><VehicleId>43002</VehicleId><TypeOfVehicle>PC</TypeOfVehicle></Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  assert.equal(parseConsistXml(hstXml)[0].carriageCount, 4);
+
+  // 3. Solo locomotive 67013 -> carriageCount 0 (not 1)
+  const soloLocoXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-29</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1W99</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>CRDFCEN</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>HLYHD</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>67013</ResourceGroupId>
+        <FleetId>67</FleetId>
+        <Vehicle><VehicleId>67013</VehicleId><TypeOfVehicle>L</TypeOfVehicle></Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  assert.equal(parseConsistXml(soloLocoXml)[0].carriageCount, 0);
+
+  // 4. Class 323 4-car allocation rejected while 3-car is accepted
+  const make323 = (n: number) => `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-29</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>2R23</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>BHAMNWS</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>REDDICH</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>323201</ResourceGroupId>
+        <FleetId>323/2</FleetId>
+        ${Array.from({ length: n }, (_, i) => `<Vehicle><VehicleId>6400${i}</VehicleId><NumberOfSeats>70</NumberOfSeats><Length>23000</Length></Vehicle>`).join("")}
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  assert.equal(parseConsistXml(make323(3))[0].carriageCount, 3);
+  assert.equal(parseConsistXml(make323(4))[0].carriageCount, 0);
+});

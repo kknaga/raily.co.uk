@@ -928,3 +928,122 @@ test("TrainStateStore prevents same-day headcode cross-contamination, respects s
     ["CRDFCEN", "BRSTPWY", "SWINDON", "DIDCOTP"],
   );
 });
+
+test("TrainStateStore preserves dropped endpoints on curtailment replacement schedules and clears/reinstates cancelled stop actuals", () => {
+  const store = new TrainStateStore();
+
+  // 1. Replacement schedule drops destination EUSTON -> EUSTON is retained as isCancelled:true
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-28T11:30:00Z",
+        uR: {
+          schedule: {
+            rid: "202611288002425",
+            uid: "C02425",
+            trainId: "2C24",
+            ssd: "2026-11-28",
+            toc: "LO",
+            OR: { tpl: "WATFDJ", ptd: "11:45" },
+            IP: [
+              { tpl: "KLBRNHR", pta: "11:56", ptd: "11:56" },
+              { tpl: "SHMPSTD", pta: "11:58", ptd: "11:58" },
+            ],
+            DT: { tpl: "EUSTON", pta: "12:08" },
+          },
+        },
+      }),
+    )!,
+  );
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-28T11:40:00Z",
+        uR: {
+          schedule: {
+            rid: "202611288002425",
+            uid: "C02425",
+            trainId: "2C24",
+            ssd: "2026-11-28",
+            toc: "LO",
+            OR: { tpl: "WATFDJ", ptd: "11:45" },
+            IP: { tpl: "KLBRNHR", pta: "11:56", ptd: "11:56" },
+            DT: { tpl: "SHMPSTD", pta: "11:58" },
+          },
+        },
+      }),
+    )!,
+  );
+  const loSvc = store.getService("202611288002425")!;
+  assert.equal(loSvc.destTiploc, "EUSTON");
+  assert.equal(loSvc.isPartCancelled, true);
+  assert.deepEqual(
+    loSvc.stops.map((s) => ({
+      tpl: s.tiploc,
+      seq: s.stopSeq,
+      can: s.isCancelled,
+    })),
+    [
+      { tpl: "WATFDJ", seq: 0, can: false },
+      { tpl: "KLBRNHR", seq: 1, can: false },
+      { tpl: "SHMPSTD", seq: 2, can: false },
+      { tpl: "EUSTON", seq: 3, can: true },
+    ],
+  );
+
+  // 2. Cancelled stop clears prior actuals; later actual reinstates stop.isCancelled=false
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-28T11:57:00Z",
+        uR: {
+          TS: {
+            rid: "202611288002425",
+            ssd: "2026-11-28",
+            Location: [
+              { tpl: "KLBRNHR", pta: "11:56", arr: { at: "11:57" } },
+            ],
+          },
+        },
+      }),
+    )!,
+  );
+  assert.ok(loSvc.stops[1].actualArr);
+
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-28T11:58:00Z",
+        uR: {
+          TS: {
+            rid: "202611288002425",
+            ssd: "2026-11-28",
+            Location: [{ tpl: "KLBRNHR", pta: "11:56", canc: true }],
+          },
+        },
+      }),
+    )!,
+  );
+  assert.equal(loSvc.stops[1].isCancelled, true);
+  assert.equal(loSvc.stops[1].actualArr, null);
+  assert.equal(loSvc.stops[1].delayArrMin, null);
+
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-28T11:59:00Z",
+        uR: {
+          TS: {
+            rid: "202611288002425",
+            ssd: "2026-11-28",
+            Location: [
+              { tpl: "KLBRNHR", pta: "11:56", arr: { at: "11:59" }, canc: false },
+            ],
+          },
+        },
+      }),
+    )!,
+  );
+  assert.equal(loSvc.stops[1].isCancelled, false);
+  assert.equal(loSvc.stops[1].delayArrMin, 3);
+});

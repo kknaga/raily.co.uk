@@ -1,5 +1,8 @@
 import type { CoachLoadingEntry } from "@/db/schema";
-import { isOperationalNonStation } from "@/lib/rail/stations";
+import {
+  isNonRailLocation,
+  isOperationalNonStation,
+} from "@/lib/rail/stations";
 
 export interface DarwinScheduleStop {
   stopSeq: number;
@@ -217,10 +220,23 @@ function extractReasonCode(val: unknown): number | null {
   return null;
 }
 
+const NON_PASSENGER_HEADCODE_RE = /^[0345678]/;
+const TYPICAL_LOADING_VALUES = new Set([
+  "typical",
+  "historic",
+  "historical",
+  "average",
+]);
+
 function isTypicalLoadingNode(val: unknown): boolean {
   if (!isObject(val)) return false;
-  const rawType = asString(val.type) ?? asString(val["@_type"]);
-  return rawType?.toLowerCase() === "typical";
+  for (const key of ["type", "@_type", "category", "loadingCategory", "src"]) {
+    const raw = asString(val[key]);
+    if (raw && TYPICAL_LOADING_VALUES.has(raw.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function extractLoadingPct(val: unknown): number | null {
@@ -233,6 +249,10 @@ function extractLoadingPct(val: unknown): number | null {
     pct =
       asInt(val.value) ??
       asInt(val["#text"]) ??
+      asInt(val._) ??
+      asInt(val["$t"]) ??
+      asInt(val.content) ??
+      asInt(val.loadingValue) ??
       asInt(val.loadingPercentage) ??
       asInt(val.percentage) ??
       asInt(val.loading);
@@ -398,14 +418,18 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
     isPassengerRaw === true ||
     isPassengerRaw === "true";
 
+  const headcode = asString(rawSched.trainId);
+  const isNonPassengerHeadcode =
+    headcode != null && NON_PASSENGER_HEADCODE_RE.test(headcode.trim());
+
   // Strictly permit passenger schedules per RDG P75301004 / CIF Train Status & trainCat
-  const isPassenger =
+  let isPassenger =
     isPassengerFlag &&
     !isCharter &&
+    !isNonPassengerHeadcode &&
     (status == null || PASSENGER_STATUSES.has(status)) &&
     (trainCat == null || PASSENGER_TRAIN_CATS.has(trainCat));
 
-  const headcode = asString(rawSched.trainId);
   let cancelReasonCode = extractReasonCode(rawSched.cancelReason);
 
   // Establish overnight anchor from operational origin if present
@@ -441,17 +465,15 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
   for (const pt of rawPoints) {
     const tpl = asString(pt.node.tpl)?.toUpperCase();
     if (!tpl || isOperationalNonStation(tpl)) continue;
+    const ptaStr = asString(pt.node.pta);
+    const ptdStr = asString(pt.node.ptd);
+    // Operational non-public calling points omit both public arrival and departure times
+    if (!ptaStr && !ptdStr) continue;
     if (cancelReasonCode == null) {
       cancelReasonCode = extractReasonCode(pt.node.cancelReason);
     }
-    const arrStr =
-      pt.type === "OR"
-        ? null
-        : (asString(pt.node.pta) ?? asString(pt.node.wta));
-    const depStr =
-      pt.type === "DT"
-        ? null
-        : (asString(pt.node.ptd) ?? asString(pt.node.wtd));
+    const arrStr = pt.type === "OR" ? null : (ptaStr ?? asString(pt.node.wta));
+    const depStr = pt.type === "DT" ? null : (ptdStr ?? asString(pt.node.wtd));
     const scheduledArr = parseDarwinTime(ssd, arrStr, anchor);
     if (!anchor && scheduledArr) anchor = scheduledArr;
     const scheduledDep = parseDarwinTime(ssd, depStr, anchor);
@@ -481,6 +503,14 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
   stops.forEach((s, idx) => {
     s.stopSeq = idx;
   });
+
+  if (
+    stops.length >= 2 &&
+    (isNonRailLocation(stops[0].tiploc) ||
+      isNonRailLocation(stops[stops.length - 1].tiploc))
+  ) {
+    isPassenger = false;
+  }
 
   return {
     rid,
@@ -549,14 +579,19 @@ function parseTsNode(rawTs: unknown): DarwinTrainStatusEvent | null {
     const depInfo = extractTimeObject(loc.dep, ssd, anchor);
 
     const suppressed = asBool(loc.suppr);
+    const hasActualCall = arrInfo.isActual || depInfo.isActual;
     const platSuppressed =
       suppressed ||
       (isObject(loc.plat) &&
-        (asBool(loc.plat.platsup) || asBool(loc.plat.cisPlatsup)));
+        (asBool(loc.plat.platsup) ||
+          (!hasActualCall && asBool(loc.plat.cisPlatsup))));
     const platRaw = platSuppressed
       ? null
       : isObject(loc.plat)
-        ? asString(loc.plat.value) ?? asString(loc.plat["#text"])
+        ? (asString(loc.plat.value) ??
+          asString(loc.plat["#text"]) ??
+          asString(loc.plat._) ??
+          asString(loc.plat.content))
         : asString(loc.plat);
     const isCancelled = asBool(loc.canc) || asBool(loc.can);
 
@@ -596,6 +631,15 @@ function parseTsNode(rawTs: unknown): DarwinTrainStatusEvent | null {
   };
 }
 
+function extractFormationCoachCount(form: JsonObject): number {
+  const coaches = Array.isArray(form.coaches)
+    ? form.coaches
+    : isObject(form.coaches)
+      ? asArray<unknown>(form.coaches.coach)
+      : asArray<unknown>(form.coach);
+  return coaches.length;
+}
+
 function parseFormationNodes(container: JsonObject): DarwinFormationEvent[] {
   const results: DarwinFormationEvent[] = [];
   for (const sf of asArray<unknown>(container.scheduleFormations)) {
@@ -605,15 +649,22 @@ function parseFormationNodes(container: JsonObject): DarwinFormationEvent[] {
     let bestCount: number | null = null;
     for (const form of asArray<unknown>(sf.formation)) {
       if (!isObject(form)) continue;
-      const coaches = isObject(form.coaches)
-        ? asArray<unknown>(form.coaches.coach)
-        : asArray<unknown>(form.coach);
-      if (coaches.length > 0) {
-        bestCount = Math.max(bestCount ?? 0, coaches.length);
+      const count = extractFormationCoachCount(form);
+      if (count > 0) {
+        bestCount = Math.max(bestCount ?? 0, count);
       }
     }
     if (bestCount != null) {
       results.push({ rid, carriageCount: bestCount });
+    }
+  }
+  for (const form of asArray<unknown>(container.formation)) {
+    if (!isObject(form)) continue;
+    const rid = asString(form.rid);
+    if (!rid) continue;
+    const count = extractFormationCoachCount(form);
+    if (count > 0) {
+      results.push({ rid, carriageCount: count });
     }
   }
   return results;
@@ -686,6 +737,12 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
       totalLoadingPct = Math.round(sum / coaches.length);
     }
 
+    const hasCoachOrLoadingField =
+      block.loading !== undefined ||
+      block.coachLoading !== undefined ||
+      block.loadingPercentage !== undefined ||
+      block.percentage !== undefined;
+
     if (totalLoadingPct != null || coaches.length > 0) {
       results.push({
         rid,
@@ -695,8 +752,8 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
         totalLoadingPct,
         coaches,
       });
-    } else if (isFormationLoading && tiploc) {
-      // Empty formationLoading element clears previously reported loading at this location
+    } else if (isFormationLoading && tiploc && !hasCoachOrLoadingField) {
+      // Truly empty formationLoading element clears previously reported loading at this location
       results.push({
         rid,
         ssd,

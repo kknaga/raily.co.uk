@@ -144,8 +144,8 @@ export async function searchRailEntities(
     // DB unavailable during static/offline build; fall back gracefully
   }
 
-  // 3. Direct station profile links
-  const matchedStations = searchStations(q, 4);
+  // 3. Direct passenger station profile links
+  const matchedStations = searchStations(q, 4, { passengerOnly: true });
   for (const st of matchedStations) {
     const code = st.crs ?? st.tiploc;
     results.push({

@@ -668,7 +668,7 @@ export function computeDelayRepay(
   if (isCancelled) {
     return {
       tier: "cancelled",
-      eligible: true,
+      eligible: op.participatesInDelayRepay,
       thresholdMin,
     };
   }

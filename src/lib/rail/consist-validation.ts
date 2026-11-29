@@ -1,5 +1,6 @@
 const CLASS_CARRIAGE_CAPS: Record<string, number> = {
   "Class 139": 1,
+  "Class 323": 6,
   "Class 345": 9,
   "Class 373": 20,
   "Class 374": 16,
@@ -17,6 +18,10 @@ const CLASS_CARRIAGE_CAPS: Record<string, number> = {
   "Class 805": 10,
   "Class 807": 10,
   "Class 810": 10,
+};
+
+const CLASS_VALID_CARRIAGE_COUNTS: Record<string, ReadonlySet<number>> = {
+  "Class 323": new Set([3, 6]),
 };
 
 const SLEEPER_OR_LOCO_CLASSES = new Set([
@@ -65,6 +70,11 @@ export function isPlausibleCarriageCount(
   ) {
     return false;
   }
+  const cls = (trainClass ?? "").trim();
+  const validSet = cls ? CLASS_VALID_CARRIAGE_COUNTS[cls] : undefined;
+  if (validSet && !validSet.has(carriageCount)) {
+    return false;
+  }
   return carriageCount <= getMaxPlausibleCarriages(tocCode, trainClass);
 }
 
@@ -98,6 +108,10 @@ export function isPlausibleFormation(input: {
     input.carriageCount < 1 ||
     input.carriageCount > maxCars
   ) {
+    return false;
+  }
+  const validSet = cls ? CLASS_VALID_CARRIAGE_COUNTS[cls] : undefined;
+  if (validSet && !validSet.has(input.carriageCount)) {
     return false;
   }
 

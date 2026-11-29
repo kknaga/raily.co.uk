@@ -1,4 +1,6 @@
 import "dotenv/config";
+import fs from "node:fs";
+import readline from "node:readline";
 import { Kafka, logLevel, type Consumer } from "kafkajs";
 import { closeDb } from "@/db";
 import { parseConsistMessage } from "@/lib/feeds/consist-parser";
@@ -40,6 +42,34 @@ function requireEnv(name: string): string {
   return value;
 }
 
+async function hydrateFromOptionalSnapshot(
+  store: TrainStateStore,
+): Promise<number> {
+  const snapshotPath = process.env.DARWIN_SNAPSHOT_PATH?.trim();
+  if (!snapshotPath || !fs.existsSync(snapshotPath)) {
+    return 0;
+  }
+
+  let applied = 0;
+  const stream = fs.createReadStream(snapshotPath, { encoding: "utf8" });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  for await (const line of rl) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parsed = parseDarwinMessage(trimmed);
+    if (!parsed) continue;
+    if (parsed.schedules.length > 0 || parsed.deactivatedRids.length > 0) {
+      store.applyDarwinEvents({
+        ...parsed,
+        trainStatuses: [],
+        loadings: [],
+      });
+      applied += parsed.schedules.length;
+    }
+  }
+  return applied;
+}
+
 async function run(): Promise<void> {
   const brokers = requireEnv("KAFKA_BOOTSTRAP_SERVERS")
     .split(",")
@@ -78,6 +108,16 @@ async function run(): Promise<void> {
     );
   } catch (err) {
     console.warn("[worker] Startup hydration skipped:", err);
+  }
+  try {
+    const snapshotCount = await hydrateFromOptionalSnapshot(store);
+    if (snapshotCount > 0) {
+      console.log(
+        `[worker] Hydrated ${snapshotCount} schedules from DARWIN_SNAPSHOT_PATH.`,
+      );
+    }
+  } catch (err) {
+    console.warn("[worker] Snapshot hydration skipped:", err);
   }
   let darwinMessages = 0;
   let consistMessages = 0;

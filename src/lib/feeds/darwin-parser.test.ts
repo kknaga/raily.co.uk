@@ -276,3 +276,90 @@ test("parseDarwinMessage ignores schedule avgLoading and Typical loading, filter
   assert.equal(parsed.loadings[2].tiploc, "BROMLYS");
   assert.equal(parsed.loadings[2].totalLoadingPct, 32);
 });
+
+test("parseDarwinMessage filters 0B00/0S00 non-rail services, preserves actual platform on cisPlatsup, and handles typical/alternate loading nodes", () => {
+  const payload = JSON.stringify({
+    ts: "2026-11-29T07:05:00Z",
+    uR: {
+      schedule: [
+        {
+          rid: "202611290000101",
+          uid: "G05070",
+          trainId: "0S00",
+          ssd: "2026-11-29",
+          toc: "SR",
+          OR: { tpl: "DUNOON", ptd: "07:10" },
+          DT: { tpl: "GOURPIE", pta: "07:35" },
+        },
+        {
+          rid: "202611290000102",
+          uid: "S00102",
+          trainId: "0B00",
+          ssd: "2026-11-29",
+          toc: "SR",
+          OR: { tpl: "EDINAIR", ptd: "08:00" },
+          DT: { tpl: "HAYMRKT", pta: "08:25" },
+        },
+      ],
+      TS: {
+        rid: "202611290000201",
+        ssd: "2026-11-29",
+        Location: [
+          {
+            tpl: "EUSTON",
+            pta: "07:00",
+            arr: { et: "07:00" },
+            plat: { cisPlatsup: true, value: "9" },
+          },
+          {
+            tpl: "EUSTON",
+            ptd: "07:15",
+            dep: { at: "07:15" },
+            plat: { cisPlatsup: true, _: "9" },
+          },
+        ],
+      },
+      formationLoading: [
+        {
+          rid: "202611290000201",
+          tpl: "EUSTON",
+          coachLoading: [
+            { coachNumber: "A", category: "Typical", content: "94" },
+          ],
+        },
+        {
+          rid: "202611290000201",
+          tpl: "WATFDJ",
+        },
+        {
+          rid: "202611290000201",
+          tpl: "MILTNKC",
+          coachLoading: [
+            { coachNumber: "1", _: "42" },
+            { coachNumber: "2", $t: "58" },
+          ],
+        },
+      ],
+    },
+  });
+
+  const parsed = parseDarwinMessage(payload)!;
+  assert.equal(parsed.schedules[0].isPassenger, false);
+  assert.equal(parsed.schedules[1].isPassenger, false);
+
+  const tsLocs = parsed.trainStatuses[0].locations;
+  assert.equal(tsLocs[0].platform, null);
+  assert.equal(tsLocs[1].platform, "9");
+
+  // First formationLoading had coachLoading children (even though Typical) -> must NOT emit clear:true
+  // Second formationLoading had no loading fields -> emits clear:true
+  // Third formationLoading parses _ and $t coach percentages
+  assert.equal(parsed.loadings.length, 2);
+  assert.equal(parsed.loadings[0].tiploc, "WATFDJ");
+  assert.equal(parsed.loadings[0].clear, true);
+  assert.equal(parsed.loadings[1].tiploc, "MILTNKC");
+  assert.deepEqual(parsed.loadings[1].coaches, [
+    { coachNumber: "1", loadingPct: 42 },
+    { coachNumber: "2", loadingPct: 58 },
+  ]);
+});

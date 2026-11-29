@@ -49,6 +49,12 @@ export const TIPLOC_OVERRIDES: Record<string, StationEntry> = {
   RICHNLL: { name: "Richmond", crs: "RMD", nr: true },
   WATFJDC: { name: "Watford Junction", crs: "WFJ", nr: true },
   STRBDG1: { name: "Stourbridge Junction", crs: "SBJ", nr: true },
+  NEWXGEL: { name: "New Cross Gate", crs: "NXG", nr: true },
+  NWCRELL: { name: "New Cross", crs: "NWX", nr: true },
+  BUSHYDC: { name: "Bushey", crs: "BSH", nr: true },
+  HROWDC: { name: "Harrow & Wealdstone", crs: "HRW", nr: true },
+  WMBYDC: { name: "Wembley Central", crs: "WMB", nr: true },
+  NRHFILT: { name: "North Filton", crs: null, nr: true },
 };
 
 const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
@@ -68,6 +74,11 @@ const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
   RMD: "RICHMND",
   WFJ: "WATFDJ",
   SBJ: "STRBDGJ",
+  NXG: "NEWXGTE",
+  NWX: "NWCROSS",
+  BSH: "BUSHEY",
+  HRW: "HROW",
+  WMB: "WMBY",
 };
 
 const CRS_ALIASES: Record<string, string> = {
@@ -99,12 +110,41 @@ const NATIONAL_RAIL_CRS_SET: Set<string> = (() => {
 })();
 
 const OPERATIONAL_NON_STATION_RE =
-  /\b(portal|sidings?|depot|yard|tmd|signal|headshunt|loop)\b/i;
+  /\b(portal|sidings?|depot|yard|tmd|signal|headshunt|loop|turnback|wash road|c\.?s\.?d\.?|junction|jcn|jn)\b/i;
+
+const NON_RAIL_TIPLOCS = new Set([
+  "EDINAIR",
+  "EMPKAIR",
+  "SANWBUS",
+  "STALBUS",
+  "HATFBUS",
+  "DUNSTBL",
+  "DUNT",
+  "DUNOON",
+  "GOURPIE",
+  "RYDEHOV",
+]);
+
+const NON_RAIL_NAME_RE =
+  /\b(bus|busway|ferry|hoverport|pier\s*\(engops\)|airport\s*\(bus\))\b/i;
 
 export function isOperationalNonStation(tiploc: string): boolean {
   const entry = STATION_MAP[tiploc.trim().toUpperCase()];
-  if (!entry || entry.crs != null) return false;
+  if (!entry || entry.nr) return false;
   return OPERATIONAL_NON_STATION_RE.test(entry.name);
+}
+
+/**
+ * Returns true when a TIPLOC resolves to a bus stop, ferry terminal, airport bus
+ * link, or engineering-ops pier rather than a National Rail station.
+ */
+export function isNonRailLocation(tiploc: string): boolean {
+  const clean = tiploc.trim().toUpperCase();
+  if (!clean) return false;
+  if (NON_RAIL_TIPLOCS.has(clean)) return true;
+  const entry = STATION_MAP[clean];
+  if (!entry || entry.nr) return false;
+  return NON_RAIL_NAME_RE.test(entry.name);
 }
 
 export function isNationalRailCrs(crs: string | null | undefined): boolean {

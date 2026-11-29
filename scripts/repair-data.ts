@@ -14,7 +14,7 @@ import {
   EXCLUDED_TOC_CODES,
   getTodayUkDateStr,
 } from "@/lib/rail/operators";
-import { isOperationalNonStation } from "@/lib/rail/stations";
+import { isNonRailLocation, isOperationalNonStation } from "@/lib/rail/stations";
 import { refreshDailyRollups } from "@/worker/aggregator";
 import {
   actualDurationMinutes,
@@ -149,17 +149,33 @@ async function runApply() {
     sql`, `,
   );
 
-  console.log("[db:repair] Step 1/5: Removing excluded TOCs and invalid single-stop runs...");
+  console.log("[db:repair] Step 1/5: Removing excluded TOCs, non-rail services, and invalid single-stop runs...");
+  const endpointRes = await db.execute(sql`
+    SELECT DISTINCT origin_tiploc AS tiploc FROM service_runs
+    UNION
+    SELECT DISTINCT dest_tiploc AS tiploc FROM service_runs
+  `);
+  const nonRailEndpoints = (endpointRes.rows as Array<{ tiploc: string }>)
+    .map((r) => r.tiploc)
+    .filter((t) => isNonRailLocation(t));
+
+  const nonRailEndpointClause =
+    nonRailEndpoints.length > 0
+      ? sql`OR sr.origin_tiploc IN (${sql.join(nonRailEndpoints.map((t) => sql`${t}`), sql`, `)}) OR sr.dest_tiploc IN (${sql.join(nonRailEndpoints.map((t) => sql`${t}`), sql`, `)})`
+      : sql``;
+
   const deletedRuns = await db.execute(sql`
     DELETE FROM service_runs sr
     WHERE sr.toc_code IN (${excludedTocsSql})
+       OR sr.headcode ~ '^[0345678]'
+       ${nonRailEndpointClause}
        OR (
          sr.origin_tiploc = sr.dest_tiploc
          AND (SELECT COUNT(*) FROM service_stops st WHERE st.rid = sr.rid) < 3
        )
        OR NOT EXISTS (SELECT 1 FROM service_stops st WHERE st.rid = sr.rid)
   `);
-  console.log(`[db:repair] Deleted ${deletedRuns.rowCount ?? 0} invalid service_runs.`);
+  console.log(`[db:repair] Deleted ${deletedRuns.rowCount ?? 0} invalid/non-rail service_runs.`);
 
   const clearedConsistAllocations = await db.execute(sql`
     UPDATE consist_allocations
@@ -260,7 +276,22 @@ async function runApply() {
     }
   }
 
-  // Clear live loading leaked from historical/future schedules
+  const normalizedRunClasses = await db.execute(sql`
+    UPDATE service_runs
+    SET
+      train_class = 'Class ' || LTRIM(SUBSTRING(train_class FROM 7), '0'),
+      updated_at = NOW()
+    WHERE train_class ~ '^Class 0+[1-9][0-9]*$'
+  `);
+  const normalizedConsistClasses = await db.execute(sql`
+    UPDATE consist_allocations
+    SET
+      train_class = 'Class ' || LTRIM(SUBSTRING(train_class FROM 7), '0'),
+      updated_at = NOW()
+    WHERE train_class ~ '^Class 0+[1-9][0-9]*$'
+  `);
+
+  // Clear live loading leaked from historical/future/completed/cancelled schedules
   const clearedFutureLoading = await db.execute(sql`
     UPDATE service_runs
     SET
@@ -269,12 +300,16 @@ async function runApply() {
       live_loading_coaches = NULL,
       live_loading_updated_at = NULL,
       updated_at = NOW()
-    WHERE status = 'scheduled'
-      AND scheduled_departure > NOW() + INTERVAL '30 minutes'
-      AND (live_loading_pct IS NOT NULL OR live_loading_updated_at IS NOT NULL)
+    WHERE (live_loading_pct IS NOT NULL OR live_loading_updated_at IS NOT NULL)
+      AND (
+        status IN ('completed', 'cancelled')
+        OR is_cancelled = true
+        OR (status = 'scheduled' AND scheduled_departure > NOW() + INTERVAL '15 minutes')
+        OR live_loading_updated_at < NOW() - INTERVAL '2 hours'
+      )
   `);
   console.log(
-    `[db:repair] Cleared ${clearedMismatchedRuns.rowCount ?? 0} time-mismatched consists (unlinked ${unlinkedMismatchedConsists.rowCount ?? 0}), normalized ${rawClassRuns.length} LHC/S runs, and cleared ${clearedFutureLoading.rowCount ?? 0} future loading leaks.`,
+    `[db:repair] Cleared ${clearedMismatchedRuns.rowCount ?? 0} time-mismatched consists (unlinked ${unlinkedMismatchedConsists.rowCount ?? 0}), normalized ${rawClassRuns.length} LHC/S + ${(normalizedRunClasses.rowCount ?? 0) + (normalizedConsistClasses.rowCount ?? 0)} zero-padded classes, and cleared ${clearedFutureLoading.rowCount ?? 0} stale/future loading leaks.`,
   );
 
   console.log("[db:repair] Step 2/5: Pruning corrupted, trailing, and spurious OR/DT stop times...");
@@ -299,10 +334,17 @@ async function runApply() {
   `);
   const deletedTrailingStops = await db.execute(sql`
     DELETE FROM service_stops st
-    WHERE EXISTS (
-      SELECT 1 FROM service_stops dt
-      WHERE dt.rid = st.rid AND dt.stop_type = 'DT' AND st.stop_seq > dt.stop_seq
-    )
+    WHERE NOT st.is_cancelled
+      AND EXISTS (
+        SELECT 1 FROM service_stops dt
+        WHERE dt.rid = st.rid AND dt.stop_type = 'DT' AND st.stop_seq > dt.stop_seq
+      )
+  `);
+  const clearedCancelledStopActuals = await db.execute(sql`
+    UPDATE service_stops
+    SET actual_arr = NULL, actual_dep = NULL, delay_arr_min = NULL, delay_dep_min = NULL, updated_at = NOW()
+    WHERE is_cancelled = true
+      AND (actual_arr IS NOT NULL OR actual_dep IS NOT NULL OR delay_arr_min IS NOT NULL OR delay_dep_min IS NOT NULL)
   `);
   const clearedOrArr = await db.execute(sql`
     UPDATE service_stops
@@ -341,7 +383,7 @@ async function runApply() {
       AND ABS(ROUND(EXTRACT(EPOCH FROM (actual_dep - scheduled_dep)) / 60.0) - delay_dep_min) > 2
   `);
   console.log(
-    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops, ${deletedOperationalStops} operational non-station stops, ${deletedTrailingStops.rowCount ?? 0} trailing stops; cleared ${clearedOrArr.rowCount ?? 0} OR arrivals, ${clearedDtDep.rowCount ?? 0} DT departures, ${clearedMismatchedArr.rowCount ?? 0} mismatched stop arrivals, and ${clearedMismatchedDep.rowCount ?? 0} mismatched stop departures.`,
+    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops, ${deletedOperationalStops} operational non-station stops, ${deletedTrailingStops.rowCount ?? 0} trailing stops; cleared ${clearedCancelledStopActuals.rowCount ?? 0} cancelled stop actuals, ${clearedOrArr.rowCount ?? 0} OR arrivals, ${clearedDtDep.rowCount ?? 0} DT departures, ${clearedMismatchedArr.rowCount ?? 0} mismatched stop arrivals, and ${clearedMismatchedDep.rowCount ?? 0} mismatched stop departures.`,
   );
 
   console.log("[db:repair] Step 3/5: Recomputing service_runs metrics and repairing route_id by date...");
@@ -398,6 +440,30 @@ async function runApply() {
         await db.delete(serviceRuns).where(eq(serviceRuns.rid, run.rid));
         prunedShortCount += 1;
         continue;
+      }
+
+      const needsSeqReorder = sortedStops.some((s, idx) => s.stopSeq !== idx);
+      if (needsSeqReorder) {
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`
+            UPDATE service_stops
+            SET stop_seq = stop_seq + 10000
+            WHERE rid = ${run.rid}
+          `);
+          for (let idx = 0; idx < sortedStops.length; idx++) {
+            const s = sortedStops[idx];
+            await tx
+              .update(serviceStops)
+              .set({ stopSeq: idx, updatedAt: now })
+              .where(
+                and(
+                  eq(serviceStops.rid, run.rid),
+                  eq(serviceStops.stopSeq, s.stopSeq + 10000),
+                ),
+              );
+            s.stopSeq = idx;
+          }
+        });
       }
 
       const { stops, modifiedIndices } = sanitizeCorruptedStopActuals(sortedStops);

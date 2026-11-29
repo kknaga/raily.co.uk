@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { computeEffectiveActiveDays } from "@/lib/queries/leaderboards";
 import {
   actualDurationMinutes,
   buildMissingRouteRows,
@@ -299,4 +300,45 @@ test("sanitizeCorruptedStopActuals clears grafted 15:30 Euston actuals and non-m
   assert.deepEqual(res3.modifiedIndices, []);
   assert.equal(res3.stops[0].delayDepMin, 90);
   assert.equal(res3.stops[2].delayArrMin, -14);
+});
+
+test("actualDurationMinutes rejects short berth-artefact runs (WNC -> SLO 3m vs 6m) and computeEffectiveActiveDays weights partial days", () => {
+  // Windsor & Eton Central -> Slough: 3m actual vs 6m scheduled rejected
+  assert.equal(
+    actualDurationMinutes(
+      {
+        isCancelled: false,
+        isPartCancelled: false,
+        actualDeparture: new Date("2026-11-28T10:03:00Z"),
+        actualArrival: new Date("2026-11-28T10:06:00Z"),
+      },
+      6,
+    ),
+    null,
+  );
+  // Stourbridge Town -> Stourbridge Junction: 3m actual vs 3m scheduled retained
+  assert.equal(
+    actualDurationMinutes(
+      {
+        isCancelled: false,
+        isPartCancelled: false,
+        actualDeparture: new Date("2026-11-28T10:00:00Z"),
+        actualArrival: new Date("2026-11-28T10:03:00Z"),
+      },
+      3,
+    ),
+    3,
+  );
+
+  // Partial day (30k calls) alongside 1 full day (100k calls) => 1.3 effective days instead of 2
+  const eff = computeEffectiveActiveDays(
+    {
+      active_days: 2,
+      full_days: 1,
+      full_day_calls: 100_000,
+      all_day_calls: 130_000,
+    },
+    7,
+  );
+  assert.ok(Math.abs(eff - 1.3) < 1e-6);
 });

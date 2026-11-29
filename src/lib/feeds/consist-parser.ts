@@ -75,7 +75,9 @@ function asNumber(val: unknown): number | null {
   }
   const obj = asObject(val);
   if (obj) {
-    return asNumber(obj["#text"] ?? obj.value);
+    return asNumber(
+      obj["#text"] ?? obj.value ?? obj.Value ?? obj.MeasuredValue,
+    );
   }
   return null;
 }
@@ -133,6 +135,10 @@ function parseDate(val: unknown): Date | null {
 }
 
 const TWO_DIGIT_LOCO_RE = /^(43|57|66|67|68|73|88|90|91|92)\d{3}$/;
+// Narrow non-overlapping locomotive/DVT TOPS ranges so EMU/DMU coaches
+// (e.g. Class 158 57xxx, Class 390 688xx/689xx, Class 730 731xx) are never misclassified.
+const UNLABELED_LOCO_OR_DVT_ID_RE =
+  /^(?:43[0-4]\d{2}|670\d{2}|680\d{2}|82[1-3]\d{2}|900\d{2}|911\d{2}|920\d{2})$/;
 
 export function normalizeTrainClass(
   fleetId: string | null,
@@ -142,17 +148,17 @@ export function normalizeTrainClass(
   let fallbackFleetId: string | null = null;
   if (fleetId) {
     const trimmed = fleetId.trim();
-    const twoDigitSlash = /^(\d{2})(?:\/\d+)?$/.exec(trimmed);
-    if (twoDigitSlash) {
-      return `Class ${twoDigitSlash[1]}`;
-    }
     const fiveDigitLoco = TWO_DIGIT_LOCO_RE.exec(trimmed);
     if (fiveDigitLoco) {
       return `Class ${fiveDigitLoco[1]}`;
     }
-    const threeDigit = /^(\d{3})(?:\/\d+)?$/.exec(trimmed) ?? /^(\d{3})/.exec(trimmed);
+    const numericSlash = /^0*(\d{2,3})(?:\/\d+)?$/.exec(trimmed);
+    if (numericSlash) {
+      return `Class ${Number(numericSlash[1])}`;
+    }
+    const threeDigit = /^0*(\d{2,3})/.exec(trimmed);
     if (threeDigit) {
-      return `Class ${threeDigit[1]}`;
+      return `Class ${Number(threeDigit[1])}`;
     }
     fallbackFleetId = trimmed || null;
   }
@@ -161,11 +167,11 @@ export function normalizeTrainClass(
     const locoMatch = TWO_DIGIT_LOCO_RE.exec(trimmed);
     if (locoMatch) return `Class ${locoMatch[1]}`;
     const m = /^(\d{3})\d{3}$/.exec(trimmed);
-    if (m) return `Class ${m[1]}`;
+    if (m) return `Class ${Number(m[1])}`;
   }
   for (const st of specificTypes) {
-    const m = /(?:Class\s*)?(\d{2,3})/i.exec(st);
-    if (m) return `Class ${m[1]}`;
+    const m = /(?:Class\s*)?0*(\d{2,3})/i.exec(st);
+    if (m) return `Class ${Number(m[1])}`;
   }
   return fallbackFleetId;
 }
@@ -194,10 +200,21 @@ const CLOSED_DEFECT_STATUSES = new Set([
 
 const LOCO_VEHICLE_TYPES = new Set([
   "L",
+  "LOC",
   "LOCO",
   "LOCOMOTIVE",
+  "PC",
   "POWER_CAR",
+  "POWER CAR",
+  "POWERCAR",
   "DVT",
+  "D",
+  "BG",
+  "VAN",
+  "BAGGAGE",
+  "GEN",
+  "GENERATOR",
+  "MK4DVT",
 ]);
 
 function isCancelledStatus(obj: Record<string, unknown>, keys: string[]): boolean {
@@ -531,8 +548,7 @@ export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage 
     if (allVehicles.length === 0 && combined.unitSet.size === 0) continue;
 
     const passengerVehicles = allVehicles.filter((v) => !v.isLocomotive);
-    const rawCarriageCount =
-      passengerVehicles.length > 0 ? passengerVehicles.length : allVehicles.length;
+    const rawCarriageCount = passengerVehicles.length;
     const rawTotalSeats = allVehicles.reduce((acc, v) => acc + v.seats, 0);
     const rawTotalLengthMm = allVehicles.reduce((acc, v) => acc + v.lengthMm, 0);
     const rawTotalWeightTonnes = Math.round(
@@ -620,10 +636,22 @@ function ingestVehicle(
     asString(v.VehicleType) ??
     ""
   ).toUpperCase();
-  const isLocomotive = LOCO_VEHICLE_TYPES.has(vehicleType);
+  const isLocomotive =
+    LOCO_VEHICLE_TYPES.has(vehicleType) ||
+    (vehicleId != null && UNLABELED_LOCO_OR_DVT_ID_RE.test(vehicleId));
 
   const seats = Math.max(0, Math.round(asNumber(v.NumberOfSeats) ?? 0));
-  const lengthMm = Math.max(0, Math.round(asNumber(v.Length) ?? 0));
+  const rawLength =
+    asNumber(v.Length) ??
+    asNumber(v.VehicleLength) ??
+    asNumber(v.LengthOverBuffers) ??
+    asNumber(v.MeasuredLength) ??
+    0;
+  // PTAC Length may arrive in mm (~20000) or metres (~20.4)
+  const lengthMm =
+    rawLength > 0 && rawLength < 100
+      ? Math.round(rawLength * 1000)
+      : Math.max(0, Math.round(rawLength));
   const rawWeight = asNumber(v.Weight) ?? 0;
   // Consist XML reports weight either in tonnes (~40) or kg (~40000)
   const weightTonnes = rawWeight > 500 ? rawWeight / 1000 : rawWeight;

@@ -64,6 +64,36 @@ export function effectiveStationCrsSql(columnRef: SQL = sql`tiploc`, crsRef: SQL
   return sql`CASE ${sql.join(whenClauses, sql` `)} ELSE ${crsRef} END`;
 }
 
+export interface DailyStationTotalRow {
+  active_days?: number;
+  full_days?: number;
+  full_day_calls?: number | string;
+  all_day_calls?: number | string;
+}
+
+/**
+ * Computes an unbiased active-days denominator by weighting partial current or
+ * startup days according to their share of a full network day's station calls.
+ */
+export function computeEffectiveActiveDays(
+  row: DailyStationTotalRow | undefined,
+  maxWindowDays: number,
+): number {
+  const activeDays = Math.min(
+    maxWindowDays,
+    Math.max(Number(row?.active_days ?? 1), 1),
+  );
+  const fullDays = Number(row?.full_days ?? 0);
+  const fullDayCalls = Number(row?.full_day_calls ?? 0);
+  const allDayCalls = Number(row?.all_day_calls ?? 0);
+  if (fullDays <= 0 || fullDayCalls <= 0 || allDayCalls <= 0) {
+    return activeDays;
+  }
+  const avgFullDayCalls = fullDayCalls / fullDays;
+  const equivalentDays = allDayCalls / avgFullDayCalls;
+  return Math.max(1, Math.min(activeDays, equivalentDays));
+}
+
 export interface RollupCountInputs {
   totalRuns: number;
   evaluatedRuns: number;
@@ -535,34 +565,94 @@ export async function getRouteLeaderboard(
               : sql`ORDER BY SUM(d.delayed_runs) DESC, SUM(d.total_delay_min) DESC`;
 
   try {
+    const effectiveOriginCrs = effectiveStationCrsSql(
+      sql`r.origin_tiploc`,
+      sql`r.origin_crs`,
+    );
+    const effectiveDestCrs = effectiveStationCrsSql(
+      sql`r.dest_tiploc`,
+      sql`r.dest_crs`,
+    );
     const res = await db.execute(sql`
-      WITH route_primary_toc AS (
-        SELECT DISTINCT ON (route_id)
-          route_id,
+      WITH route_totals AS (
+        SELECT
+          r.id AS route_id,
+          r.slug,
+          r.origin_tiploc,
+          r.dest_tiploc,
+          r.origin_name,
+          r.dest_name,
+          ${effectiveOriginCrs} AS origin_crs,
+          ${effectiveDestCrs} AS dest_crs,
+          COALESCE(${effectiveOriginCrs}, r.origin_tiploc) AS canon_origin,
+          COALESCE(${effectiveDestCrs}, r.dest_tiploc) AS canon_dest,
+          r.is_circular,
+          SUM(d.total_runs)::int AS total_runs,
+          SUM(d.evaluated_runs)::int AS evaluated_runs,
+          SUM(d.completed_runs)::int AS completed_runs,
+          SUM(d.delayed_runs)::int AS delayed_runs,
+          SUM(d.total_delay_min)::int AS total_delay_min,
+          MAX(d.max_delay_min)::int AS max_delay_min,
+          SUM(d.cancelled_runs)::int AS cancelled_runs,
+          SUM(d.part_cancelled_runs)::int AS part_cancelled_runs,
+          SUM(d.on_time_1m_runs)::int AS on_time_1m_runs,
+          SUM(d.on_time_3m_runs)::int AS on_time_3m_runs,
+          SUM(d.on_time_5m_runs)::int AS on_time_5m_runs,
+          SUM(d.ppm_runs)::int AS ppm_runs,
+          SUM(d.dr15_runs)::int AS dr15_runs,
+          SUM(d.dr30_runs)::int AS dr30_runs,
+          SUM(d.dr60_runs)::int AS dr60_runs,
+          SUM(d.dr_eligible_runs)::int AS dr_eligible_runs,
+          SUM(d.total_duration_min)::bigint AS total_duration_min,
+          SUM(d.duration_runs)::bigint AS duration_runs,
+          SUM(d.sum_sched_duration_min)::bigint AS sum_sched_duration_min,
+          SUM(d.sched_duration_runs)::bigint AS sched_duration_runs,
+          AVG(d.avg_scheduled_duration_min) AS fallback_sched_dur,
+          SUM(d.sum_carriages)::bigint AS sum_carriages,
+          SUM(d.carriages_runs)::bigint AS carriages_runs,
+          AVG(d.avg_carriages) AS fallback_carriages,
+          SUM(d.sum_seats)::bigint AS sum_seats,
+          SUM(d.seats_runs)::bigint AS seats_runs,
+          AVG(d.avg_seats) AS fallback_seats
+        FROM daily_route_stats d
+        INNER JOIN routes r ON r.id = d.route_id
+        WHERE d.stat_date >= ${cutoff}
+          AND d.stat_date <= ${today}
+          AND d.toc_code NOT IN (${excludedTocs})
+        GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
+      ),
+      route_primary_toc AS (
+        SELECT DISTINCT ON (canon_origin, canon_dest, is_circular)
+          canon_origin,
+          canon_dest,
+          is_circular,
           toc_code
         FROM (
           SELECT
-            route_id,
-            toc_code,
-            SUM(total_runs)::int AS toc_runs
-          FROM daily_route_stats
-          WHERE stat_date >= ${cutoff}
-            AND stat_date <= ${today}
-            AND toc_code NOT IN (${excludedTocs})
-          GROUP BY route_id, toc_code
+            COALESCE(${effectiveOriginCrs}, r.origin_tiploc) AS canon_origin,
+            COALESCE(${effectiveDestCrs}, r.dest_tiploc) AS canon_dest,
+            r.is_circular,
+            d.toc_code,
+            SUM(d.total_runs)::int AS toc_runs
+          FROM daily_route_stats d
+          INNER JOIN routes r ON r.id = d.route_id
+          WHERE d.stat_date >= ${cutoff}
+            AND d.stat_date <= ${today}
+            AND d.toc_code NOT IN (${excludedTocs})
+          GROUP BY 1, 2, 3, d.toc_code
         ) t
-        ORDER BY route_id, toc_runs DESC, toc_code ASC
+        ORDER BY canon_origin, canon_dest, is_circular, toc_runs DESC, toc_code ASC
       )
       SELECT
-        r.id AS route_id,
-        r.slug,
-        r.origin_tiploc,
-        r.dest_tiploc,
-        r.origin_name,
-        r.dest_name,
-        r.origin_crs,
-        r.dest_crs,
-        r.is_circular,
+        (ARRAY_AGG(d.route_id ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS route_id,
+        (ARRAY_AGG(d.slug ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS slug,
+        (ARRAY_AGG(d.origin_tiploc ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS origin_tiploc,
+        (ARRAY_AGG(d.dest_tiploc ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS dest_tiploc,
+        (ARRAY_AGG(d.origin_name ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS origin_name,
+        (ARRAY_AGG(d.dest_name ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS dest_name,
+        MAX(d.origin_crs) AS origin_crs,
+        MAX(d.dest_crs) AS dest_crs,
+        d.is_circular,
         MAX(rpt.toc_code) AS toc_code,
         SUM(d.total_runs)::int AS total_runs,
         SUM(d.evaluated_runs)::int AS evaluated_runs,
@@ -582,27 +672,26 @@ export async function getRouteLeaderboard(
         SUM(d.dr_eligible_runs)::int AS dr_eligible_runs,
         COALESCE(
           ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
-          ROUND(AVG(d.avg_scheduled_duration_min))::int
+          ROUND(AVG(d.fallback_sched_dur))::int
         ) AS avg_duration_min,
         CASE WHEN SUM(d.sched_duration_runs) > 0
           THEN ROUND(SUM(d.sum_sched_duration_min)::numeric / SUM(d.sched_duration_runs))::int
-          ELSE ROUND(AVG(d.avg_scheduled_duration_min))::int
+          ELSE ROUND(AVG(d.fallback_sched_dur))::int
         END AS avg_scheduled_duration_min,
         CASE WHEN SUM(d.carriages_runs) > 0
           THEN ROUND(SUM(d.sum_carriages)::numeric / SUM(d.carriages_runs))::int
-          ELSE ROUND(AVG(d.avg_carriages))::int
+          ELSE ROUND(AVG(d.fallback_carriages))::int
         END AS avg_carriages,
         CASE WHEN SUM(d.seats_runs) > 0
           THEN ROUND(SUM(d.sum_seats)::numeric / SUM(d.seats_runs))::int
-          ELSE ROUND(AVG(d.avg_seats))::int
+          ELSE ROUND(AVG(d.fallback_seats))::int
         END AS avg_seats
-      FROM daily_route_stats d
-      INNER JOIN routes r ON r.id = d.route_id
-      LEFT JOIN route_primary_toc rpt ON rpt.route_id = d.route_id
-      WHERE d.stat_date >= ${cutoff}
-        AND d.stat_date <= ${today}
-        AND d.toc_code NOT IN (${excludedTocs})
-      GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
+      FROM route_totals d
+      LEFT JOIN route_primary_toc rpt
+        ON rpt.canon_origin = d.canon_origin
+        AND rpt.canon_dest = d.canon_dest
+        AND rpt.is_circular = d.is_circular
+      GROUP BY d.canon_origin, d.canon_dest, d.is_circular
       HAVING SUM(d.evaluated_runs) >= ${minRuns}
       ${orderSql}
       LIMIT ${limit}
@@ -1329,14 +1418,16 @@ export async function getLiveLoadingServices(
         AND sr.toc_code NOT IN (${excludedTocs})
         AND sr.service_date >= ${yesterday}
         AND sr.service_date <= ${today}
-        AND sr.live_loading_updated_at >= NOW() - INTERVAL '2 hours'
+        AND sr.live_loading_updated_at >= NOW() - INTERVAL '30 minutes'
+        AND sr.status <> 'completed'
         AND NOT sr.is_cancelled
         AND (
           sr.status = 'running'
           OR (
             sr.scheduled_departure IS NOT NULL
-            AND sr.scheduled_departure <= NOW() + INTERVAL '20 minutes'
-            AND (sr.scheduled_arrival IS NULL OR sr.scheduled_arrival >= NOW() - INTERVAL '15 minutes')
+            AND sr.scheduled_departure <= NOW() + INTERVAL '15 minutes'
+            AND sr.live_loading_updated_at >= sr.scheduled_departure - INTERVAL '20 minutes'
+            AND (sr.scheduled_arrival IS NULL OR sr.scheduled_arrival >= NOW() - INTERVAL '10 minutes')
           )
         )
       ORDER BY sr.live_loading_updated_at DESC NULLS LAST, sr.live_loading_pct DESC
@@ -1400,10 +1491,22 @@ export async function getStationFrequencyLeaderboard(
   try {
     const [activeDaysRes, res] = await Promise.all([
       db.execute(sql`
-        SELECT COUNT(DISTINCT stat_date)::int AS active_days
-        FROM daily_station_stats
-        WHERE stat_date >= ${cutoff}
-          AND stat_date <= ${today}
+        WITH daily_totals AS (
+          SELECT stat_date, SUM(total_calls)::bigint AS day_calls
+          FROM daily_station_stats
+          WHERE stat_date >= ${cutoff}
+            AND stat_date <= ${today}
+          GROUP BY stat_date
+        ),
+        peak AS (
+          SELECT COALESCE(MAX(day_calls), 0) AS max_calls FROM daily_totals
+        )
+        SELECT
+          COUNT(*)::int AS active_days,
+          COUNT(*) FILTER (WHERE dt.day_calls >= p.max_calls * 0.5)::int AS full_days,
+          COALESCE(SUM(dt.day_calls) FILTER (WHERE dt.day_calls >= p.max_calls * 0.5), 0)::bigint AS full_day_calls,
+          COALESCE(SUM(dt.day_calls), 0)::bigint AS all_day_calls
+        FROM daily_totals dt, peak p
       `),
       db.execute(sql`
         WITH station_rows AS (
@@ -1443,15 +1546,9 @@ export async function getStationFrequencyLeaderboard(
       `),
     ]);
 
-    const windowActiveDays = Math.min(
+    const windowActiveDays = computeEffectiveActiveDays(
+      activeDaysRes.rows[0] as DailyStationTotalRow | undefined,
       days,
-      Math.max(
-        Number(
-          (activeDaysRes.rows[0] as { active_days?: number } | undefined)
-            ?.active_days ?? 1,
-        ),
-        1,
-      ),
     );
 
     return (res.rows as Array<Record<string, unknown>>)
