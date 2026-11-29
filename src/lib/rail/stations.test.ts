@@ -21,6 +21,7 @@ import {
   buildRouteSlug,
   getTiplocsForStationCode,
   isNationalRailCrs,
+  isOperationalNonStation,
   resolveStation,
   resolveStationByCode,
   resolveStationFromQuery,
@@ -315,4 +316,17 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
   assert.equal(computeDelayRepay(90, false, "ES").eligible, false);
   assert.equal(computeDelayRepay(null, true, "GW").tier, "cancelled");
   assert.equal(computeDelayRepay(null, true, "GW").eligible, true);
+
+  assert.deepEqual(resolveStation("RDNG4AB"), {
+    tiploc: "RDNG4AB",
+    name: "Reading",
+    crs: "RDG",
+    known: true,
+  });
+  assert.equal(resolveStation("RICHNLL").crs, "RMD");
+  assert.equal(resolveStation("WATFJDC").crs, "WFJ");
+  assert.equal(resolveStation("STRBDG1").crs, "SBJ");
+  assert.equal(isOperationalNonStation("PUDGMLL"), true);
+  assert.equal(isOperationalNonStation("CLPHMJN"), false);
+  assert.equal(isOperationalNonStation("UNKNOWN99"), false);
 });

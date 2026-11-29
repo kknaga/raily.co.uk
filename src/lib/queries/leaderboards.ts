@@ -1211,7 +1211,7 @@ export async function getFleetReliabilityLeaderboard(
           jsonb_agg(d.formation_counts) FILTER (WHERE d.formation_counts IS NOT NULL),
           '[]'::jsonb
         ) AS daily_formation_counts,
-        SUM(total_defects)::int AS total_defects,
+        COALESCE(MAX(total_defects), 0)::int AS total_defects,
         SUM(runs_with_defects)::int AS runs_with_defects,
         (
           SELECT COALESCE(jsonb_agg(DISTINCT f), '[]'::jsonb)
@@ -1330,6 +1330,15 @@ export async function getLiveLoadingServices(
         AND sr.service_date >= ${yesterday}
         AND sr.service_date <= ${today}
         AND sr.live_loading_updated_at >= NOW() - INTERVAL '2 hours'
+        AND NOT sr.is_cancelled
+        AND (
+          sr.status = 'running'
+          OR (
+            sr.scheduled_departure IS NOT NULL
+            AND sr.scheduled_departure <= NOW() + INTERVAL '20 minutes'
+            AND (sr.scheduled_arrival IS NULL OR sr.scheduled_arrival >= NOW() - INTERVAL '15 minutes')
+          )
+        )
       ORDER BY sr.live_loading_updated_at DESC NULLS LAST, sr.live_loading_pct DESC
       LIMIT ${limit}
     `);

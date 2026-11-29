@@ -110,6 +110,17 @@ function extractTiploc(locNode: unknown): string | null {
   return direct ? direct.toUpperCase() : null;
 }
 
+const UK_HM_DTF = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function formatUkHm(dt: Date): string {
+  return UK_HM_DTF.format(dt);
+}
+
 function parseDate(val: unknown): Date | null {
   const s = asString(val);
   if (!s) return null;
@@ -128,6 +139,7 @@ export function normalizeTrainClass(
   unitNumbers: string[],
   specificTypes: string[],
 ): string | null {
+  let fallbackFleetId: string | null = null;
   if (fleetId) {
     const trimmed = fleetId.trim();
     const twoDigitSlash = /^(\d{2})(?:\/\d+)?$/.exec(trimmed);
@@ -142,7 +154,7 @@ export function normalizeTrainClass(
     if (threeDigit) {
       return `Class ${threeDigit[1]}`;
     }
-    return trimmed;
+    fallbackFleetId = trimmed || null;
   }
   for (const unit of unitNumbers) {
     const trimmed = unit.trim();
@@ -155,7 +167,7 @@ export function normalizeTrainClass(
     const m = /(?:Class\s*)?(\d{2,3})/i.exec(st);
     if (m) return `Class ${m[1]}`;
   }
-  return null;
+  return fallbackFleetId;
 }
 
 const CANCELLED_STATUS_VALUES = new Set([
@@ -436,7 +448,10 @@ export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage 
       (originDateTime ? getTodayUkDateStr(originDateTime) : null);
     if (!serviceDate) continue;
 
-    const allocationKey = `${serviceDate}|${headcode.toUpperCase()}|${originTiploc}|${destTiploc}`;
+    const baseKey = `${serviceDate}|${headcode.toUpperCase()}|${originTiploc}|${destTiploc}`;
+    const allocationKey = trainOriginDt
+      ? `${baseKey}|${formatUkHm(trainOriginDt)}`
+      : baseKey;
 
     if (isCancelledStatus(alloc, ["AllocationStatus", "Status", "Action"])) {
       deletedKeys.add(allocationKey);

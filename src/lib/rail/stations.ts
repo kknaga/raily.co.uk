@@ -45,6 +45,10 @@ export const TIPLOC_OVERRIDES: Record<string, StationEntry> = {
   LIVSTLL: { name: "London Liverpool Street", crs: "LST", nr: true },
   GLGCLL: { name: "Glasgow Central", crs: "GLC", nr: true },
   GLGQLL: { name: "Glasgow Queen Street", crs: "GLQ", nr: true },
+  RDNG4AB: { name: "Reading", crs: "RDG", nr: true },
+  RICHNLL: { name: "Richmond", crs: "RMD", nr: true },
+  WATFJDC: { name: "Watford Junction", crs: "WFJ", nr: true },
+  STRBDG1: { name: "Stourbridge Junction", crs: "SBJ", nr: true },
 };
 
 const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
@@ -60,6 +64,10 @@ const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
   BHM: "BHAMNWS",
   GLC: "GLGC",
   GLQ: "GLGQHL",
+  RDG: "RDNGSTN",
+  RMD: "RICHMND",
+  WFJ: "WATFDJ",
+  SBJ: "STRBDGJ",
 };
 
 const CRS_ALIASES: Record<string, string> = {
@@ -72,6 +80,7 @@ const CRS_ALIASES: Record<string, string> = {
   ABX: "ABW",
   GCL: "GLC",
   GQL: "GLQ",
+  RDZ: "RDG",
 };
 
 const STATION_MAP: Record<string, StationEntry> = {
@@ -88,6 +97,15 @@ const NATIONAL_RAIL_CRS_SET: Set<string> = (() => {
   }
   return set;
 })();
+
+const OPERATIONAL_NON_STATION_RE =
+  /\b(portal|sidings?|depot|yard|tmd|signal|headshunt|loop)\b/i;
+
+export function isOperationalNonStation(tiploc: string): boolean {
+  const entry = STATION_MAP[tiploc.trim().toUpperCase()];
+  if (!entry || entry.crs != null) return false;
+  return OPERATIONAL_NON_STATION_RE.test(entry.name);
+}
 
 export function isNationalRailCrs(crs: string | null | undefined): boolean {
   if (!crs) return false;

@@ -1408,7 +1408,7 @@ export async function getTrainClassProfile(
             jsonb_agg(formation_counts) FILTER (WHERE formation_counts IS NOT NULL),
             '[]'::jsonb
           ) AS daily_formation_counts,
-          SUM(total_defects)::int AS total_defects,
+          COALESCE(MAX(total_defects), 0)::int AS total_defects,
           SUM(runs_with_defects)::int AS runs_with_defects,
           (
             SELECT COALESCE(jsonb_agg(DISTINCT f), '[]'::jsonb)
@@ -1544,6 +1544,8 @@ export async function getTrainClassProfile(
         .where(
           and(
             eq(consistAllocations.trainClass, matchedClass),
+            sql`${consistAllocations.rid} IS NOT NULL`,
+            sql`${consistAllocations.headcode} !~ '^[035]'`,
             sql`${consistAllocations.defectCount} > 0`,
             sql`${consistAllocations.serviceDate} >= ${cutoff}`,
             sql`${consistAllocations.serviceDate} <= ${today}`,

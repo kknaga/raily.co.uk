@@ -348,7 +348,10 @@ async function ensureRouteIds(
   return ensureRouteIdsForPairs(services);
 }
 
-export async function flushBatchToDb(batch: DrainedBatch): Promise<{
+export async function flushBatchToDb(
+  batch: DrainedBatch,
+  store?: TrainStateStore,
+): Promise<{
   runsFlushed: number;
   stopsFlushed: number;
   consistsFlushed: number;
@@ -509,7 +512,11 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
           lateReasonCode: sql`COALESCE(excluded.late_reason_code, ${serviceRuns.lateReasonCode})`,
           delayRepayTier: sql`excluded.delay_repay_tier`,
           delayRepayEligible: sql`excluded.delay_repay_eligible`,
-          carriageCount: sql`COALESCE(excluded.carriage_count, ${serviceRuns.carriageCount})`,
+          carriageCount: sql`CASE
+            WHEN excluded.total_seats IS NULL AND ${serviceRuns.totalSeats} IS NOT NULL AND ${serviceRuns.totalSeats} > 0
+            THEN ${serviceRuns.carriageCount}
+            ELSE COALESCE(excluded.carriage_count, ${serviceRuns.carriageCount})
+          END`,
           totalSeats: sql`COALESCE(excluded.total_seats, ${serviceRuns.totalSeats})`,
           totalLengthMm: sql`COALESCE(excluded.total_length_mm, ${serviceRuns.totalLengthMm})`,
           fleetId: sql`COALESCE(excluded.fleet_id, ${serviceRuns.fleetId})`,
@@ -611,7 +618,7 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
 
   // Backfill any newly stored consist allocations onto matching recent service_runs
   if (batch.consists.length > 0 || validServices.length > 0) {
-    await backfillConsistAllocations();
+    await backfillConsistAllocations(store);
   }
 
   return {
@@ -621,29 +628,78 @@ export async function flushBatchToDb(batch: DrainedBatch): Promise<{
   };
 }
 
-export async function backfillConsistAllocations(): Promise<void> {
-  await db.execute(sql`
+interface BackfilledConsistRow {
+  rid: string;
+  carriage_count: number | null;
+  total_seats: number | null;
+  total_length_mm: number | null;
+  fleet_id: string | null;
+  train_class: string | null;
+  unit_numbers: string[] | null;
+  defect_count: number;
+}
+
+function syncReturnedConsistRows(
+  rows: unknown[],
+  store?: TrainStateStore,
+): void {
+  if (!store || rows.length === 0) return;
+  for (const row of rows as BackfilledConsistRow[]) {
+    store.syncBackfilledConsist(row.rid, {
+      carriageCount: row.carriage_count,
+      totalSeats: row.total_seats,
+      totalLengthMm: row.total_length_mm,
+      fleetId: row.fleet_id,
+      trainClass: row.train_class,
+      unitNumbers: Array.isArray(row.unit_numbers) ? row.unit_numbers : null,
+      defectCount: Number(row.defect_count ?? 0),
+    });
+  }
+}
+
+export async function backfillConsistAllocations(
+  store?: TrainStateStore,
+): Promise<void> {
+  const effectiveClassExpr = sql`COALESCE(ca.train_class, sr.train_class, '')`;
+  const maxCarriagesExpr = sql`CASE
+    WHEN sr.toc_code = 'ES' OR ${effectiveClassExpr} = 'Class 373' THEN 20
+    WHEN ${effectiveClassExpr} = 'Class 374' THEN 16
+    WHEN sr.toc_code = 'CS' OR LOWER(${effectiveClassExpr}) IN ('class 66', 'class 67', 'class 73', 'class 92', 'mark 5', 'mk5') THEN 18
+    WHEN ${effectiveClassExpr} = 'Class 139' THEN 1
+    WHEN ${effectiveClassExpr} = 'Class 717' THEN 6
+    WHEN ${effectiveClassExpr} = 'Class 345' THEN 9
+    WHEN ${effectiveClassExpr} IN ('Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 807', 'Class 810') THEN 10
+    WHEN ${effectiveClassExpr} = 'Class 390' THEN 11
+    ELSE 12
+  END`;
+  const maxSeatsExpr = sql`CASE
+    WHEN sr.toc_code IN ('ES', 'CS') OR ${effectiveClassExpr} IN ('Class 373', 'Class 374') THEN 1400
+    ELSE 1250
+  END`;
+  const maxLengthExpr = sql`CASE
+    WHEN sr.toc_code IN ('ES', 'CS') OR ${effectiveClassExpr} IN ('Class 373', 'Class 374') THEN 420000
+    ELSE 300000
+  END`;
+  const plausibleConsistCond = sql`
+    ca.carriage_count BETWEEN 1 AND (${maxCarriagesExpr})
+    AND COALESCE(ca.total_seats, 0) <= (${maxSeatsExpr})
+    AND COALESCE(ca.total_seats, 0) <= ca.carriage_count * 125
+    AND COALESCE(ca.total_length_mm, 0) <= (${maxLengthExpr})
+  `;
+
+  const primaryRes = await db.execute(sql`
     UPDATE service_runs sr
     SET
       carriage_count = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
-        THEN COALESCE(ca.carriage_count, sr.carriage_count)
+        WHEN ${plausibleConsistCond} THEN COALESCE(ca.carriage_count, sr.carriage_count)
         ELSE sr.carriage_count
       END,
       total_seats = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
-        THEN COALESCE(ca.total_seats, sr.total_seats)
+        WHEN ${plausibleConsistCond} THEN COALESCE(ca.total_seats, sr.total_seats)
         ELSE sr.total_seats
       END,
       total_length_mm = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
-        THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
+        WHEN ${plausibleConsistCond} THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
         ELSE sr.total_length_mm
       END,
       fleet_id = COALESCE(ca.fleet_id, sr.fleet_id),
@@ -652,13 +708,21 @@ export async function backfillConsistAllocations(): Promise<void> {
       defect_count = GREATEST(sr.defect_count, ca.defect_count),
       updated_at = NOW()
     FROM consist_allocations ca
-    WHERE sr.service_date = ca.service_date
+    WHERE (ca.rid IS NULL OR ca.rid = sr.rid)
+      AND sr.service_date = ca.service_date
       AND sr.headcode = ca.headcode
       AND sr.origin_tiploc = ca.origin_tiploc
       AND sr.dest_tiploc = ca.dest_tiploc
+      AND (
+        ca.origin_date_time IS NULL
+        OR sr.scheduled_departure IS NULL
+        OR ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) <= 600
+      )
       AND (sr.train_class IS NULL OR sr.total_seats IS NULL)
       AND (ca.train_class IS NOT NULL OR ca.total_seats IS NOT NULL)
+    RETURNING sr.rid, sr.carriage_count, sr.total_seats, sr.total_length_mm, sr.fleet_id, sr.train_class, sr.unit_numbers, sr.defect_count
   `);
+  syncReturnedConsistRows(primaryRes.rows, store);
 
   await db.execute(sql`
     UPDATE consist_allocations ca
@@ -669,31 +733,27 @@ export async function backfillConsistAllocations(): Promise<void> {
       AND sr.headcode = ca.headcode
       AND sr.origin_tiploc = ca.origin_tiploc
       AND sr.dest_tiploc = ca.dest_tiploc
+      AND (
+        ca.origin_date_time IS NULL
+        OR sr.scheduled_departure IS NULL
+        OR ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) <= 600
+      )
   `);
 
   // Secondary fallback for truncated/part-cancelled runs where origin or dest shifted
-  await db.execute(sql`
+  const fallbackRes = await db.execute(sql`
     UPDATE service_runs sr
     SET
       carriage_count = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
-        THEN COALESCE(ca.carriage_count, sr.carriage_count)
+        WHEN ${plausibleConsistCond} THEN COALESCE(ca.carriage_count, sr.carriage_count)
         ELSE sr.carriage_count
       END,
       total_seats = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
-        THEN COALESCE(ca.total_seats, sr.total_seats)
+        WHEN ${plausibleConsistCond} THEN COALESCE(ca.total_seats, sr.total_seats)
         ELSE sr.total_seats
       END,
       total_length_mm = CASE
-        WHEN ca.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-          AND COALESCE(ca.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
-          AND COALESCE(ca.total_length_mm, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 420000 ELSE 300000 END)
-        THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
+        WHEN ${plausibleConsistCond} THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
         ELSE sr.total_length_mm
       END,
       fleet_id = COALESCE(ca.fleet_id, sr.fleet_id),
@@ -711,7 +771,9 @@ export async function backfillConsistAllocations(): Promise<void> {
       AND ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) <= 300
       AND (sr.train_class IS NULL OR sr.total_seats IS NULL)
       AND (ca.train_class IS NOT NULL OR ca.total_seats IS NOT NULL)
+    RETURNING sr.rid, sr.carriage_count, sr.total_seats, sr.total_length_mm, sr.fleet_id, sr.train_class, sr.unit_numbers, sr.defect_count
   `);
+  syncReturnedConsistRows(fallbackRes.rows, store);
 
   await db.execute(sql`
     UPDATE consist_allocations ca

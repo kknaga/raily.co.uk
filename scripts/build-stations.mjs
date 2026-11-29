@@ -54,6 +54,10 @@ const TIPLOC_OVERRIDES = {
   LIVSTLL: { name: "London Liverpool Street", crs: "LST", nr: true },
   GLGCLL: { name: "Glasgow Central", crs: "GLC", nr: true },
   GLGQLL: { name: "Glasgow Queen Street", crs: "GLQ", nr: true },
+  RDNG4AB: { name: "Reading", crs: "RDG", nr: true },
+  RICHNLL: { name: "Richmond", crs: "RMD", nr: true },
+  WATFJDC: { name: "Watford Junction", crs: "WFJ", nr: true },
+  STRBDG1: { name: "Stourbridge Junction", crs: "SBJ", nr: true },
 };
 
 const LOWERCASE_WORDS = new Set([

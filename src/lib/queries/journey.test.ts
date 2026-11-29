@@ -135,4 +135,30 @@ test("summarizeJourneyServices treats <= 2m as within 3m and ignores future DR e
   assert.equal(summary.onTime3mPct, 33.3);
   // Future cancelled run must NOT be counted as claimable Delay Repay
   assert.equal(summary.drEligibleRuns, 0);
+
+  // Grand Central (60m+ threshold): 45m delay is NOT DR eligible; 65m delay IS DR eligible
+  const gcSummary = summarizeJourneyServices([
+    makeRow({
+      rid: "gc-45",
+      tocCode: "GC",
+      operatorName: "Grand Central",
+      operatorShortName: "Grand Central",
+      delayRepayThresholdMin: 60,
+      arrivalDelayMin: 45,
+      delayRepayTier: "30",
+      delayRepayEligible: false,
+    }),
+    makeRow({
+      rid: "gc-65",
+      tocCode: "GC",
+      operatorName: "Grand Central",
+      operatorShortName: "Grand Central",
+      delayRepayThresholdMin: 60,
+      arrivalDelayMin: 65,
+      delayRepayTier: "60",
+      delayRepayEligible: true,
+    }),
+  ]);
+  assert.equal(gcSummary.summary.drEligibleRuns, 1);
+  assert.equal(gcSummary.operators[0]?.drEligibleRuns, 1);
 });

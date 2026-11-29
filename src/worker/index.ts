@@ -182,7 +182,7 @@ async function run(): Promise<void> {
     flushing = true;
     try {
       const batch = store.drainDirtyBatch();
-      const res = await flushBatchToDb(batch);
+      const res = await flushBatchToDb(batch, store);
       const evicted = store.evictStale();
       const flushTime = new Date();
 
@@ -208,10 +208,13 @@ async function run(): Promise<void> {
       if (
         res.runsFlushed > 0 ||
         res.consistsFlushed > 0 ||
-        evicted > 0
+        evicted > 0 ||
+        store.droppedTsCount > 0
       ) {
+        const droppedPart =
+          store.droppedTsCount > 0 ? `, droppedTs=${store.droppedTsCount}` : "";
         console.log(
-          `[worker] Flushed ${res.runsFlushed} runs, ${res.stopsFlushed} stops, ${res.consistsFlushed} consists (active=${store.activeCount}, evicted=${evicted}).`,
+          `[worker] Flushed ${res.runsFlushed} runs, ${res.stopsFlushed} stops, ${res.consistsFlushed} consists (active=${store.activeCount}, evicted=${evicted}${droppedPart}).`,
         );
       }
     } catch (err) {

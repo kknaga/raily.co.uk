@@ -1,13 +1,20 @@
 import "dotenv/config";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { closeDb, db } from "@/db";
-import { serviceRuns, serviceStops, type ServiceStopRow } from "@/db/schema";
+import {
+  consistAllocations,
+  serviceRuns,
+  serviceStops,
+  type ServiceStopRow,
+} from "@/db/schema";
+import { normalizeTrainClass } from "@/lib/feeds/consist-parser";
 import { isPlausibleFormation } from "@/lib/rail/consist-validation";
 import {
   computeDelayRepay,
   EXCLUDED_TOC_CODES,
   getTodayUkDateStr,
 } from "@/lib/rail/operators";
+import { isOperationalNonStation } from "@/lib/rail/stations";
 import { refreshDailyRollups } from "@/worker/aggregator";
 import {
   actualDurationMinutes,
@@ -39,11 +46,13 @@ function stopTypeRank(stopType: string): number {
 
 function sortCleanedStops(stops: ServiceStopRow[]): ServiceStopRow[] {
   return [...stops].sort((a, b) => {
+    const timeA = (a.scheduledArr ?? a.scheduledDep)?.getTime() ?? null;
+    const timeB = (b.scheduledArr ?? b.scheduledDep)?.getTime() ?? null;
+    if (timeA != null && timeB != null && timeA !== timeB) {
+      return timeA - timeB;
+    }
     const rankDiff = stopTypeRank(a.stopType) - stopTypeRank(b.stopType);
     if (rankDiff !== 0) return rankDiff;
-    const timeA = (a.scheduledDep ?? a.scheduledArr)?.getTime() ?? 0;
-    const timeB = (b.scheduledDep ?? b.scheduledArr)?.getTime() ?? 0;
-    if (timeA !== timeB) return timeA - timeB;
     return a.stopSeq - b.stopSeq;
   });
 }
@@ -160,7 +169,18 @@ async function runApply() {
       total_length_mm = NULL,
       total_weight_tonnes = NULL,
       updated_at = NOW()
-    WHERE carriage_count > (CASE WHEN train_class IN ('Class 373', 'Class 374') THEN 20 WHEN train_class IN ('Class 92', 'Class 73', 'Class 66', 'Class 67') THEN 18 ELSE 12 END)
+    WHERE carriage_count > (
+      CASE
+        WHEN train_class IN ('Class 373', 'Class 374') THEN 20
+        WHEN train_class IN ('Class 92', 'Class 73', 'Class 66', 'Class 67') THEN 18
+        WHEN train_class IN ('Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 807', 'Class 810') THEN 10
+        WHEN train_class = 'Class 390' THEN 11
+        WHEN train_class = 'Class 345' THEN 9
+        WHEN train_class = 'Class 717' THEN 6
+        WHEN train_class = 'Class 139' THEN 1
+        ELSE 12
+      END
+    )
        OR total_seats > 1400
        OR total_length_mm > 420000
   `);
@@ -168,7 +188,111 @@ async function runApply() {
     `[db:repair] Cleared implausible formation metrics on ${clearedConsistAllocations.rowCount ?? 0} consist_allocations.`,
   );
 
+  // Clear time-mismatched consist joins (e.g. same headcode on different departures/TOCs)
+  const clearedMismatchedRuns = await db.execute(sql`
+    UPDATE service_runs sr
+    SET
+      carriage_count = NULL,
+      total_seats = NULL,
+      total_length_mm = NULL,
+      fleet_id = NULL,
+      train_class = NULL,
+      unit_numbers = NULL,
+      defect_count = 0,
+      updated_at = NOW()
+    FROM consist_allocations ca
+    WHERE ca.rid = sr.rid
+      AND ca.origin_date_time IS NOT NULL
+      AND sr.scheduled_departure IS NOT NULL
+      AND ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) > 600
+  `);
+  const unlinkedMismatchedConsists = await db.execute(sql`
+    UPDATE consist_allocations ca
+    SET rid = NULL, updated_at = NOW()
+    FROM service_runs sr
+    WHERE ca.rid = sr.rid
+      AND ca.origin_date_time IS NOT NULL
+      AND sr.scheduled_departure IS NOT NULL
+      AND ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) > 600
+  `);
+
+  // Normalize unmapped FleetIds like LHC/S via unit numbers
+  const rawClassRuns = await db
+    .select({
+      rid: serviceRuns.rid,
+      fleetId: serviceRuns.fleetId,
+      unitNumbers: serviceRuns.unitNumbers,
+    })
+    .from(serviceRuns)
+    .where(eq(serviceRuns.trainClass, "LHC/S"));
+  for (const row of rawClassRuns) {
+    const normalized = normalizeTrainClass(
+      row.fleetId,
+      row.unitNumbers ?? [],
+      [],
+    );
+    if (normalized && normalized !== "LHC/S") {
+      await db
+        .update(serviceRuns)
+        .set({ trainClass: normalized, updatedAt: new Date() })
+        .where(eq(serviceRuns.rid, row.rid));
+    }
+  }
+  const rawClassConsists = await db
+    .select({
+      id: consistAllocations.id,
+      fleetId: consistAllocations.fleetId,
+      unitNumbers: consistAllocations.unitNumbers,
+    })
+    .from(consistAllocations)
+    .where(eq(consistAllocations.trainClass, "LHC/S"));
+  for (const row of rawClassConsists) {
+    const normalized = normalizeTrainClass(
+      row.fleetId,
+      row.unitNumbers ?? [],
+      [],
+    );
+    if (normalized && normalized !== "LHC/S") {
+      await db
+        .update(consistAllocations)
+        .set({ trainClass: normalized, updatedAt: new Date() })
+        .where(eq(consistAllocations.id, row.id));
+    }
+  }
+
+  // Clear live loading leaked from historical/future schedules
+  const clearedFutureLoading = await db.execute(sql`
+    UPDATE service_runs
+    SET
+      live_loading_pct = NULL,
+      live_loading_tiploc = NULL,
+      live_loading_coaches = NULL,
+      live_loading_updated_at = NULL,
+      updated_at = NOW()
+    WHERE status = 'scheduled'
+      AND scheduled_departure > NOW() + INTERVAL '30 minutes'
+      AND (live_loading_pct IS NOT NULL OR live_loading_updated_at IS NOT NULL)
+  `);
+  console.log(
+    `[db:repair] Cleared ${clearedMismatchedRuns.rowCount ?? 0} time-mismatched consists (unlinked ${unlinkedMismatchedConsists.rowCount ?? 0}), normalized ${rawClassRuns.length} LHC/S runs, and cleared ${clearedFutureLoading.rowCount ?? 0} future loading leaks.`,
+  );
+
   console.log("[db:repair] Step 2/5: Pruning corrupted, trailing, and spurious OR/DT stop times...");
+  const distinctTiplocRes = await db.execute(sql`
+    SELECT DISTINCT tiploc FROM service_stops
+  `);
+  const operationalTiplocs = (
+    distinctTiplocRes.rows as Array<{ tiploc: string }>
+  )
+    .map((r) => r.tiploc)
+    .filter((t) => isOperationalNonStation(t));
+  let deletedOperationalStops = 0;
+  if (operationalTiplocs.length > 0) {
+    const delOpRes = await db
+      .delete(serviceStops)
+      .where(inArray(serviceStops.tiploc, operationalTiplocs));
+    deletedOperationalStops = delOpRes.rowCount ?? 0;
+  }
   const deletedNullStops = await db.execute(sql`
     DELETE FROM service_stops
     WHERE scheduled_arr IS NULL AND scheduled_dep IS NULL
@@ -217,7 +341,7 @@ async function runApply() {
       AND ABS(ROUND(EXTRACT(EPOCH FROM (actual_dep - scheduled_dep)) / 60.0) - delay_dep_min) > 2
   `);
   console.log(
-    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops, ${deletedTrailingStops.rowCount ?? 0} trailing stops; cleared ${clearedOrArr.rowCount ?? 0} OR arrivals, ${clearedDtDep.rowCount ?? 0} DT departures, ${clearedMismatchedArr.rowCount ?? 0} mismatched stop arrivals, and ${clearedMismatchedDep.rowCount ?? 0} mismatched stop departures.`,
+    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops, ${deletedOperationalStops} operational non-station stops, ${deletedTrailingStops.rowCount ?? 0} trailing stops; cleared ${clearedOrArr.rowCount ?? 0} OR arrivals, ${clearedDtDep.rowCount ?? 0} DT departures, ${clearedMismatchedArr.rowCount ?? 0} mismatched stop arrivals, and ${clearedMismatchedDep.rowCount ?? 0} mismatched stop departures.`,
   );
 
   console.log("[db:repair] Step 3/5: Recomputing service_runs metrics and repairing route_id by date...");

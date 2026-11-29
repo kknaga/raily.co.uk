@@ -188,30 +188,46 @@ test("parseDarwinTime handles GMT, BST, post-midnight rollover, and early pre-mi
   assert.equal(earlyActual.toISOString(), "2026-11-27T23:59:00.000Z");
 });
 
-test("parseDarwinMessage parses schedule avgLoading, serviceLoading[], and formationLoading.loading[]", () => {
+test("parseDarwinMessage ignores schedule avgLoading and Typical loading, filters operational portals, and sorts curtailed stops chronologically", () => {
   const payload = JSON.stringify({
     ts: "2026-11-28T07:09:21.4455423+00:00",
     version: "18.0",
     uR: {
       updateOrigin: "CIS",
-      schedule: {
-        rid: "202611288086110",
-        uid: "P86110",
-        trainId: "1P08",
-        ssd: "2026-11-28",
-        toc: "SE",
-        OR: { tpl: "DOVERP", ptd: "05:09", avgLoading: "3", wtd: "05:09" },
-        IP: [
-          { tpl: "KSNY", pta: "05:13", ptd: "05:13", avgLoading: "4" },
-          { tpl: "BROMLYS", pta: "07:02", ptd: "07:03", avgLoading: "32" },
-        ],
-        DT: { tpl: "VICTRIE", pta: "07:21", avgLoading: "32" },
-      },
+      schedule: [
+        {
+          rid: "202611288086110",
+          uid: "P86110",
+          trainId: "1P08",
+          ssd: "2026-11-28",
+          toc: "SE",
+          OR: { tpl: "DOVERP", ptd: "05:09", avgLoading: "3", wtd: "05:09" },
+          IP: [
+            { tpl: "PUDGMLL", pta: "05:11", ptd: "05:11" },
+            { tpl: "KSNY", pta: "05:13", ptd: "05:13", avgLoading: "4" },
+            { tpl: "BROMLYS", pta: "07:02", ptd: "07:03", avgLoading: "32" },
+          ],
+          DT: { tpl: "VICTRIE", pta: "07:21", avgLoading: "32" },
+        },
+        {
+          rid: "202611288735191",
+          uid: "W35191",
+          trainId: "1L23",
+          ssd: "2026-11-28",
+          toc: "GW",
+          OR: { tpl: "CRDFCEN", ptd: "14:41" },
+          IP: [
+            { tpl: "BRSTPWY", pta: "15:15", ptd: "15:17" },
+            { tpl: "DIDCOTP", pta: "16:05", ptd: "16:06", can: true },
+          ],
+          DT: { tpl: "SWINDON", pta: "15:45" },
+        },
+      ],
       serviceLoading: [
         { rid: "202611288086110", tpl: "DOVERP", wtd: "05:09", ptd: "05:09", loadingPercentage: "3" },
-        { rid: "202611288086110", tpl: "KSNY", wta: "05:13", pta: "05:13", loadingPercentage: "4" },
+        { rid: "202611288086110", tpl: "KSNY", wta: "05:13", pta: "05:13", loadingPercentage: { type: "Typical", "#text": "88" } },
         { rid: "202611288086110", tpl: "BROMLYS", pta: "07:02", ptd: "07:03", loadingPercentage: "32" },
-        { rid: "202611288086110", tpl: "VICTRIE", pta: "07:21", loadingPercentage: "32" },
+        { rid: "202611288086110", tpl: "VICTRIE", pta: "07:21", loadingPercentage: "32", type: "Typical" },
       ],
       formationLoading: {
         rid: "202611288086110",
@@ -225,18 +241,31 @@ test("parseDarwinMessage parses schedule avgLoading, serviceLoading[], and forma
   });
 
   const parsed = parseDarwinMessage(payload)!;
-  assert.equal(parsed.schedules.length, 1);
+  assert.equal(parsed.schedules.length, 2);
+  // Schedule avgLoading must NOT populate stop.loadingPct, and operational portal PUDGMLL is excluded
   assert.deepEqual(
     parsed.schedules[0].stops.map((s) => ({ tpl: s.tiploc, loadingPct: s.loadingPct })),
     [
-      { tpl: "DOVERP", loadingPct: 3 },
-      { tpl: "KSNY", loadingPct: 4 },
-      { tpl: "BROMLYS", loadingPct: 32 },
-      { tpl: "VICTRIE", loadingPct: 32 },
+      { tpl: "DOVERP", loadingPct: null },
+      { tpl: "KSNY", loadingPct: null },
+      { tpl: "BROMLYS", loadingPct: null },
+      { tpl: "VICTRIE", loadingPct: null },
     ],
   );
 
-  assert.equal(parsed.loadings.length, 5);
+  // Curtailed train 1L23 sorts Swindon (15:45) BEFORE cancelled Didcot (16:05)
+  assert.deepEqual(
+    parsed.schedules[1].stops.map((s) => ({ tpl: s.tiploc, type: s.stopType })),
+    [
+      { tpl: "CRDFCEN", type: "OR" },
+      { tpl: "BRSTPWY", type: "IP" },
+      { tpl: "SWINDON", type: "DT" },
+      { tpl: "DIDCOTP", type: "IP" },
+    ],
+  );
+
+  // Only formationLoading + 2 live serviceLoading entries survive (Typical ones dropped)
+  assert.equal(parsed.loadings.length, 3);
   assert.equal(parsed.loadings[0].coaches.length, 2);
   assert.equal(parsed.loadings[0].coaches[0].coachNumber, "1");
   assert.equal(parsed.loadings[0].coaches[0].loadingPct, 45);
@@ -244,6 +273,6 @@ test("parseDarwinMessage parses schedule avgLoading, serviceLoading[], and forma
   assert.equal(parsed.loadings[0].totalLoadingPct, 55);
   assert.equal(parsed.loadings[1].tiploc, "DOVERP");
   assert.equal(parsed.loadings[1].totalLoadingPct, 3);
-  assert.equal(parsed.loadings[3].tiploc, "BROMLYS");
-  assert.equal(parsed.loadings[3].totalLoadingPct, 32);
+  assert.equal(parsed.loadings[2].tiploc, "BROMLYS");
+  assert.equal(parsed.loadings[2].totalLoadingPct, 32);
 });

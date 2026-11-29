@@ -109,7 +109,9 @@ export default async function TrainProfilePage({
             tier={latestRun.delayRepayTier}
             eligible={latestRun.delayRepayEligible}
             thresholdMin={operator.delayRepayMin}
-            isCancelled={isCancelledLatest}
+            isCancelled={
+              latestRun.isCancelled || latestRun.delayRepayTier === "cancelled"
+            }
             isFuture={isFutureLatest}
           />
           {latestRun.delayRepayEligible && !isFutureLatest ? (

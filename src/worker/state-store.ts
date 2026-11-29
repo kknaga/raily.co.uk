@@ -10,7 +10,7 @@ import {
   type DarwinTrainStatusEvent,
   type ParsedDarwinEvents,
 } from "@/lib/feeds/darwin-parser";
-import { computeDelayRepay } from "@/lib/rail/operators";
+import { canonicalizeTocCode, computeDelayRepay } from "@/lib/rail/operators";
 import {
   isPlausibleCarriageCount,
   isPlausibleFormation,
@@ -91,7 +91,7 @@ function diffMinutes(actual: Date | null, scheduled: Date | null): number | null
   return Math.trunc((actual.getTime() - scheduled.getTime()) / 60_000);
 }
 
-function buildJoinKey(
+function buildBaseJoinKey(
   serviceDate: string,
   headcode: string | null,
   originTiploc: string,
@@ -99,6 +99,40 @@ function buildJoinKey(
 ): string | null {
   if (!headcode) return null;
   return `${serviceDate}|${headcode.toUpperCase()}|${originTiploc.toUpperCase()}|${destTiploc.toUpperCase()}`;
+}
+
+function getBaseKeyFromAllocationKey(allocationKey: string): {
+  baseKey: string;
+  timeSuffix: string | null;
+} {
+  const parts = allocationKey.split("|");
+  return {
+    baseKey: parts.slice(0, 4).join("|"),
+    timeSuffix: parts.length >= 5 && parts[4] ? parts[4] : null,
+  };
+}
+
+function isConsistCompatibleWithService(
+  svc: Pick<ActiveServiceState, "tocCode" | "scheduledDeparture">,
+  alloc: Pick<ParsedConsistAllocation, "responsibleRu" | "originDateTime">,
+): boolean {
+  if (alloc.responsibleRu && /^[A-Z]{2}$/i.test(alloc.responsibleRu.trim())) {
+    if (
+      canonicalizeTocCode(alloc.responsibleRu) !==
+      canonicalizeTocCode(svc.tocCode)
+    ) {
+      return false;
+    }
+  }
+  if (svc.scheduledDeparture && alloc.originDateTime) {
+    const diffMs = Math.abs(
+      svc.scheduledDeparture.getTime() - alloc.originDateTime.getTime(),
+    );
+    if (diffMs > 10 * 60_000) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function findBestPreviousStop(
@@ -240,8 +274,11 @@ function findStopForLoading(
 
 export class TrainStateStore {
   private readonly services = new Map<string, ActiveServiceState>();
-  private readonly ridByJoinKey = new Map<string, string>();
-  private readonly pendingConsists = new Map<string, ParsedConsistAllocation>();
+  private readonly ridsByJoinKey = new Map<string, Set<string>>();
+  private readonly pendingConsistsByJoinKey = new Map<
+    string,
+    ParsedConsistAllocation[]
+  >();
   private readonly pendingTsByRid = new Map<
     string,
     { events: DarwinTrainStatusEvent[]; firstSeenMs: number }
@@ -254,6 +291,7 @@ export class TrainStateStore {
     string,
     { serviceDate: string; headcode: string }
   >();
+  private droppedPendingTsRids = 0;
 
   get activeCount(): number {
     return this.services.size;
@@ -273,8 +311,32 @@ export class TrainStateStore {
     return this.pendingTsByRid.size;
   }
 
+  get droppedTsCount(): number {
+    return this.droppedPendingTsRids;
+  }
+
   getService(rid: string): ActiveServiceState | undefined {
     return this.services.get(rid);
+  }
+
+  private addRidJoinKey(joinKey: string | null, rid: string): void {
+    if (!joinKey) return;
+    let set = this.ridsByJoinKey.get(joinKey);
+    if (!set) {
+      set = new Set<string>();
+      this.ridsByJoinKey.set(joinKey, set);
+    }
+    set.add(rid);
+  }
+
+  private removeRidJoinKey(joinKey: string | null, rid: string): void {
+    if (!joinKey) return;
+    const set = this.ridsByJoinKey.get(joinKey);
+    if (!set) return;
+    set.delete(rid);
+    if (set.size === 0) {
+      this.ridsByJoinKey.delete(joinKey);
+    }
   }
 
   /**
@@ -283,15 +345,49 @@ export class TrainStateStore {
    */
   hydrateService(svc: ActiveServiceState): void {
     this.services.set(svc.rid, svc);
-    const joinKey = buildJoinKey(
+    const joinKey = buildBaseJoinKey(
       svc.serviceDate,
       svc.headcode,
       svc.originTiploc,
       svc.destTiploc,
     );
-    if (joinKey) {
-      this.ridByJoinKey.set(joinKey, svc.rid);
+    this.addRidJoinKey(joinKey, svc.rid);
+  }
+
+  /**
+   * Mirrors SQL-backfilled consist fields back into active memory so later
+   * Darwin TS/formation flushes cannot overwrite Consist carriage counts.
+   */
+  syncBackfilledConsist(
+    rid: string,
+    fields: {
+      carriageCount: number | null;
+      totalSeats: number | null;
+      totalLengthMm: number | null;
+      fleetId: string | null;
+      trainClass: string | null;
+      unitNumbers: string[] | null;
+      defectCount: number;
+    },
+  ): void {
+    const svc = this.services.get(rid);
+    if (!svc) return;
+    if (fields.carriageCount != null && fields.carriageCount > 0) {
+      svc.carriageCount = fields.carriageCount;
     }
+    if (fields.totalSeats != null && fields.totalSeats > 0) {
+      svc.totalSeats = fields.totalSeats;
+    }
+    if (fields.totalLengthMm != null && fields.totalLengthMm > 0) {
+      svc.totalLengthMm = fields.totalLengthMm;
+    }
+    svc.fleetId = fields.fleetId ?? svc.fleetId;
+    svc.trainClass = fields.trainClass ?? svc.trainClass;
+    svc.unitNumbers =
+      fields.unitNumbers && fields.unitNumbers.length > 0
+        ? fields.unitNumbers
+        : svc.unitNumbers;
+    svc.defectCount = Math.max(svc.defectCount, fields.defectCount);
   }
 
   applyDarwinEvents(events: ParsedDarwinEvents): void {
@@ -341,6 +437,13 @@ export class TrainStateStore {
     for (const [rid, list] of loadingsByRid.entries()) {
       const svc = this.services.get(rid);
       if (!svc) continue;
+      if (
+        svc.status === "scheduled" &&
+        svc.scheduledDeparture != null &&
+        svc.scheduledDeparture.getTime() > now.getTime() + 30 * 60_000
+      ) {
+        continue;
+      }
 
       let touched = false;
       for (const loading of list) {
@@ -422,13 +525,36 @@ export class TrainStateStore {
   applyConsistMessage(msg: ParsedConsistMessage): void {
     for (const key of msg.deletedAllocationKeys) {
       this.dirtyConsists.delete(key);
-      this.pendingConsists.delete(key);
       this.deletedAllocationKeys.add(key);
 
-      const matchedRid = this.ridByJoinKey.get(key);
-      if (matchedRid) {
-        const svc = this.services.get(matchedRid);
-        if (svc) {
+      const { baseKey, timeSuffix } = getBaseKeyFromAllocationKey(key);
+      const pendingList = this.pendingConsistsByJoinKey.get(baseKey);
+      if (pendingList) {
+        const filtered = pendingList.filter((p) => p.allocationKey !== key);
+        if (filtered.length > 0) {
+          this.pendingConsistsByJoinKey.set(baseKey, filtered);
+        } else {
+          this.pendingConsistsByJoinKey.delete(baseKey);
+        }
+      }
+
+      const candidateRids = this.ridsByJoinKey.get(baseKey);
+      if (candidateRids) {
+        const serviceDate = baseKey.split("|")[0] ?? "";
+        const targetTime = timeSuffix
+          ? parseDarwinTime(serviceDate, timeSuffix)
+          : null;
+        for (const rid of candidateRids) {
+          const svc = this.services.get(rid);
+          if (!svc) continue;
+          if (
+            targetTime &&
+            svc.scheduledDeparture &&
+            Math.abs(svc.scheduledDeparture.getTime() - targetTime.getTime()) >
+              10 * 60_000
+          ) {
+            continue;
+          }
           this.clearConsistFromService(svc);
           this.dirtyRids.add(svc.rid);
         }
@@ -444,9 +570,9 @@ export class TrainStateStore {
           this.dirtyConsists.delete(allocKey);
         }
       }
-      for (const [allocKey] of this.pendingConsists) {
-        if (allocKey.startsWith(`${tk}|`)) {
-          this.pendingConsists.delete(allocKey);
+      for (const [joinKey] of this.pendingConsistsByJoinKey) {
+        if (joinKey === tk || joinKey.startsWith(`${tk}|`)) {
+          this.pendingConsistsByJoinKey.delete(joinKey);
         }
       }
       for (const svc of this.services.values()) {
@@ -468,17 +594,47 @@ export class TrainStateStore {
       this.deletedAllocationKeys.delete(alloc.allocationKey);
       this.dirtyConsists.set(alloc.allocationKey, alloc);
 
-      const matchedRid = this.ridByJoinKey.get(alloc.allocationKey);
-      if (matchedRid) {
-        const svc = this.services.get(matchedRid);
-        if (svc) {
-          this.mergeConsistIntoService(svc, alloc);
-          this.dirtyRids.add(svc.rid);
-          continue;
+      const baseKey = buildBaseJoinKey(
+        alloc.serviceDate,
+        alloc.headcode,
+        alloc.originTiploc,
+        alloc.destTiploc,
+      );
+      if (!baseKey) continue;
+
+      const candidateRids = this.ridsByJoinKey.get(baseKey);
+      let matchedSvc: ActiveServiceState | null = null;
+      if (candidateRids && candidateRids.size > 0) {
+        let bestDiff = Number.POSITIVE_INFINITY;
+        for (const rid of candidateRids) {
+          const svc = this.services.get(rid);
+          if (!svc || !isConsistCompatibleWithService(svc, alloc)) continue;
+          const diff =
+            svc.scheduledDeparture && alloc.originDateTime
+              ? Math.abs(
+                  svc.scheduledDeparture.getTime() -
+                    alloc.originDateTime.getTime(),
+                )
+              : 0;
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            matchedSvc = svc;
+          }
         }
       }
 
-      this.pendingConsists.set(alloc.allocationKey, alloc);
+      if (matchedSvc) {
+        this.mergeConsistIntoService(matchedSvc, alloc);
+        this.dirtyRids.add(matchedSvc.rid);
+        continue;
+      }
+
+      const existingPending = this.pendingConsistsByJoinKey.get(baseKey) ?? [];
+      const nextPending = existingPending.filter(
+        (p) => p.allocationKey !== alloc.allocationKey,
+      );
+      nextPending.push(alloc);
+      this.pendingConsistsByJoinKey.set(baseKey, nextPending);
     }
   }
 
@@ -530,15 +686,13 @@ export class TrainStateStore {
   private applyDeletedSchedule(sched: DarwinScheduleEvent): void {
     const svc = this.services.get(sched.rid);
     if (svc) {
-      const joinKey = buildJoinKey(
+      const joinKey = buildBaseJoinKey(
         svc.serviceDate,
         svc.headcode,
         svc.originTiploc,
         svc.destTiploc,
       );
-      if (joinKey && this.ridByJoinKey.get(joinKey) === svc.rid) {
-        this.ridByJoinKey.delete(joinKey);
-      }
+      this.removeRidJoinKey(joinKey, svc.rid);
       this.services.delete(sched.rid);
     }
     this.pendingTsByRid.delete(sched.rid);
@@ -631,7 +785,7 @@ export class TrainStateStore {
     };
 
     const oldJoinKey = existing
-      ? buildJoinKey(
+      ? buildBaseJoinKey(
           existing.serviceDate,
           existing.headcode,
           existing.originTiploc,
@@ -655,35 +809,47 @@ export class TrainStateStore {
     svc.stopsReplaced = true;
 
     this.recomputeServiceMetrics(svc);
-    if (sched.stops.some((s) => s.loadingPct != null)) {
-      const rep = pickRepresentativeLoadingStop(svc, now);
-      if (rep && rep.loadingPct != null) {
-        svc.liveLoadingPct = rep.loadingPct;
-        svc.liveLoadingTiploc = rep.tiploc;
-        svc.liveLoadingUpdatedAt = now;
-      }
-    }
     svc.lastUpdatedAt = now;
 
     this.services.set(svc.rid, svc);
 
-    const newJoinKey = buildJoinKey(
+    const newJoinKey = buildBaseJoinKey(
       svc.serviceDate,
       svc.headcode,
       svc.originTiploc,
       svc.destTiploc,
     );
     if (oldJoinKey && oldJoinKey !== newJoinKey) {
-      if (this.ridByJoinKey.get(oldJoinKey) === svc.rid) {
-        this.ridByJoinKey.delete(oldJoinKey);
-      }
+      this.removeRidJoinKey(oldJoinKey, svc.rid);
     }
     if (newJoinKey) {
-      this.ridByJoinKey.set(newJoinKey, svc.rid);
-      const pending = this.pendingConsists.get(newJoinKey);
-      if (pending) {
-        this.mergeConsistIntoService(svc, pending);
-        this.pendingConsists.delete(newJoinKey);
+      this.addRidJoinKey(newJoinKey, svc.rid);
+      const pendingList = this.pendingConsistsByJoinKey.get(newJoinKey);
+      if (pendingList && pendingList.length > 0) {
+        let bestIdx = -1;
+        let bestDiff = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < pendingList.length; i++) {
+          const candidate = pendingList[i];
+          if (!isConsistCompatibleWithService(svc, candidate)) continue;
+          const diff =
+            svc.scheduledDeparture && candidate.originDateTime
+              ? Math.abs(
+                  svc.scheduledDeparture.getTime() -
+                    candidate.originDateTime.getTime(),
+                )
+              : 0;
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx >= 0) {
+          this.mergeConsistIntoService(svc, pendingList[bestIdx]);
+          pendingList.splice(bestIdx, 1);
+          if (pendingList.length === 0) {
+            this.pendingConsistsByJoinKey.delete(newJoinKey);
+          }
+        }
       }
     }
 
@@ -717,6 +883,8 @@ export class TrainStateStore {
             events: [ts],
             firstSeenMs: now.getTime(),
           });
+        } else {
+          this.droppedPendingTsRids += 1;
         }
       }
       return;
@@ -973,30 +1141,34 @@ export class TrainStateStore {
         svc.status === "completed" || svc.status === "cancelled";
       if ((isTerminal && ageMs > fourHoursMs) || ageMs > thirtySixHoursMs) {
         this.services.delete(rid);
-        const joinKey = buildJoinKey(
+        const joinKey = buildBaseJoinKey(
           svc.serviceDate,
           svc.headcode,
           svc.originTiploc,
           svc.destTiploc,
         );
-        if (joinKey && this.ridByJoinKey.get(joinKey) === rid) {
-          this.ridByJoinKey.delete(joinKey);
-        }
+        this.removeRidJoinKey(joinKey, rid);
         evicted += 1;
       }
     }
 
-    for (const [key, pending] of this.pendingConsists.entries()) {
-      const refMs =
-        pending.originDateTime?.getTime() ?? pending.destDateTime?.getTime();
-      if (refMs != null && nowMs - refMs > thirtySixHoursMs) {
-        this.pendingConsists.delete(key);
+    for (const [key, list] of this.pendingConsistsByJoinKey.entries()) {
+      const kept = list.filter((pending) => {
+        const refMs =
+          pending.originDateTime?.getTime() ?? pending.destDateTime?.getTime();
+        return refMs == null || nowMs - refMs <= thirtySixHoursMs;
+      });
+      if (kept.length === 0) {
+        this.pendingConsistsByJoinKey.delete(key);
+      } else if (kept.length !== list.length) {
+        this.pendingConsistsByJoinKey.set(key, kept);
       }
     }
 
     for (const [rid, buf] of this.pendingTsByRid.entries()) {
       if (nowMs - buf.firstSeenMs > PENDING_TS_TTL_MS) {
         this.pendingTsByRid.delete(rid);
+        this.droppedPendingTsRids += 1;
       }
     }
 

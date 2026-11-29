@@ -33,7 +33,7 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
     WHEN sr.train_class = 'Class 139' THEN 1
     WHEN sr.train_class = 'Class 717' THEN 6
     WHEN sr.train_class = 'Class 345' THEN 9
-    WHEN sr.train_class IN ('Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 807', 'Class 810') THEN 10
+    WHEN sr.train_class IN ('Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 807', 'Class 810') THEN 10
     WHEN sr.train_class = 'Class 390' THEN 11
     ELSE 12
   END`;
@@ -649,6 +649,25 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
             MAX(total_seats) FILTER (WHERE total_seats IS NOT NULL AND total_seats > 0)::int AS max_seats
           FROM consistent_fleet_runs
           GROUP BY train_class
+        ),
+        fleet_unique_defects AS (
+          SELECT
+            train_class,
+            COUNT(DISTINCT (defect_code, defect_desc))::int AS unique_defects
+          FROM (
+            SELECT
+              sr.train_class,
+              COALESCE(d->>'code', '') AS defect_code,
+              COALESCE(d->>'description', '') AS defect_desc
+            FROM service_runs sr
+            INNER JOIN consist_allocations ca ON ca.rid = sr.rid
+            CROSS JOIN LATERAL jsonb_array_elements(COALESCE(ca.defects_json, '[]'::jsonb)) d
+            WHERE sr.service_date = ${statDate}
+              AND sr.train_class IS NOT NULL
+              AND sr.toc_code NOT IN (${excludedTocsSql})
+          ) raw_defects
+          WHERE defect_code <> '' OR defect_desc <> ''
+          GROUP BY train_class
         )
         INSERT INTO daily_fleet_stats (
           stat_date, train_class, fleet_ids, toc_codes,
@@ -751,12 +770,13 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
           MAX(ff.avg_seats)::int,
           MAX(csm.max_seats)::int,
           (ARRAY_AGG(ff.formation_counts))[1],
-          COALESCE(SUM(sr.defect_count), 0)::int,
+          COALESCE(MAX(fud.unique_defects), MAX(sr.defect_count), 0)::int,
           COUNT(*) FILTER (WHERE sr.defect_count > 0)::int,
           NOW()
         FROM service_runs sr
         LEFT JOIN fleet_formations ff ON ff.train_class = sr.train_class
         LEFT JOIN consistent_seat_max csm ON csm.train_class = sr.train_class
+        LEFT JOIN fleet_unique_defects fud ON fud.train_class = sr.train_class
         WHERE sr.service_date = ${statDate}
           AND sr.train_class IS NOT NULL
           AND sr.toc_code NOT IN (${excludedTocsSql})

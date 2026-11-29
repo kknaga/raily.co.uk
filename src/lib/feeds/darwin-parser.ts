@@ -1,4 +1,5 @@
 import type { CoachLoadingEntry } from "@/db/schema";
+import { isOperationalNonStation } from "@/lib/rail/stations";
 
 export interface DarwinScheduleStop {
   stopSeq: number;
@@ -216,12 +217,19 @@ function extractReasonCode(val: unknown): number | null {
   return null;
 }
 
+function isTypicalLoadingNode(val: unknown): boolean {
+  if (!isObject(val)) return false;
+  const rawType = asString(val.type) ?? asString(val["@_type"]);
+  return rawType?.toLowerCase() === "typical";
+}
+
 function extractLoadingPct(val: unknown): number | null {
   if (val == null) return null;
   let pct: number | null = null;
   if (typeof val === "number" || typeof val === "string") {
     pct = asInt(val);
   } else if (isObject(val)) {
+    if (isTypicalLoadingNode(val)) return null;
     pct =
       asInt(val.value) ??
       asInt(val["#text"]) ??
@@ -432,7 +440,7 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
 
   for (const pt of rawPoints) {
     const tpl = asString(pt.node.tpl)?.toUpperCase();
-    if (!tpl) continue;
+    if (!tpl || isOperationalNonStation(tpl)) continue;
     if (cancelReasonCode == null) {
       cancelReasonCode = extractReasonCode(pt.node.cancelReason);
     }
@@ -449,7 +457,6 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
     const scheduledDep = parseDarwinTime(ssd, depStr, anchor);
     if (!anchor && scheduledDep) anchor = scheduledDep;
     const stopCancelled = asBool(pt.node.can) || asBool(pt.node.canc);
-    const loadingPct = extractLoadingPct(pt.node.avgLoading);
 
     stops.push({
       stopSeq: stops.length,
@@ -458,17 +465,18 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
       scheduledArr,
       scheduledDep,
       isCancelled: stopCancelled || deleted,
-      loadingPct,
+      loadingPct: null,
     });
   }
 
-  // Sort stops chronologically: OR first, IP sorted by scheduled time, DT last
+  // Sort stops chronologically by scheduled time; use OR/IP/DT only as tie-breaker
   stops.sort((a, b) => {
-    const rankDiff = orderRank(a.stopType) - orderRank(b.stopType);
-    if (rankDiff !== 0) return rankDiff;
-    const timeA = (a.scheduledDep ?? a.scheduledArr)?.getTime() ?? 0;
-    const timeB = (b.scheduledDep ?? b.scheduledArr)?.getTime() ?? 0;
-    return timeA - timeB;
+    const timeA = (a.scheduledArr ?? a.scheduledDep)?.getTime() ?? null;
+    const timeB = (b.scheduledArr ?? b.scheduledDep)?.getTime() ?? null;
+    if (timeA != null && timeB != null && timeA !== timeB) {
+      return timeA - timeB;
+    }
+    return orderRank(a.stopType) - orderRank(b.stopType);
   });
   stops.forEach((s, idx) => {
     s.stopSeq = idx;
@@ -629,8 +637,13 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
     if (!rid) continue;
 
     // Ignore historic long-term "Typical" loading when explicit type is provided
-    const loadingType = asString(block.type)?.toLowerCase();
-    if (loadingType === "typical") continue;
+    if (
+      isTypicalLoadingNode(block) ||
+      isTypicalLoadingNode(block.loadingPercentage) ||
+      isTypicalLoadingNode(block.percentage)
+    ) {
+      continue;
+    }
 
     const tiploc = asString(block.tpl)?.toUpperCase() ?? null;
     const ssd =
@@ -653,7 +666,7 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
       ...asArray<unknown>(block.coachLoading),
     ];
     for (const cl of coachEntries) {
-      if (!isObject(cl)) continue;
+      if (!isObject(cl) || isTypicalLoadingNode(cl)) continue;
       const coachNumber =
         asString(cl.coachNumber) ??
         asString(cl.coach) ??
@@ -667,8 +680,7 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
 
     let totalLoadingPct =
       extractLoadingPct(block.loadingPercentage) ??
-      extractLoadingPct(block.percentage) ??
-      extractLoadingPct(block.avgLoading);
+      extractLoadingPct(block.percentage);
     if (totalLoadingPct == null && coaches.length > 0) {
       const sum = coaches.reduce((acc, c) => acc + c.loadingPct, 0);
       totalLoadingPct = Math.round(sum / coaches.length);

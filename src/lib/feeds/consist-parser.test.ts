@@ -152,7 +152,7 @@ test("parseConsistXml extracts TIPLOC from attributed LocationSubsidiaryCode and
   const a = allocs[0];
   assert.equal(a.originTiploc, "SOHODED");
   assert.equal(a.destTiploc, "BHAMNWS");
-  assert.equal(a.allocationKey, "2026-11-28|5G65|SOHODED|BHAMNWS");
+  assert.equal(a.allocationKey, "2026-11-28|5G65|SOHODED|BHAMNWS|21:38");
   assert.equal(a.trainClass, "Class 350");
   assert.equal(a.fleetId, "350/1");
   assert.deepEqual(a.unitNumbers, ["350108"]);
@@ -396,4 +396,23 @@ test("parseConsistMessage handles scientific-notation headcodes, leading-zero RI
     </Allocation>
   </PassengerTrainConsistMessage>`;
   assert.equal(parseConsistXml(esXml)[0].carriageCount, 20);
+
+  // Non-numeric FleetId "LHC/S" falls through to unit number 67015 -> "Class 67"
+  const lhcsXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-29</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1W60</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>AW</ResponsibleRU>
+    <Allocation>
+      <TrainOriginDateTime>2026-11-29T10:15:00</TrainOriginDateTime>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>SWANSEA</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>MNCRPIC</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup><ResourceGroupId>67015</ResourceGroupId><FleetId>LHC/S</FleetId><Vehicle><VehicleId>12101</VehicleId><NumberOfSeats>64</NumberOfSeats></Vehicle></ResourceGroup>
+      <ResourceGroup><ResourceGroupId>HD02</ResourceGroupId><FleetId>LHC/S</FleetId><Vehicle><VehicleId>12102</VehicleId><NumberOfSeats>64</NumberOfSeats></Vehicle></ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const lhcs = parseConsistXml(lhcsXml);
+  assert.equal(lhcs.length, 1);
+  assert.equal(lhcs[0].trainClass, "Class 67");
+  assert.equal(lhcs[0].allocationKey, "2026-11-29|1W60|SWANSEA|MNCRPIC|10:15");
 });

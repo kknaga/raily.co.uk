@@ -455,6 +455,12 @@ export async function getJourneyLookup({
               AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
           )::int AS dr30_due_runs,
           COUNT(*) FILTER (
+            WHERE NOT seg_cancelled
+              AND arr_actual IS NOT NULL
+              AND arr_delay_min >= 60
+              AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
+          )::int AS dr60_due_runs,
+          COUNT(*) FILTER (
             WHERE seg_cancelled
               AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
           )::int AS dr_cancel_due_runs,
@@ -509,12 +515,13 @@ export async function getJourneyLookup({
         const tocComp = Number(r.completed_runs ?? 0);
         const tocCanc = Number(r.cancelled_runs ?? 0);
         const tocDelay = Number(r.total_delay_min ?? 0);
-        const tocDrElig = !op.participatesInDelayRepay
-          ? 0
-          : Number(r.dr_cancel_due_runs ?? 0) +
-            (op.delayRepayMin != null && op.delayRepayMin <= 15
-              ? Number(r.dr15_due_runs ?? 0)
-              : Number(r.dr30_due_runs ?? 0));
+        const tocDrElig =
+          Number(r.dr_cancel_due_runs ?? 0) +
+          (op.delayRepayMin <= 15
+            ? Number(r.dr15_due_runs ?? 0)
+            : op.delayRepayMin <= 30
+              ? Number(r.dr30_due_runs ?? 0)
+              : Number(r.dr60_due_runs ?? 0));
 
         totalRuns += tocTotal;
         evaluatedRuns += tocEval;

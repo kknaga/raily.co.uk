@@ -114,7 +114,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
         <DelayRepayBadge
           tier={r.delayRepayTier}
           eligible={r.delayRepayEligible}
-          isCancelled={r.isCancelled || r.isPartCancelled}
+          isCancelled={r.isCancelled || r.delayRepayTier === "cancelled"}
           isFuture={r.isFuture}
         />
       ),
@@ -202,12 +202,18 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
       type: "number",
       align: "right",
       sortable: false,
-      render: (s) => (
-        <StatusBadge
-          delayMin={s.delayArrMin ?? s.delayDepMin}
-          isCancelled={s.isCancelled}
-        />
-      ),
+      render: (s) => {
+        const stopDelay =
+          s.delayArrMin != null && s.delayDepMin != null
+            ? Math.max(s.delayArrMin, s.delayDepMin)
+            : (s.delayArrMin ?? s.delayDepMin);
+        return (
+          <StatusBadge
+            delayMin={stopDelay}
+            isCancelled={s.isCancelled}
+          />
+        );
+      },
     },
   ];
 

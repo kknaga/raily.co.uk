@@ -140,10 +140,10 @@ export default async function TrainClassPage({
           }
         />
         <MetricCard
-          label="Logged Faults"
+          label="Open Fleet Defects"
           value={summary.totalDefects.toLocaleString()}
           tone={summary.totalDefects > 0 ? "warn" : "good"}
-          subtext={`Across ${summary.runsWithDefects.toLocaleString()} runs (open defects in consist feeds)`}
+          subtext={`Peak daily unique open defects across ${summary.runsWithDefects.toLocaleString()} runs (reported by participating TOCs)`}
         />
       </section>
 

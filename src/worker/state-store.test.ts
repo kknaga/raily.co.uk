@@ -353,7 +353,7 @@ test("parseDarwinMessage and TrainStateStore ignore OR arrival and DT departure 
   assert.equal(svc.delayMin, 2);
 });
 
-test("TrainStateStore joins attributed Consist XML on TIPLOC and picks representative loading from schedule avgLoading, serviceLoading[], and formationLoading", () => {
+test("TrainStateStore joins attributed Consist XML on TIPLOC, ignores schedule avgLoading, and picks live loading from serviceLoading[] and formationLoading", () => {
   const store = new TrainStateStore();
 
   const consist = parseConsistXml(`<?xml version="1.0" encoding="UTF-8"?>
@@ -391,7 +391,8 @@ test("TrainStateStore joins attributed Consist XML on TIPLOC and picks represent
     </PassengerTrainConsistMessage>`);
   store.applyConsistAllocations(consist);
 
-  const darwin = parseDarwinMessage(
+  // Schedule alone with avgLoading must NOT mark liveLoadingPct
+  const schedOnly = parseDarwinMessage(
     JSON.stringify({
       ts: "2026-11-28T07:09:21Z",
       version: "18.0",
@@ -409,6 +410,23 @@ test("TrainStateStore joins attributed Consist XML on TIPLOC and picks represent
           ],
           DT: { tpl: "VICTRIE", pta: "07:21", avgLoading: "18" },
         },
+      },
+    }),
+  )!;
+  store.applyDarwinEvents(schedOnly);
+
+  const svc = store.getService("202611288086110")!;
+  assert.equal(svc.trainClass, "Class 375");
+  assert.equal(svc.totalSeats, 120);
+  assert.deepEqual(svc.unitNumbers, ["375601"]);
+  assert.equal(svc.liveLoadingPct, null);
+  assert.equal(svc.stops[2].loadingPct, null);
+
+  const liveMsg = parseDarwinMessage(
+    JSON.stringify({
+      ts: "2026-11-28T07:09:25Z",
+      version: "18.0",
+      uR: {
         serviceLoading: [
           { rid: "202611288086110", tpl: "DOVERP", ptd: "05:09", loadingPercentage: "3" },
           { rid: "202611288086110", tpl: "KSNY", pta: "05:13", loadingPercentage: "4" },
@@ -418,14 +436,9 @@ test("TrainStateStore joins attributed Consist XML on TIPLOC and picks represent
       },
     }),
   )!;
-  store.applyDarwinEvents(darwin);
-
-  const svc = store.getService("202611288086110")!;
-  assert.equal(svc.trainClass, "Class 375");
-  assert.equal(svc.totalSeats, 120);
-  assert.deepEqual(svc.unitNumbers, ["375601"]);
+  store.applyDarwinEvents(liveMsg);
   assert.equal(svc.stops[2].loadingPct, 32);
-  // At 07:09:21Z, BROMLYS (07:03) is the latest stop <= now, before VICTRIE (07:21)
+  // At 07:09:25Z, BROMLYS (07:03) is the latest stop <= now, before VICTRIE (07:21)
   assert.equal(svc.liveLoadingPct, 32);
   assert.equal(svc.liveLoadingTiploc, "BROMLYS");
 
@@ -762,4 +775,156 @@ test("TrainStateStore keeps authoritative Consist carriageCount against Darwin T
   const svc = store.getService("202611288800010")!;
   assert.equal(svc.carriageCount, 9);
   assert.equal(svc.totalSeats, 704);
+});
+
+test("TrainStateStore prevents same-day headcode cross-contamination, respects syncBackfilledConsist, ignores future loading, and preserves curtailed stop order", () => {
+  const store = new TrainStateStore();
+
+  // 1. Same-day headcode collision: VT 1M11 (10:34) vs CS 1M11 (23:15) on GLGC -> EUSTON
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-29T06:00:00Z",
+        uR: {
+          schedule: [
+            {
+              rid: "202611298733001",
+              uid: "W33001",
+              trainId: "1M11",
+              ssd: "2026-11-29",
+              toc: "VT",
+              OR: { tpl: "GLGC", ptd: "10:34" },
+              DT: { tpl: "EUSTON", pta: "15:20" },
+            },
+            {
+              rid: "202611298799001",
+              uid: "W99001",
+              trainId: "1M11",
+              ssd: "2026-11-29",
+              toc: "CS",
+              OR: { tpl: "GLGC", ptd: "23:15" },
+              DT: { tpl: "EUSTON", pta: "07:15" },
+            },
+          ],
+        },
+      }),
+    )!,
+  );
+
+  const vtConsist = parseConsistXml(`<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-29</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1M11</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>VT</ResponsibleRU>
+    <Allocation>
+      <TrainOriginDateTime>2026-11-29T10:34:00</TrainOriginDateTime>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>GLGC</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>EUSTON</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup><ResourceGroupId>390135</ResourceGroupId><FleetId>390/1</FleetId><Vehicle><VehicleId>69135</VehicleId><NumberOfSeats>607</NumberOfSeats><Length>265000</Length></Vehicle></ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`);
+  store.applyConsistAllocations(vtConsist);
+
+  const vtSvc = store.getService("202611298733001")!;
+  const csSvc = store.getService("202611298799001")!;
+  assert.equal(vtSvc.trainClass, "Class 390");
+  assert.equal(csSvc.trainClass, null);
+
+  // 2. syncBackfilledConsist prevents Darwin TS length=12 from overwriting Class 720 10-car consist
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-29T06:05:00Z",
+        uR: {
+          schedule: {
+            rid: "202611298066171",
+            uid: "P66171",
+            trainId: "1B20",
+            ssd: "2026-11-29",
+            toc: "LE",
+            OR: { tpl: "LIVST", ptd: "07:06" },
+            DT: { tpl: "STANSTD", pta: "07:52" },
+          },
+        },
+      }),
+    )!,
+  );
+  store.syncBackfilledConsist("202611298066171", {
+    carriageCount: 10,
+    totalSeats: 958,
+    totalLengthMm: 240_000,
+    fleetId: "720/5",
+    trainClass: "Class 720",
+    unitNumbers: ["720547", "720576"],
+    defectCount: 0,
+  });
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-29T06:06:00Z",
+        uR: {
+          TS: {
+            rid: "202611298066171",
+            ssd: "2026-11-29",
+            Location: [{ tpl: "LIVST", length: "12" }],
+          },
+        },
+      }),
+    )!,
+  );
+  assert.equal(store.getService("202611298066171")!.carriageCount, 10);
+
+  // 3. Loading updates for a scheduled train >30m in the future are ignored
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-29T06:07:00Z",
+        uR: {
+          schedule: {
+            rid: "202611298085578",
+            uid: "P85578",
+            trainId: "1H76",
+            ssd: "2026-11-29",
+            toc: "SE",
+            OR: { tpl: "HASTNGS", ptd: "20:50" },
+            DT: { tpl: "CHRX", pta: "22:35" },
+          },
+          serviceLoading: [
+            { rid: "202611298085578", tpl: "HASTNGS", ptd: "20:50", loadingPercentage: "1" },
+          ],
+        },
+      }),
+    )!,
+  );
+  assert.equal(store.getService("202611298085578")!.liveLoadingPct, null);
+
+  // 4. Curtailed train 1L23 preserves chronological stop order and destTiploc = DIDCOTP
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-28T18:30:00Z",
+        uR: {
+          schedule: {
+            rid: "202611288735191",
+            uid: "W35191",
+            trainId: "1L23",
+            ssd: "2026-11-28",
+            toc: "GW",
+            OR: { tpl: "CRDFCEN", ptd: "14:41" },
+            IP: [
+              { tpl: "BRSTPWY", pta: "15:15", ptd: "15:17" },
+              { tpl: "DIDCOTP", pta: "16:05", ptd: "16:06", can: true },
+            ],
+            DT: { tpl: "SWINDON", pta: "15:45" },
+          },
+        },
+      }),
+    )!,
+  );
+  const curtailed = store.getService("202611288735191")!;
+  assert.equal(curtailed.destTiploc, "DIDCOTP");
+  assert.deepEqual(
+    curtailed.stops.map((s) => s.tiploc),
+    ["CRDFCEN", "BRSTPWY", "SWINDON", "DIDCOTP"],
+  );
 });

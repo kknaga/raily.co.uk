@@ -87,8 +87,11 @@ export default function AboutPage() {
             duplicate-allocation artefacts and Darwin length-only overrides.
             Multi-length fleets list their distinct observed carriage
             configurations and verbatim Network Rail Consist seating counts
-            (fixed passenger seats reported per vehicle) rather than averaging
-            across incompatible formations.
+            (fixed passenger seats reported per vehicle in RAVERS/GEMINI, which
+            some operators populate conservatively) rather than averaging
+            across incompatible formations. Open fleet defect counts are
+            deduplicated across active passenger units for participating
+            operators.
           </li>
           <li>
             <strong className="text-[var(--text-primary)]">
