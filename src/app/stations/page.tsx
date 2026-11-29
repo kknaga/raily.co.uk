@@ -6,13 +6,23 @@ import {
   getStationFrequencyLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const STATIONS_TITLE = "Busiest & Quietest UK Railway Stations by Train Frequency";
+const STATIONS_DESCRIPTION =
+  "UK railway stations ranked by daily calling passenger trains, origin/destination starts, average delay, and cancelled calls.";
+
 export const metadata: Metadata = {
-  title: "Busiest & Quietest UK Railway Stations by Train Frequency",
-  description:
-    "UK railway stations ranked by daily calling passenger trains, origin/destination starts, average delay, and cancelled calls.",
+  title: STATIONS_TITLE,
+  description: STATIONS_DESCRIPTION,
+  alternates: { canonical: "/stations" },
+  ...buildSocialMetadata({
+    title: STATIONS_TITLE,
+    description: STATIONS_DESCRIPTION,
+    url: "/stations",
+  }),
 };
 
 export default async function StationsPage({

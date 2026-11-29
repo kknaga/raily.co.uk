@@ -1,9 +1,19 @@
 import type { Metadata } from "next";
+import { buildSocialMetadata } from "@/lib/seo";
+
+const ABOUT_TITLE = "Methodology, Delay Repay & Open Data Licences";
+const ABOUT_DESCRIPTION =
+  "Data sources, validation rules, punctuality and cancellation definitions, Delay Repay thresholds, and open data licences for raily.co.uk.";
 
 export const metadata: Metadata = {
-  title: "Methodology, Delay Repay & Open Data Licences",
-  description:
-    "Data sources, validation rules, punctuality and cancellation definitions, Delay Repay thresholds, and open data licences for raily.co.uk.",
+  title: ABOUT_TITLE,
+  description: ABOUT_DESCRIPTION,
+  alternates: { canonical: "/about" },
+  ...buildSocialMetadata({
+    title: ABOUT_TITLE,
+    description: ABOUT_DESCRIPTION,
+    url: "/about",
+  }),
 };
 
 export default function AboutPage() {

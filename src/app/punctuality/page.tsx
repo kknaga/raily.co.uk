@@ -6,13 +6,23 @@ import {
   getRouteLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const PUNCTUALITY_TITLE = "Most Punctual UK Rail Routes & Operators";
+const PUNCTUALITY_DESCRIPTION =
+  "Best-performing UK railway routes and train operators ranked by the Public Performance Measure (within 5 minutes regional/commuter, within 10 minutes long-distance) and within 3 minutes.";
+
 export const metadata: Metadata = {
-  title: "Most Punctual UK Rail Routes & Operators",
-  description:
-    "Best-performing UK railway routes and train operators ranked by the Public Performance Measure (within 5 minutes regional/commuter, within 10 minutes long-distance) and within 3 minutes.",
+  title: PUNCTUALITY_TITLE,
+  description: PUNCTUALITY_DESCRIPTION,
+  alternates: { canonical: "/punctuality" },
+  ...buildSocialMetadata({
+    title: PUNCTUALITY_TITLE,
+    description: PUNCTUALITY_DESCRIPTION,
+    url: "/punctuality",
+  }),
 };
 
 export default async function PunctualityPage({

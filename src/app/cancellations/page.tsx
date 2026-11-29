@@ -7,13 +7,23 @@ import {
   getRouteLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const CANCELLATIONS_TITLE = "Most Cancelled UK Rail Routes & Operators";
+const CANCELLATIONS_DESCRIPTION =
+  "UK train cancellation rates by route and train operating company, including National Rail Darwin cancellation and delay reason codes.";
+
 export const metadata: Metadata = {
-  title: "Most Cancelled UK Rail Routes & Operators",
-  description:
-    "UK train cancellation rates by route and train operating company, including National Rail Darwin cancellation and delay reason codes.",
+  title: CANCELLATIONS_TITLE,
+  description: CANCELLATIONS_DESCRIPTION,
+  alternates: { canonical: "/cancellations" },
+  ...buildSocialMetadata({
+    title: CANCELLATIONS_TITLE,
+    description: CANCELLATIONS_DESCRIPTION,
+    url: "/cancellations",
+  }),
 };
 
 export default async function CancellationsPage({

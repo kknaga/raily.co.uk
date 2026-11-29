@@ -13,6 +13,7 @@ import {
   formatFormationBreakdown,
   formatFormationHeadline,
 } from "@/lib/rail/formations";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -25,9 +26,14 @@ export async function generateMetadata({
   const profile = await getTrainClassProfile(slug, "30d");
   if (!profile) return { title: "Rolling Stock Not Found" };
 
+  const title = `${profile.trainClass} Reliability, Seating & Routes`;
+  const description = `${profile.trainClass} performance across UK rail: ${profile.summary.ppmPct}% PPM (${profile.summary.onTime3mPct}% within 3m), ${profile.summary.avgDelayMin}m average delay, carriage capacity, and routes served.`;
+  const canonical = `/train-class/${encodeURIComponent(slug)}`;
   return {
-    title: `${profile.trainClass} Reliability, Seating & Routes`,
-    description: `${profile.trainClass} performance across UK rail: ${profile.summary.ppmPct}% PPM (${profile.summary.onTime3mPct}% within 3m), ${profile.summary.avgDelayMin}m average delay, carriage capacity, and routes served.`,
+    title,
+    description,
+    alternates: { canonical },
+    ...buildSocialMetadata({ title, description, url: canonical }),
   };
 }
 
@@ -195,33 +201,48 @@ export default async function TrainClassPage({
         {recentDefects.length > 0 ? (
           <div className="space-y-2">
             <p className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              Recent Defect Logs
+              Recent WebGemini Defect Logs
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">
+              Open fleet defect entries come directly from Network Rail Consist /
+              WebGemini (operators vary on closing historical backlog items;
+              capped per run below).
             </p>
             <ul className="space-y-2 text-xs">
-              {recentDefects.map((entry, idx) => (
-                <li
-                  key={`${entry.serviceDate}-${entry.headcode}-${idx}`}
-                  className="rounded-xl bg-[var(--bg-subtle)] px-4 py-2.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
-                    <span>
-                      {entry.serviceDate} · {entry.headcode}
-                      {entry.unitNumbers.length > 0
-                        ? ` (Unit ${entry.unitNumbers.join(" + ")})`
-                        : ""}
-                    </span>
-                  </div>
-                  <ul className="mt-1 space-y-0.5 text-[var(--text-muted)]">
-                    {entry.defects.map((d, di) => (
-                      <li key={di}>
-                        {d.code ? `${d.code}: ` : ""}
-                        {d.description ?? "Logged defect"}
-                        {d.status ? ` (${d.status})` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
+              {recentDefects.slice(0, 15).map((entry, idx) => {
+                const visibleDefects = entry.defects.slice(0, 10);
+                const extraCount = entry.defects.length - visibleDefects.length;
+                return (
+                  <li
+                    key={`${entry.serviceDate}-${entry.headcode}-${idx}`}
+                    className="rounded-xl bg-[var(--bg-subtle)] px-4 py-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                      <span>
+                        {entry.serviceDate} · {entry.headcode}
+                        {entry.unitNumbers.length > 0
+                          ? ` (Unit ${entry.unitNumbers.join(" + ")})`
+                          : ""}
+                      </span>
+                    </div>
+                    <ul className="mt-1 space-y-0.5 text-[var(--text-muted)]">
+                      {visibleDefects.map((d, di) => (
+                        <li key={di}>
+                          {d.code ? `${d.code}: ` : ""}
+                          {d.description ?? "Logged defect"}
+                          {d.status ? ` (${d.status})` : ""}
+                        </li>
+                      ))}
+                      {extraCount > 0 ? (
+                        <li className="italic">
+                          …plus {extraCount.toLocaleString()} more logged
+                          entries on this run
+                        </li>
+                      ) : null}
+                    </ul>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ) : null}

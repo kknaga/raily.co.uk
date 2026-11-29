@@ -6,13 +6,23 @@ import {
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
 import { getCanonicalOperators } from "@/lib/rail/operators";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const OPERATORS_TITLE = "UK Train Operators Scorecard & Delay Repay Thresholds";
+const OPERATORS_DESCRIPTION =
+  "Compare UK train operating companies side by side: on-time performance, average delay, cancellation rate, and Delay Repay 15, 30, and 60 minute claim rules.";
+
 export const metadata: Metadata = {
-  title: "UK Train Operators Scorecard & Delay Repay Thresholds",
-  description:
-    "Compare UK train operating companies side by side: on-time performance, average delay, cancellation rate, and Delay Repay 15, 30, and 60 minute claim rules.",
+  title: OPERATORS_TITLE,
+  description: OPERATORS_DESCRIPTION,
+  alternates: { canonical: "/operators" },
+  ...buildSocialMetadata({
+    title: OPERATORS_TITLE,
+    description: OPERATORS_DESCRIPTION,
+    url: "/operators",
+  }),
 };
 
 export default async function OperatorsPage({

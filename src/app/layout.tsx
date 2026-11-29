@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Space_Grotesk } from "next/font/google";
+import { PwaRegister } from "@/components/PwaRegister";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { getAdSenseClient } from "@/lib/adsense";
@@ -31,16 +32,47 @@ export const metadata: Metadata = {
   },
   description:
     "Public UK rail statistics from live National Rail Darwin and Network Rail Consist feeds: delays, cancellations, Delay Repay routes, journey times, train sizes, and passenger loading.",
+  manifest: "/manifest.webmanifest",
   icons: {
-    icon: [{ url: "/logo.svg", type: "image/svg+xml" }],
+    icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48" },
+      { url: "/logo.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
+    ],
+    shortcut: ["/favicon.ico"],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "raily",
   },
   openGraph: {
     type: "website",
     siteName: "raily.co.uk",
+    locale: "en_GB",
     title: "raily.co.uk | UK Rail Delays, Punctuality & Train Statistics",
     description:
       "Live UK railway punctuality, Delay Repay leaderboards, fleet reliability, and route statistics.",
     url: "/",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "raily.co.uk | UK Rail Delays, Punctuality & Train Statistics",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "raily.co.uk | UK Rail Delays, Punctuality & Train Statistics",
+    description:
+      "Live UK railway punctuality, Delay Repay leaderboards, fleet reliability, and route statistics.",
+    images: ["/og-image.png"],
   },
 };
 
@@ -74,6 +106,7 @@ export default function RootLayout({
         ) : null}
       </head>
       <body className="flex min-h-screen flex-col">
+        <PwaRegister />
         <SiteHeader />
         <main className="flex-1">{children}</main>
         <SiteFooter />

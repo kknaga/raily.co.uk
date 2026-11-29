@@ -6,13 +6,23 @@ import {
   getJourneyDurationLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const JOURNEYS_TITLE = "Longest & Shortest UK Rail Journeys";
+const JOURNEYS_DESCRIPTION =
+  "Longest and shortest direct UK passenger train journeys measured by scheduled and actual end-to-end duration.";
+
 export const metadata: Metadata = {
-  title: "Longest & Shortest UK Rail Journeys",
-  description:
-    "Longest and shortest direct UK passenger train journeys measured by scheduled and actual end-to-end duration.",
+  title: JOURNEYS_TITLE,
+  description: JOURNEYS_DESCRIPTION,
+  alternates: { canonical: "/journeys" },
+  ...buildSocialMetadata({
+    title: JOURNEYS_TITLE,
+    description: JOURNEYS_DESCRIPTION,
+    url: "/journeys",
+  }),
 };
 
 export default async function JourneysPage({

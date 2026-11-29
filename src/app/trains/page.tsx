@@ -7,13 +7,23 @@ import {
   getTrainSizeLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const TRAINS_TITLE = "Train Size, Seating Capacity & Rolling Stock Reliability";
+const TRAINS_DESCRIPTION =
+  "Biggest and smallest UK passenger trains by carriage count and seating capacity, plus rolling stock class reliability and defect telemetry from Network Rail Consist.";
+
 export const metadata: Metadata = {
-  title: "Train Size, Seating Capacity & Rolling Stock Reliability",
-  description:
-    "Biggest and smallest UK passenger trains by carriage count and seating capacity, plus rolling stock class reliability and defect telemetry from Network Rail Consist.",
+  title: TRAINS_TITLE,
+  description: TRAINS_DESCRIPTION,
+  alternates: { canonical: "/trains" },
+  ...buildSocialMetadata({
+    title: TRAINS_TITLE,
+    description: TRAINS_DESCRIPTION,
+    url: "/trains",
+  }),
 };
 
 export default async function TrainsPage({

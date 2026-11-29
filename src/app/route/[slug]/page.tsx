@@ -11,7 +11,7 @@ import { WindowTabs } from "@/components/WindowTabs";
 import { formatDuration, trainClassToSlug } from "@/lib/format";
 import { parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
-import { absoluteUrl, serializeJsonLd } from "@/lib/seo";
+import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -29,11 +29,12 @@ export async function generateMetadata({
   const title = `${profile.route.originName} to ${profile.route.destName} Train Delays & Reliability`;
   const description = `Punctuality (${profile.summary.ppmPct}% PPM, ${profile.summary.onTime3mPct}% within 3m), average delay (${profile.summary.avgDelayMin}m), cancellation rate (${profile.summary.cancelRatePct}%), Delay Repay eligibility, and recent trains from ${profile.route.originName} to ${profile.route.destName}.`;
 
+  const canonical = `/route/${profile.route.slug}`;
   return {
     title,
     description,
-    alternates: { canonical: `/route/${profile.route.slug}` },
-    openGraph: { title, description, url: `/route/${profile.route.slug}` },
+    alternates: { canonical },
+    ...buildSocialMetadata({ title, description, url: canonical, type: "article" }),
   };
 }
 

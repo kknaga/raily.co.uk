@@ -8,6 +8,7 @@ import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { WindowTabs } from "@/components/WindowTabs";
 import { parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getStationProfile } from "@/lib/queries/profiles";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -21,9 +22,14 @@ export async function generateMetadata({
   if (!profile) return { title: "Station Not Found" };
 
   const codeLabel = profile.station.crs ?? profile.station.tiploc;
+  const title = `${profile.station.name} (${codeLabel}) Train Delays & Frequency`;
+  const description = `${profile.station.name} station performance: ${profile.summary.avgCallsPerDay} trains per day, ${profile.summary.avgDelayMin}m average delay, direct routes, and recent calling services.`;
+  const canonical = `/station/${codeLabel}`;
   return {
-    title: `${profile.station.name} (${codeLabel}) Train Delays & Frequency`,
-    description: `${profile.station.name} station performance: ${profile.summary.avgCallsPerDay} trains per day, ${profile.summary.avgDelayMin}m average delay, direct routes, and recent calling services.`,
+    title,
+    description,
+    alternates: { canonical },
+    ...buildSocialMetadata({ title, description, url: canonical }),
   };
 }
 

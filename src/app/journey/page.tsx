@@ -9,6 +9,7 @@ import { OperatorLogo } from "@/components/OperatorLogo";
 import { formatDuration } from "@/lib/format";
 import { getJourneyLookup } from "@/lib/queries/journey";
 import { parseTimeWindow, type TimeWindow } from "@/lib/queries/leaderboards";
+import { buildSocialMetadata } from "@/lib/seo";
 import { resolveStationFromQuery } from "@/lib/rail/stations";
 
 export const dynamic = "force-dynamic";
@@ -30,16 +31,24 @@ export async function generateMetadata({
   const toSt = to ? resolveStationFromQuery(to) : null;
 
   if (fromSt && toSt) {
+    const title = `${fromSt.name} to ${toSt.name} Train Delays & Delay Repay`;
+    const description = `Check direct trains, arrival delays, punctuality, and Delay Repay compensation eligibility from ${fromSt.name} to ${toSt.name}.`;
+    const url = `/journey?from=${encodeURIComponent(fromSt.crs ?? fromSt.tiploc)}&to=${encodeURIComponent(toSt.crs ?? toSt.tiploc)}`;
     return {
-      title: `${fromSt.name} to ${toSt.name} Train Delays & Delay Repay`,
-      description: `Check direct trains, arrival delays, punctuality, and Delay Repay compensation eligibility from ${fromSt.name} to ${toSt.name}.`,
+      title,
+      description,
+      ...buildSocialMetadata({ title, description, url }),
     };
   }
 
+  const title = "Check a UK Rail Journey & Delay Repay";
+  const description =
+    "Search any UK station-to-station journey for recent train delays, punctuality, cancellations, and Delay Repay eligibility.";
   return {
-    title: "Check a UK Rail Journey & Delay Repay",
-    description:
-      "Search any UK station-to-station journey for recent train delays, punctuality, cancellations, and Delay Repay eligibility.",
+    title,
+    description,
+    alternates: { canonical: "/journey" },
+    ...buildSocialMetadata({ title, description, url: "/journey" }),
   };
 }
 

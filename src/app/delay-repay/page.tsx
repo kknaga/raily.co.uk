@@ -7,13 +7,23 @@ import {
   getRouteLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const DELAY_REPAY_TITLE = "Most Claimable Delay Repay Routes in the UK";
+const DELAY_REPAY_DESCRIPTION =
+  "UK rail routes generating the most Delay Repay 15+, 30+, and 60+ minute compensation claims based on each operator's official threshold.";
+
 export const metadata: Metadata = {
-  title: "Most Claimable Delay Repay Routes in the UK",
-  description:
-    "UK rail routes generating the most Delay Repay 15+, 30+, and 60+ minute compensation claims based on each operator's official threshold.",
+  title: DELAY_REPAY_TITLE,
+  description: DELAY_REPAY_DESCRIPTION,
+  alternates: { canonical: "/delay-repay" },
+  ...buildSocialMetadata({
+    title: DELAY_REPAY_TITLE,
+    description: DELAY_REPAY_DESCRIPTION,
+    url: "/delay-repay",
+  }),
 };
 
 export default async function DelayRepayPage({

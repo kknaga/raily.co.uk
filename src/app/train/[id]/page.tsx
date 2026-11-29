@@ -19,6 +19,7 @@ import {
 } from "@/lib/format";
 import { getTrainProfile } from "@/lib/queries/profiles";
 import { isFutureService } from "@/lib/rail/operators";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -33,9 +34,14 @@ export async function generateMetadata({
 
   const depTime = formatTimeHm(profile.latestRun.scheduledDeparture);
   const label = depTime !== "-" ? `${depTime} ` : "";
+  const title = `${label}${profile.originName} to ${profile.destName} Train History`;
+  const description = `${profile.operator.name} service from ${profile.originName} to ${profile.destName}: ${profile.historySummary.ppmPct}% PPM (${profile.historySummary.onTime3mPct}% within 3m) across ${profile.historySummary.evaluatedRuns} concluded runs, train formation, and calling points.`;
+  const canonical = `/train/${encodeURIComponent(id)}`;
   return {
-    title: `${label}${profile.originName} to ${profile.destName} Train History`,
-    description: `${profile.operator.name} service from ${profile.originName} to ${profile.destName}: ${profile.historySummary.ppmPct}% PPM (${profile.historySummary.onTime3mPct}% within 3m) across ${profile.historySummary.evaluatedRuns} concluded runs, train formation, and calling points.`,
+    title,
+    description,
+    alternates: { canonical },
+    ...buildSocialMetadata({ title, description, url: canonical, type: "article" }),
   };
 }
 
@@ -265,7 +271,9 @@ export default async function TrainProfilePage({
                   <DelayRepayBadge
                     tier={h.delayRepayTier}
                     eligible={h.delayRepayEligible}
-                    isCancelled={h.isCancelled || h.isPartCancelled}
+                    isCancelled={
+                      h.isCancelled || h.delayRepayTier === "cancelled"
+                    }
                     isFuture={isFutureService(h.serviceDate, h.scheduledDeparture)}
                   />
                 </div>
@@ -321,10 +329,17 @@ export default async function TrainProfilePage({
         {consistDefects.length > 0 ? (
           <div className="space-y-2">
             <p className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              Logged Vehicle Defects
+              WebGemini Vehicle Defect Log
             </p>
+            {consistDefects.length > 30 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                Showing 30 of {consistDefects.length.toLocaleString()} open
+                WebGemini defect entries (operators vary on closing historical
+                backlog items).
+              </p>
+            ) : null}
             <ul className="space-y-2 text-xs">
-              {consistDefects.map((d, idx) => (
+              {consistDefects.slice(0, 30).map((d, idx) => (
                 <li
                   key={idx}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--bg-subtle)] px-4 py-2.5"

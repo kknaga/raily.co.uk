@@ -1,11 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { buildSocialMetadata } from "@/lib/seo";
+
+const PRIVACY_TITLE = "Privacy Policy";
+const PRIVACY_DESCRIPTION =
+  "Privacy Policy for raily.co.uk covering public UK rail statistics, browser storage, cookies, and Google AdSense advertising.";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy",
-  description:
-    "Privacy Policy for raily.co.uk covering public UK rail statistics, browser storage, cookies, and Google AdSense advertising.",
+  title: PRIVACY_TITLE,
+  description: PRIVACY_DESCRIPTION,
   alternates: { canonical: "/privacy" },
+  ...buildSocialMetadata({
+    title: PRIVACY_TITLE,
+    description: PRIVACY_DESCRIPTION,
+    url: "/privacy",
+  }),
 };
 
 export default function PrivacyPolicyPage() {

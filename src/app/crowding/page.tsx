@@ -6,13 +6,23 @@ import {
   resolveOperator,
   type RailOperator,
 } from "@/lib/rail/operators";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const CROWDING_TITLE = "Live Passenger Loading & Train Crowding";
+const CROWDING_DESCRIPTION =
+  "Live UK train passenger loading percentages and carriage-by-carriage crowding reports where published by train operators.";
+
 export const metadata: Metadata = {
-  title: "Live Passenger Loading & Train Crowding",
-  description:
-    "Live UK train passenger loading percentages and carriage-by-carriage crowding reports where published by train operators.",
+  title: CROWDING_TITLE,
+  description: CROWDING_DESCRIPTION,
+  alternates: { canonical: "/crowding" },
+  ...buildSocialMetadata({
+    title: CROWDING_TITLE,
+    description: CROWDING_DESCRIPTION,
+    url: "/crowding",
+  }),
 };
 
 export default async function CrowdingPage() {

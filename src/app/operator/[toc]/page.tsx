@@ -9,6 +9,7 @@ import { WindowTabs } from "@/components/WindowTabs";
 import { parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getOperatorProfile } from "@/lib/queries/profiles";
 import { canonicalizeTocCode } from "@/lib/rail/operators";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -21,9 +22,14 @@ export async function generateMetadata({
   const profile = await getOperatorProfile(toc, "30d");
   if (!profile) return { title: "Operator Not Found" };
 
+  const title = `${profile.operator.name} (${profile.operator.code}) Punctuality & Delays`;
+  const description = `${profile.operator.name} performance summary: ${profile.summary.ppmPct}% PPM, ${profile.summary.onTime3mPct}% within 3m, ${profile.summary.avgDelayMin}m average delay, ${profile.summary.cancelRatePct}% cancellation rate, and Delay Repay ${profile.operator.delayRepayMin}+ min details.`;
+  const canonical = `/operator/${profile.operator.code}`;
   return {
-    title: `${profile.operator.name} (${profile.operator.code}) Punctuality & Delays`,
-    description: `${profile.operator.name} performance summary: ${profile.summary.ppmPct}% PPM, ${profile.summary.onTime3mPct}% within 3m, ${profile.summary.avgDelayMin}m average delay, ${profile.summary.cancelRatePct}% cancellation rate, and Delay Repay ${profile.operator.delayRepayMin}+ min details.`,
+    title,
+    description,
+    alternates: { canonical },
+    ...buildSocialMetadata({ title, description, url: canonical }),
   };
 }
 

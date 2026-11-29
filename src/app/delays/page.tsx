@@ -9,13 +9,23 @@ import {
   getRouteLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const DELAYS_TITLE = "Most Delayed UK Rail Routes & Trains";
+const DELAYS_DESCRIPTION =
+  "Live UK railway delay leaderboards: most delayed routes by frequency and total minutes late, plus the latest delayed individual train services.";
+
 export const metadata: Metadata = {
-  title: "Most Delayed UK Rail Routes & Trains",
-  description:
-    "Live UK railway delay leaderboards: most delayed routes by frequency and total minutes late, plus the latest delayed individual train services.",
+  title: DELAYS_TITLE,
+  description: DELAYS_DESCRIPTION,
+  alternates: { canonical: "/delays" },
+  ...buildSocialMetadata({
+    title: DELAYS_TITLE,
+    description: DELAYS_DESCRIPTION,
+    url: "/delays",
+  }),
 };
 
 export default async function DelaysPage({
