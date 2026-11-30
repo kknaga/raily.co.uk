@@ -730,8 +730,8 @@ export class TrainStateStore {
         s.stopType,
         s.scheduledDep ?? s.scheduledArr,
       );
-      const actualArr = prev?.actualArr ?? null;
-      const actualDep = prev?.actualDep ?? null;
+      const actualArr = s.isCancelled ? null : (prev?.actualArr ?? null);
+      const actualDep = s.isCancelled ? null : (prev?.actualDep ?? null);
       return {
         stopSeq: s.stopSeq,
         tiploc: s.tiploc,
@@ -742,9 +742,9 @@ export class TrainStateStore {
         actualDep,
         delayArrMin: diffMinutes(actualArr, s.scheduledArr ?? s.scheduledDep),
         delayDepMin: diffMinutes(actualDep, s.scheduledDep ?? s.scheduledArr),
-        platform: prev?.platform ?? null,
+        platform: s.isCancelled ? null : (prev?.platform ?? null),
         isCancelled: s.isCancelled,
-        loadingPct: s.loadingPct ?? prev?.loadingPct ?? null,
+        loadingPct: s.isCancelled ? null : (s.loadingPct ?? prev?.loadingPct ?? null),
       };
     });
 
@@ -1164,6 +1164,13 @@ export class TrainStateStore {
       svc.status = "running";
     } else {
       svc.status = "scheduled";
+    }
+
+    if (svc.status === "completed" || svc.status === "cancelled") {
+      svc.liveLoadingPct = null;
+      svc.liveLoadingCoaches = null;
+      svc.liveLoadingTiploc = null;
+      svc.liveLoadingUpdatedAt = null;
     }
 
     const dr = computeDelayRepay(

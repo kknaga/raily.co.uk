@@ -498,3 +498,62 @@ test("parseConsistXml strips leading zero on Class 068, excludes power cars/solo
   assert.equal(parseConsistXml(make323(3))[0].carriageCount, 3);
   assert.equal(parseConsistXml(make323(4))[0].carriageCount, 0);
 });
+
+test("parseConsistXml maps LNER G91/M (NL/BN) to Class 91, TfW LHC/S (HD) to Class 67, and ignores non-Class SpecificType codes", () => {
+  const lner225Xml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-30</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1D31</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>GR</ResponsibleRU>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>KNGX</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>LEEDS</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>NL26</ResourceGroupId>
+        <FleetId>G91/M</FleetId>
+        <Vehicle><VehicleId>10301</VehicleId><SpecificType>501</SpecificType><NumberOfSeats>60</NumberOfSeats></Vehicle>
+        <Vehicle><VehicleId>11301</VehicleId><SpecificType>501</SpecificType><NumberOfSeats>60</NumberOfSeats></Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const lnerRes = parseConsistXml(lner225Xml);
+  assert.equal(lnerRes.length, 1);
+  assert.equal(lnerRes[0].trainClass, "Class 91");
+
+  const tfwMk4Xml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-30</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1W65</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>AW</ResponsibleRU>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>CRDFCEN</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>MNCRPIC</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>HD07</ResourceGroupId>
+        <FleetId>LHC/S</FleetId>
+        <Vehicle><VehicleId>12101</VehicleId><SpecificType>202</SpecificType><NumberOfSeats>64</NumberOfSeats></Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const tfwRes = parseConsistXml(tfwMk4Xml);
+  assert.equal(tfwRes.length, 1);
+  assert.equal(tfwRes[0].trainClass, "Class 67");
+
+  // Unrecognized FleetId with bare numeric SpecificType must not invent Class 501
+  const unknownFleetXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-11-30</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1Z01</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>KNGX</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>LEEDS</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>CUSTOM1</ResourceGroupId>
+        <FleetId>OTHER</FleetId>
+        <Vehicle><VehicleId>99001</VehicleId><SpecificType>501</SpecificType><NumberOfSeats>50</NumberOfSeats></Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const customRes = parseConsistXml(unknownFleetXml);
+  assert.equal(customRes[0].trainClass, "OTHER");
+});

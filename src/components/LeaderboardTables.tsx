@@ -208,6 +208,7 @@ export function RouteLeaderboardTable({
           <span className="text-[11px] text-[var(--text-muted)]">
             15+:{r.dr15Runs} · 30+:{r.dr30Runs} · 60+:{r.dr60Runs}
             {r.cancelledRuns > 0 ? ` · Canc:${r.cancelledRuns}` : ""}
+            {r.partCancelledRuns > 0 ? ` · Part:${r.partCancelledRuns}` : ""}
           </span>
         </div>
       ),
@@ -629,7 +630,11 @@ export function TrainSizeTable({
               href={`/train/${encodeURIComponent(r.rid)}`}
               className="text-[#003875] hover:underline dark:text-[#60A5FA]"
             >
-              Inspect service{r.headcode ? ` (${r.headcode})` : ""}
+              {r.serviceDate}
+              {r.scheduledDeparture
+                ? ` · ${formatTimeHm(r.scheduledDeparture)}`
+                : ""}
+              {r.headcode ? ` (${r.headcode})` : ""}
             </Link>
           </div>
         </div>
@@ -884,19 +889,24 @@ export function FleetReliabilityTable({
     },
     {
       key: "defects",
-      label: "Logged Faults",
+      label: "Open Fleet Defects",
       type: "number",
       align: "right",
       sortable: true,
       sortValue: (r) => r.totalDefects,
-      render: (r) => (
-        <span>
-          {r.totalDefects.toLocaleString()}{" "}
-          <span className="text-xs text-[var(--text-muted)]">
-            ({r.runsWithDefects} runs)
-          </span>
-        </span>
-      ),
+      render: (r) =>
+        r.totalDefects === 0 && r.runsWithDefects === 0 ? (
+          <span className="text-xs text-[var(--text-muted)]">Not reported</span>
+        ) : (
+          <div className="inline-flex flex-col items-end">
+            <span className="font-medium text-[var(--text-primary)]">
+              {r.totalDefects.toLocaleString()} unique
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              across {r.runsWithDefects.toLocaleString()} runs
+            </span>
+          </div>
+        ),
     },
   ];
 

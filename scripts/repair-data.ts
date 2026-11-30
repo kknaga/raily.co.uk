@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { closeDb, db } from "@/db";
 import {
   consistAllocations,
@@ -232,22 +232,28 @@ async function runApply() {
       AND ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) > 600
   `);
 
-  // Normalize unmapped FleetIds like LHC/S via unit numbers
+  // Normalize unmapped or misclassified FleetIds like LHC/S and G91/M via fleetId & unit numbers
   const rawClassRuns = await db
     .select({
       rid: serviceRuns.rid,
       fleetId: serviceRuns.fleetId,
+      trainClass: serviceRuns.trainClass,
       unitNumbers: serviceRuns.unitNumbers,
     })
     .from(serviceRuns)
-    .where(eq(serviceRuns.trainClass, "LHC/S"));
+    .where(
+      or(
+        inArray(serviceRuns.trainClass, ["LHC/S", "Class 501", "Class 202"]),
+        inArray(serviceRuns.fleetId, ["LHC/S", "G91/M"]),
+      ),
+    );
   for (const row of rawClassRuns) {
     const normalized = normalizeTrainClass(
       row.fleetId,
       row.unitNumbers ?? [],
       [],
     );
-    if (normalized && normalized !== "LHC/S") {
+    if (normalized && normalized !== row.trainClass) {
       await db
         .update(serviceRuns)
         .set({ trainClass: normalized, updatedAt: new Date() })
@@ -258,17 +264,23 @@ async function runApply() {
     .select({
       id: consistAllocations.id,
       fleetId: consistAllocations.fleetId,
+      trainClass: consistAllocations.trainClass,
       unitNumbers: consistAllocations.unitNumbers,
     })
     .from(consistAllocations)
-    .where(eq(consistAllocations.trainClass, "LHC/S"));
+    .where(
+      or(
+        inArray(consistAllocations.trainClass, ["LHC/S", "Class 501", "Class 202"]),
+        inArray(consistAllocations.fleetId, ["LHC/S", "G91/M"]),
+      ),
+    );
   for (const row of rawClassConsists) {
     const normalized = normalizeTrainClass(
       row.fleetId,
       row.unitNumbers ?? [],
       [],
     );
-    if (normalized && normalized !== "LHC/S") {
+    if (normalized && normalized !== row.trainClass) {
       await db
         .update(consistAllocations)
         .set({ trainClass: normalized, updatedAt: new Date() })

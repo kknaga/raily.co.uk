@@ -201,6 +201,48 @@ export function sanitizeCorruptedStopActuals<T extends StopActualFields>(
     if (!foundViolation) break;
   }
 
+  // Pass 3: impossible inter-stop speed/compression (e.g. >45m scheduled leg run in <55% time)
+  for (let pass = 0; pass < cloned.length; pass++) {
+    let foundViolation = false;
+    const timedIndices: number[] = [];
+    for (let i = 0; i < cloned.length; i++) {
+      const s = cloned[i];
+      if (s.actualArr != null || s.actualDep != null) {
+        timedIndices.push(i);
+      }
+    }
+
+    for (let k = 0; k + 1 < timedIndices.length; k++) {
+      const i = timedIndices[k];
+      const j = timedIndices[k + 1];
+      const si = cloned[i];
+      const sj = cloned[j];
+      const tI = si.actualDep ?? si.actualArr;
+      const tJ = sj.actualArr ?? sj.actualDep;
+      const schedI = si.scheduledDep ?? si.scheduledArr;
+      const schedJ = sj.scheduledArr ?? sj.scheduledDep;
+      if (!tI || !tJ || !schedI || !schedJ) continue;
+
+      const schedDeltaMin = (schedJ.getTime() - schedI.getTime()) / 60_000;
+      const actDeltaMin = (tJ.getTime() - tI.getTime()) / 60_000;
+      if (schedDeltaMin >= 45 && actDeltaMin < Math.floor(schedDeltaMin * 0.55)) {
+        const devI = Math.abs(tI.getTime() - schedI.getTime());
+        const devJ = Math.abs(tJ.getTime() - schedJ.getTime());
+        const clearIdx = devI >= devJ ? i : j;
+        const target = cloned[clearIdx];
+        target.actualArr = null;
+        target.actualDep = null;
+        target.delayArrMin = null;
+        target.delayDepMin = null;
+        modified.add(clearIdx);
+        foundViolation = true;
+        break;
+      }
+    }
+
+    if (!foundViolation) break;
+  }
+
   for (const idx of modified) {
     const s = cloned[idx];
     if (hadActual[idx] && s.actualArr == null && s.actualDep == null) {

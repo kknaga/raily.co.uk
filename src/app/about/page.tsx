@@ -213,8 +213,9 @@ export default function AboutPage() {
             </dt>
             <dd>
               Displayed verbatim when operators supply live carriage loading
-              figures (such as Thameslink, Southern, Great Northern, Gatwick
-              Express, GWR, SWR, Southeastern, WMR/LNR, and London Overground).
+              figures (such as Elizabeth line, Thameslink, Southern, Great
+              Northern, Gatwick Express, GWR, SWR, Southeastern, WMR/LNR, and
+              London Overground).
               Historic typical-loading averages are ignored, and operators that
               do not publish live loading data are never estimated.
             </dd>

@@ -1,4 +1,5 @@
 const CLASS_CARRIAGE_CAPS: Record<string, number> = {
+  "Class 91": 11,
   "Class 139": 1,
   "Class 323": 6,
   "Class 345": 9,

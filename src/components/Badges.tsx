@@ -4,17 +4,27 @@ export function DelayRepayBadge({
   thresholdMin,
   isCancelled,
   isFuture,
+  isRunning,
 }: {
   tier: string;
   eligible: boolean;
   thresholdMin?: number;
   isCancelled?: boolean;
   isFuture?: boolean;
+  isRunning?: boolean;
 }) {
   if (isFuture) {
     return (
       <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
         {isCancelled ? "Pre-cancelled" : "Not yet run"}
+      </span>
+    );
+  }
+
+  if (isRunning && !eligible && !isCancelled) {
+    return (
+      <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+        In progress
       </span>
     );
   }
@@ -62,10 +72,14 @@ export function StatusBadge({
   delayMin,
   isCancelled,
   isPartCancelled,
+  status,
+  latestDelayMin,
 }: {
   delayMin: number | null;
   isCancelled: boolean;
   isPartCancelled?: boolean;
+  status?: string;
+  latestDelayMin?: number | null;
 }) {
   if (isCancelled) {
     return (
@@ -82,6 +96,26 @@ export function StatusBadge({
     );
   }
   if (delayMin == null) {
+    if (status === "running") {
+      if (latestDelayMin != null && latestDelayMin > 2) {
+        const tone =
+          latestDelayMin >= 15
+            ? "bg-[#C8102E]/12 text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]"
+            : "bg-amber-500/12 text-amber-700 dark:text-amber-300";
+        return (
+          <span
+            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${tone}`}
+          >
+            Running (+{latestDelayMin}m)
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center rounded-full bg-[#003875]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#003875] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
+          In progress
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
         Scheduled

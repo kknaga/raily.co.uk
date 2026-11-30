@@ -55,6 +55,8 @@ export const TIPLOC_OVERRIDES: Record<string, StationEntry> = {
   HROWDC: { name: "Harrow & Wealdstone", crs: "HRW", nr: true },
   WMBYDC: { name: "Wembley Central", crs: "WMB", nr: true },
   NRHFILT: { name: "North Filton", crs: null, nr: true },
+  UPMNSP6: { name: "Upminster", crs: "UPM", nr: true },
+  BCKNMJC: { name: "Beckenham Junction", crs: "BKJ", nr: true },
 };
 
 const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
@@ -79,6 +81,8 @@ const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
   BSH: "BUSHEY",
   HRW: "HROW",
   WMB: "WMBY",
+  UPM: "UPMNSTR",
+  BKJ: "BCKNHMJ",
 };
 
 const CRS_ALIASES: Record<string, string> = {
@@ -110,7 +114,7 @@ const NATIONAL_RAIL_CRS_SET: Set<string> = (() => {
 })();
 
 const OPERATIONAL_NON_STATION_RE =
-  /\b(portal|sidings?|depot|yard|tmd|signal|headshunt|loop|turnback|wash road|c\.?s\.?d\.?|junction|jcn|jn)\b/i;
+  /\b(portal|sidings?|depot|yard|tmd|signal(?:box)?|headshunt|loop|turnback|wash road|c\.?s\.?d\.?|junction|jcn|jn)\b/i;
 
 const NON_RAIL_TIPLOCS = new Set([
   "EDINAIR",

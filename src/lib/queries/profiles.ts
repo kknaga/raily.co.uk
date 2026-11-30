@@ -1173,21 +1173,21 @@ export async function getStationProfile(
             toc_code
           FROM (
             SELECT
-              COALESCE(${effectiveOriginCrs}, r3.origin_tiploc) AS canon_origin,
-              COALESCE(${effectiveDestCrs}, r3.dest_tiploc) AS canon_dest,
-              r3.is_circular,
-              d3.toc_code,
-              SUM(d3.total_runs)::int AS toc_runs
-            FROM daily_route_stats d3
-            INNER JOIN routes r3 ON r3.id = d3.route_id
+              COALESCE(${effectiveOriginCrs}, r.origin_tiploc) AS canon_origin,
+              COALESCE(${effectiveDestCrs}, r.dest_tiploc) AS canon_dest,
+              r.is_circular,
+              d.toc_code,
+              SUM(d.total_runs)::int AS toc_runs
+            FROM daily_route_stats d
+            INNER JOIN routes r ON r.id = d.route_id
             WHERE (
-              r3.origin_tiploc IN (${tiplocsSql})
-              OR r3.dest_tiploc IN (${tiplocsSql})
+              r.origin_tiploc IN (${tiplocsSql})
+              OR r.dest_tiploc IN (${tiplocsSql})
             )
-              AND d3.stat_date >= ${cutoff}
-              AND d3.stat_date <= ${today}
-              AND d3.toc_code NOT IN (${excludedTocs})
-            GROUP BY 1, 2, 3, d3.toc_code
+              AND d.stat_date >= ${cutoff}
+              AND d.stat_date <= ${today}
+              AND d.toc_code NOT IN (${excludedTocs})
+            GROUP BY 1, 2, 3, d.toc_code
           ) d2
           ORDER BY canon_origin, canon_dest, is_circular, toc_runs DESC, toc_code ASC
         )

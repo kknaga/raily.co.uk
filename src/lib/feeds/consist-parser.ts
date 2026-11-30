@@ -146,31 +146,48 @@ export function normalizeTrainClass(
   specificTypes: string[],
 ): string | null {
   let fallbackFleetId: string | null = null;
-  if (fleetId) {
-    const trimmed = fleetId.trim();
-    const fiveDigitLoco = TWO_DIGIT_LOCO_RE.exec(trimmed);
+  const trimmedFleet = fleetId ? fleetId.trim() : "";
+
+  if (trimmedFleet) {
+    if (/^G?91(?:\/|$)/i.test(trimmedFleet)) {
+      return "Class 91";
+    }
+    const fiveDigitLoco = TWO_DIGIT_LOCO_RE.exec(trimmedFleet);
     if (fiveDigitLoco) {
       return `Class ${fiveDigitLoco[1]}`;
     }
-    const numericSlash = /^0*(\d{2,3})(?:\/\d+)?$/.exec(trimmed);
+    const numericSlash = /^0*(\d{2,3})(?:\/\d+)?$/.exec(trimmedFleet);
     if (numericSlash) {
       return `Class ${Number(numericSlash[1])}`;
     }
-    const threeDigit = /^0*(\d{2,3})/.exec(trimmed);
+    const threeDigit = /^0*(\d{2,3})/.exec(trimmedFleet);
     if (threeDigit) {
       return `Class ${Number(threeDigit[1])}`;
     }
-    fallbackFleetId = trimmed || null;
+    fallbackFleetId = trimmedFleet || null;
   }
+
   for (const unit of unitNumbers) {
     const trimmed = unit.trim();
     const locoMatch = TWO_DIGIT_LOCO_RE.exec(trimmed);
     if (locoMatch) return `Class ${locoMatch[1]}`;
     const m = /^(\d{3})\d{3}$/.exec(trimmed);
     if (m) return `Class ${Number(m[1])}`;
+    // LNER InterCity 225 Mark 4 rake codes (e.g. NL12, NL26, BN01)
+    if (/^(?:NL|BN)\d{2}$/i.test(trimmed)) {
+      return "Class 91";
+    }
   }
+
+  if (
+    /^LHC\/S$/i.test(trimmedFleet) &&
+    unitNumbers.some((u) => /^HD\d{2}$/i.test(u.trim()))
+  ) {
+    return "Class 67";
+  }
+
   for (const st of specificTypes) {
-    const m = /(?:Class\s*)?0*(\d{2,3})/i.exec(st);
+    const m = /\bClass\s*0*(\d{2,3})\b/i.exec(st);
     if (m) return `Class ${Number(m[1])}`;
   }
   return fallbackFleetId;

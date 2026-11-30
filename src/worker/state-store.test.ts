@@ -1047,3 +1047,98 @@ test("TrainStateStore preserves dropped endpoints on curtailment replacement sch
   assert.equal(loSvc.stops[1].isCancelled, false);
   assert.equal(loSvc.stops[1].delayArrMin, 3);
 });
+
+test("TrainStateStore clears stop actuals on replacement schedule cancellation and clears live loading when completed or cancelled", () => {
+  const store = new TrainStateStore();
+
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-30T10:00:00Z",
+        uR: {
+          schedule: {
+            rid: "202611307700001",
+            uid: "X70001",
+            trainId: "2J22",
+            ssd: "2026-11-30",
+            toc: "NT",
+            OR: { tpl: "CLTHROE", ptd: "10:00" },
+            IP: { tpl: "SALFDCR", pta: "10:40", ptd: "10:41" },
+            DT: { tpl: "RCHDALE", pta: "11:05" },
+          },
+        },
+      }),
+    )!,
+  );
+
+  // Mid-route stop gets actual arrival + live loading while running
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-30T10:42:00Z",
+        uR: {
+          TS: {
+            rid: "202611307700001",
+            ssd: "2026-11-30",
+            Location: [
+              { tpl: "SALFDCR", pta: "10:40", arr: { at: "10:42" }, plat: "2" },
+            ],
+          },
+          serviceLoading: [
+            { rid: "202611307700001", tpl: "SALFDCR", pta: "10:40", loadingPercentage: "45" },
+          ],
+        },
+      }),
+    )!,
+  );
+  const svc = store.getService("202611307700001")!;
+  assert.ok(svc.stops[1].actualArr);
+  assert.equal(svc.stops[1].platform, "2");
+  assert.equal(svc.liveLoadingPct, 45);
+
+  // Replacement schedule marks SALFDCR cancelled -> actuals/delay/platform must be wiped
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-30T10:45:00Z",
+        uR: {
+          schedule: {
+            rid: "202611307700001",
+            uid: "X70001",
+            trainId: "2J22",
+            ssd: "2026-11-30",
+            toc: "NT",
+            OR: { tpl: "CLTHROE", ptd: "10:00" },
+            IP: { tpl: "SALFDCR", pta: "10:40", ptd: "10:41", can: true },
+            DT: { tpl: "RCHDALE", pta: "11:05" },
+          },
+        },
+      }),
+    )!,
+  );
+  assert.equal(svc.stops[1].isCancelled, true);
+  assert.equal(svc.stops[1].actualArr, null);
+  assert.equal(svc.stops[1].delayArrMin, null);
+  assert.equal(svc.stops[1].platform, null);
+
+  // Final arrival completes the run -> liveLoadingPct is cleared
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-11-30T11:06:00Z",
+        uR: {
+          TS: {
+            rid: "202611307700001",
+            ssd: "2026-11-30",
+            Location: [{ tpl: "RCHDALE", pta: "11:05", arr: { at: "11:06" } }],
+          },
+        },
+      }),
+    )!,
+  );
+  assert.equal(svc.status, "completed");
+  assert.equal(svc.liveLoadingPct, null);
+  assert.equal(svc.liveLoadingCoaches, null);
+  assert.equal(svc.liveLoadingTiploc, null);
+  assert.equal(svc.liveLoadingUpdatedAt, null);
+});

@@ -176,6 +176,7 @@ export function JourneyServicesExplorer({
             delayMin={r.arrivalDelayMin}
             isCancelled={r.isCancelled}
             isPartCancelled={r.isPartCancelled}
+            status={r.status}
           />
           {r.reasonText ? (
             <span className="max-w-[220px] truncate text-[11px] text-[var(--text-muted)]">
@@ -199,6 +200,7 @@ export function JourneyServicesExplorer({
             thresholdMin={r.delayRepayThresholdMin}
             isCancelled={r.isCancelled || r.isPartCancelled}
             isFuture={r.isFuture}
+            isRunning={r.status === "running"}
           />
           {r.delayRepayEligible && !r.isFuture ? (
             <a

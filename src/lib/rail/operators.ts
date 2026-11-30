@@ -247,7 +247,7 @@ const OPERATORS: Record<string, RailOperator> = {
     ppmThresholdMin: 5,
     claimUrl: "https://tfl.gov.uk/fares/refunds-and-replacements/overground-and-elizabeth-line-delays",
     accentHex: "#6950A1",
-    publishesLoading: false,
+    publishesLoading: true,
     logoPath: "/logos/operators/elizabeth-line.svg",
     participatesInDelayRepay: false,
     compensationScheme: "TfL Service Delay Refunds",

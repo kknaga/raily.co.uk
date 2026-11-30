@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { computeDelayRepay } from "../rail/operators";
 import {
   summarizeJourneyServices,
   type JourneyServiceRow,
@@ -161,4 +164,17 @@ test("summarizeJourneyServices treats <= 2m as within 3m and ignores future DR e
   ]);
   assert.equal(gcSummary.summary.drEligibleRuns, 1);
   assert.equal(gcSummary.operators[0]?.drEligibleRuns, 1);
+});
+
+test("getStationProfile SQL uses matching route alias and non-DR cancellations stay ineligible", () => {
+  const profilesPath = path.join(process.cwd(), "src/lib/queries/profiles.ts");
+  const src = fs.readFileSync(profilesPath, "utf8");
+  assert.equal(src.includes("r3.origin_tiploc"), false);
+  assert.equal(src.includes("r3.dest_tiploc"), false);
+  assert.equal(src.includes("r3.is_circular"), false);
+
+  assert.equal(computeDelayRepay(null, true, "LO").eligible, false);
+  assert.equal(computeDelayRepay(null, true, "XR").eligible, false);
+  assert.equal(computeDelayRepay(null, true, "ME").eligible, false);
+  assert.equal(computeDelayRepay(35, false, "XR").eligible, true);
 });

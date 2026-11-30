@@ -358,4 +358,21 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
     thresholdMin: 30,
   });
   assert.equal(computeDelayRepay(null, true, "GW").eligible, true);
+
+  assert.equal(isOperationalNonStation("TAYBDGS"), true);
+  assert.deepEqual(resolveStation("UPMNSP6"), {
+    tiploc: "UPMNSP6",
+    name: "Upminster",
+    crs: "UPM",
+    known: true,
+  });
+  assert.ok(getTiplocsForStationCode("UPM").includes("UPMNSP6"));
+  assert.deepEqual(resolveStation("BCKNMJC"), {
+    tiploc: "BCKNMJC",
+    name: "Beckenham Junction",
+    crs: "BKJ",
+    known: true,
+  });
+  assert.ok(getTiplocsForStationCode("BKJ").includes("BCKNMJC"));
+  assert.equal(resolveOperator("XR").publishesLoading, true);
 });

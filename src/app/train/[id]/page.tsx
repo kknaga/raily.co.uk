@@ -65,6 +65,35 @@ export default async function TrainProfilePage({
   );
   const isCancelledLatest =
     latestRun.isCancelled || latestRun.isPartCancelled;
+  const isRunningLatest = latestRun.status === "running";
+
+  let latestStopDelay: number | null = null;
+  for (let i = stops.length - 1; i >= 0; i--) {
+    const s = stops[i];
+    if (s.isCancelled) continue;
+    const stopDelay = s.delayArrMin ?? s.delayDepMin;
+    if (stopDelay != null) {
+      latestStopDelay = stopDelay;
+      break;
+    }
+  }
+
+  let partCancelledElapsedMin: number | null = null;
+  if (
+    latestRun.actualDurationMin == null &&
+    latestRun.isPartCancelled &&
+    latestRun.actualDeparture &&
+    latestRun.actualArrival
+  ) {
+    const mins = Math.round(
+      (Date.parse(latestRun.actualArrival) -
+        Date.parse(latestRun.actualDeparture)) /
+        60_000,
+    );
+    if (Number.isFinite(mins) && mins > 0 && mins <= 1440) {
+      partCancelledElapsedMin = mins;
+    }
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
@@ -110,6 +139,8 @@ export default async function TrainProfilePage({
             delayMin={latestRun.delayMin}
             isCancelled={latestRun.isCancelled}
             isPartCancelled={latestRun.isPartCancelled}
+            status={latestRun.status}
+            latestDelayMin={latestStopDelay}
           />
           <DelayRepayBadge
             tier={latestRun.delayRepayTier}
@@ -119,6 +150,7 @@ export default async function TrainProfilePage({
               latestRun.isCancelled || latestRun.delayRepayTier === "cancelled"
             }
             isFuture={isFutureLatest}
+            isRunning={isRunningLatest}
           />
           {latestRun.delayRepayEligible && !isFutureLatest ? (
             <a
@@ -171,12 +203,20 @@ export default async function TrainProfilePage({
         <MetricCard
           label="Journey Duration"
           value={formatDuration(
-            latestRun.actualDurationMin ?? latestRun.scheduledDurationMin,
+            latestRun.actualDurationMin ??
+              partCancelledElapsedMin ??
+              latestRun.scheduledDurationMin,
           )}
           subtext={
-            latestRun.scheduledDurationMin != null
-              ? `Scheduled: ${formatDuration(latestRun.scheduledDurationMin)}`
-              : undefined
+            latestRun.actualDurationMin == null && latestRun.isPartCancelled
+              ? latestRun.scheduledDurationMin != null
+                ? partCancelledElapsedMin != null
+                  ? `Scheduled: ${formatDuration(latestRun.scheduledDurationMin)} (part-cancelled)`
+                  : "Scheduled duration (part-cancelled)"
+                : "Part-cancelled"
+              : latestRun.scheduledDurationMin != null
+                ? `Scheduled: ${formatDuration(latestRun.scheduledDurationMin)}`
+                : undefined
           }
         />
         <MetricCard
@@ -195,7 +235,9 @@ export default async function TrainProfilePage({
       </section>
 
       {/* Live Loading if reported */}
-      {latestRun.liveLoadingPct != null ? (
+      {latestRun.liveLoadingPct != null &&
+      latestRun.status !== "completed" &&
+      !latestRun.isCancelled ? (
         <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -267,6 +309,7 @@ export default async function TrainProfilePage({
                     delayMin={h.delayMin}
                     isCancelled={h.isCancelled}
                     isPartCancelled={h.isPartCancelled}
+                    status={h.status}
                   />
                   <DelayRepayBadge
                     tier={h.delayRepayTier}
@@ -275,6 +318,7 @@ export default async function TrainProfilePage({
                       h.isCancelled || h.delayRepayTier === "cancelled"
                     }
                     isFuture={isFutureService(h.serviceDate, h.scheduledDeparture)}
+                    isRunning={h.status === "running"}
                   />
                 </div>
               </li>

@@ -95,6 +95,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
             delayMin={r.delayMin}
             isCancelled={r.isCancelled}
             isPartCancelled={r.isPartCancelled}
+            status={r.status}
           />
           {r.reasonText ? (
             <span className="max-w-[220px] truncate text-[11px] text-[var(--text-muted)]">
@@ -116,6 +117,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
           eligible={r.delayRepayEligible}
           isCancelled={r.isCancelled || r.delayRepayTier === "cancelled"}
           isFuture={r.isFuture}
+          isRunning={r.status === "running"}
         />
       ),
     },
@@ -187,14 +189,17 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
       label: "Actual",
       type: "text",
       sortable: false,
-      render: (s) => (
-        <span className="tabular-nums text-xs font-medium">
-          {s.actualArr ? `Arr ${formatTimeHm(s.actualArr)}` : ""}
-          {s.actualArr && s.actualDep ? " · " : ""}
-          {s.actualDep ? `Dep ${formatTimeHm(s.actualDep)}` : ""}
-          {!s.actualArr && !s.actualDep ? "-" : ""}
-        </span>
-      ),
+      render: (s) =>
+        s.isCancelled ? (
+          <span className="tabular-nums text-xs text-[var(--text-muted)]">-</span>
+        ) : (
+          <span className="tabular-nums text-xs font-medium">
+            {s.actualArr ? `Arr ${formatTimeHm(s.actualArr)}` : ""}
+            {s.actualArr && s.actualDep ? " · " : ""}
+            {s.actualDep ? `Dep ${formatTimeHm(s.actualDep)}` : ""}
+            {!s.actualArr && !s.actualDep ? "-" : ""}
+          </span>
+        ),
     },
     {
       key: "delay",

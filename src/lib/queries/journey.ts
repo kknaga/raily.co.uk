@@ -516,7 +516,9 @@ export async function getJourneyLookup({
         const tocCanc = Number(r.cancelled_runs ?? 0);
         const tocDelay = Number(r.total_delay_min ?? 0);
         const tocDrElig =
-          Number(r.dr_cancel_due_runs ?? 0) +
+          (op.participatesInDelayRepay
+            ? Number(r.dr_cancel_due_runs ?? 0)
+            : 0) +
           (op.delayRepayMin <= 15
             ? Number(r.dr15_due_runs ?? 0)
             : op.delayRepayMin <= 30

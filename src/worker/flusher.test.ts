@@ -300,6 +300,51 @@ test("sanitizeCorruptedStopActuals clears grafted 15:30 Euston actuals and non-m
   assert.deepEqual(res3.modifiedIndices, []);
   assert.equal(res3.stops[0].delayDepMin, 90);
   assert.equal(res3.stops[2].delayArrMin, -14);
+
+  // Reproduces 1V68 (2026-11-27): EDB Dep 15:04 -> act 17:16 (+132m), DHM Arr 16:50 -> act 17:41 (+51m), LDS Arr 18:06 -> act 18:09 (+3m), PLY Arr 23:43 -> act 23:55 (+12m)
+  const crossCountryStops: ActiveStopState[] = [
+    {
+      ...makeStop(0, "EDINBUR", "OR"),
+      scheduledDep: new Date("2026-11-27T15:04:00Z"),
+      actualDep: new Date("2026-11-27T17:16:00Z"),
+      delayDepMin: 132,
+      platform: "5",
+    },
+    {
+      ...makeStop(1, "DURHAM", "IP"),
+      scheduledArr: new Date("2026-11-27T16:50:00Z"),
+      scheduledDep: new Date("2026-11-27T16:52:00Z"),
+      actualArr: new Date("2026-11-27T17:41:00Z"),
+      actualDep: new Date("2026-11-27T17:42:00Z"),
+      delayArrMin: 51,
+      delayDepMin: 50,
+      platform: "2",
+    },
+    {
+      ...makeStop(2, "LEEDS", "IP"),
+      scheduledArr: new Date("2026-11-27T18:06:00Z"),
+      scheduledDep: new Date("2026-11-27T18:15:00Z"),
+      actualArr: new Date("2026-11-27T18:09:00Z"),
+      actualDep: new Date("2026-11-27T18:19:00Z"),
+      delayArrMin: 3,
+      delayDepMin: 4,
+      platform: "8",
+    },
+    {
+      ...makeStop(3, "PLYMTH", "DT"),
+      scheduledArr: new Date("2026-11-27T23:43:00Z"),
+      actualArr: new Date("2026-11-27T23:55:00Z"),
+      delayArrMin: 12,
+      platform: "6",
+    },
+  ];
+  const res4 = sanitizeCorruptedStopActuals(crossCountryStops);
+  assert.deepEqual(res4.modifiedIndices, [0, 1]);
+  assert.equal(res4.stops[0].actualDep, null);
+  assert.equal(res4.stops[1].actualArr, null);
+  assert.equal(res4.stops[1].actualDep, null);
+  assert.equal(res4.stops[2].delayArrMin, 3);
+  assert.equal(res4.stops[3].delayArrMin, 12);
 });
 
 test("actualDurationMinutes rejects short berth-artefact runs (WNC -> SLO 3m vs 6m) and computeEffectiveActiveDays weights partial days", () => {

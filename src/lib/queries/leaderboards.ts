@@ -291,6 +291,7 @@ export interface TrainSizeRow {
   uid: string;
   headcode: string | null;
   serviceDate: string;
+  scheduledDeparture: string | null;
   tocCode: string;
   operatorShortName: string;
   routeSlug: string | null;
@@ -1192,6 +1193,7 @@ export async function getTrainSizeLeaderboard(
         sr.uid,
         sr.headcode,
         sr.service_date,
+        sr.scheduled_departure,
         sr.toc_code,
         sr.origin_tiploc,
         sr.dest_tiploc,
@@ -1225,6 +1227,9 @@ export async function getTrainSizeLeaderboard(
           uid: String(row.uid),
           headcode: row.headcode ? String(row.headcode) : null,
           serviceDate: String(row.service_date),
+          scheduledDeparture: row.scheduled_departure
+            ? new Date(String(row.scheduled_departure)).toISOString()
+            : null,
           tocCode,
           operatorShortName: op.shortName,
           routeSlug: row.route_slug ? String(row.route_slug) : null,
