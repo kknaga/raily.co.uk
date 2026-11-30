@@ -3,6 +3,24 @@ import type { PpmSector } from "./operators";
 export type RandomRideMode = "any" | "from";
 export type DurationBucket = "all" | "short" | "medium" | "long";
 export type SectorFilter = "all" | PpmSector;
+export type ConnectionFilter = "all" | "direct" | "multi";
+export type RideKind =
+  | "live-direct"
+  | "live-multi"
+  | "network-direct"
+  | "network-multi";
+
+export interface RandomRideLeg {
+  originCode: string;
+  originName: string;
+  destCode: string;
+  destName: string;
+  tocCode: string;
+  operatorShortName: string;
+  operatorAccentHex: string;
+  avgDurationMin: number | null;
+  routeSlug: string | null;
+}
 
 export interface RandomRideCandidate {
   id: string;
@@ -24,6 +42,11 @@ export interface RandomRideCandidate {
   avgDelayMin: number | null;
   totalRuns: number;
   tagline?: string;
+  isLive: boolean;
+  rideKind: RideKind;
+  changes: number;
+  viaNames: string[];
+  legs: RandomRideLeg[];
 }
 
 export interface RideCollapseStage {
@@ -404,13 +427,20 @@ export function filterRideCandidates(
     duration?: DurationBucket;
     sector?: SectorFilter;
     toc?: string | null;
+    liveOnly?: boolean;
+    connections?: ConnectionFilter;
   },
 ): RandomRideCandidate[] {
   const duration = filters.duration ?? "all";
   const sector = filters.sector ?? "all";
   const toc = filters.toc?.trim().toUpperCase() || null;
+  const liveOnly = Boolean(filters.liveOnly);
+  const connections = filters.connections ?? "all";
 
   return candidates.filter((c) => {
+    if (liveOnly && !c.isLive) return false;
+    if (connections === "direct" && c.changes > 0) return false;
+    if (connections === "multi" && c.changes === 0) return false;
     if (!matchesDurationBucket(c.avgDurationMin, duration)) return false;
     if (sector !== "all" && c.ppmSector !== sector) return false;
     if (toc && c.tocCode.toUpperCase() !== toc) return false;
@@ -423,6 +453,8 @@ export interface RandomRideShareState {
   from?: string | null;
   duration: DurationBucket;
   sector: SectorFilter;
+  connections: ConnectionFilter;
+  liveOnly: boolean;
   seed?: string | null;
   speed?: string | null;
 }
@@ -449,6 +481,12 @@ export function encodeRandomRideShareUrl(
   if (state.sector !== "all") {
     url.searchParams.set("sector", state.sector);
   }
+  if (state.connections !== "all") {
+    url.searchParams.set("conn", state.connections);
+  }
+  if (state.liveOnly) {
+    url.searchParams.set("live", "1");
+  }
   if (state.seed?.trim()) {
     url.searchParams.set("seed", state.seed.trim());
   }
@@ -464,6 +502,8 @@ export function parseRandomRideParams(params: {
   from?: string | string[];
   duration?: string | string[];
   sector?: string | string[];
+  conn?: string | string[];
+  live?: string | string[];
   seed?: string | string[];
   speed?: string | string[];
 }): RandomRideShareState {
@@ -492,11 +532,18 @@ export function parseRandomRideParams(params: {
       ? rawSector
       : "all";
 
+  const rawConn = first(params.conn);
+  const connections: ConnectionFilter =
+    rawConn === "direct" || rawConn === "multi" ? rawConn : "all";
+
+  const rawLive = first(params.live);
+  const liveOnly = rawLive === "1" || rawLive === "true";
+
   const seed = first(params.seed)?.trim() || null;
   const rawSpeed = first(params.speed);
   const speed = SPEED_OPTIONS.some((s) => s.id === rawSpeed)
     ? rawSpeed
     : DEFAULT_SPEED_ID;
 
-  return { mode, from: rawFrom, duration, sector, seed, speed };
+  return { mode, from: rawFrom, duration, sector, connections, liveOnly, seed, speed };
 }

@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 const RANDOM_RIDE_TITLE = "Random Ride — UK Train Roulette";
 const RANDOM_RIDE_DESCRIPTION =
-  "Pick a spontaneous UK train ride across Great Britain or from your chosen station with our live departure-board elimination randomiser.";
+  "Pick a spontaneous UK train ride across Great Britain or from any UK station—direct or multi-leg—with our live departure-board elimination randomiser.";
 
 export const metadata: Metadata = {
   title: RANDOM_RIDE_TITLE,
@@ -36,6 +36,8 @@ export default async function RandomRidePage({
     from?: string | string[];
     duration?: string | string[];
     sector?: string | string[];
+    conn?: string | string[];
+    live?: string | string[];
     seed?: string | string[];
     speed?: string | string[];
   }>;
@@ -49,6 +51,8 @@ export default async function RandomRidePage({
       fromQuery: parsed.from,
       duration: parsed.duration,
       sector: parsed.sector,
+      liveOnly: parsed.liveOnly,
+      connections: parsed.connections,
     }),
     getStationFrequencyLeaderboard("7d", "busiest", 8),
   ]);
@@ -89,8 +93,8 @@ export default async function RandomRidePage({
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-muted)] sm:text-base">
           Feeling spontaneous? Spin up a completely random UK train journey, or
-          lock in your starting station and watch direct destinations narrow
-          down on the departure board until one final train remains.
+          start from any National Rail station—combining direct services and
+          multi-line connections across Great Britain.
         </p>
       </div>
 
@@ -99,6 +103,8 @@ export default async function RandomRidePage({
         initialMode={parsed.mode}
         initialDuration={parsed.duration}
         initialSector={parsed.sector}
+        initialConnections={parsed.connections}
+        initialLiveOnly={parsed.liveOnly}
         initialSeed={initialSeed}
         initialSpeedId={parsed.speed ?? DEFAULT_SPEED_ID}
         popularStations={popularStations}

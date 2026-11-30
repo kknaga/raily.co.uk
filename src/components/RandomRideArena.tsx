@@ -7,6 +7,7 @@ import {
   Compass,
   Dices,
   ExternalLink,
+  GitBranch,
   RotateCcw,
   Share2,
   SkipForward,
@@ -26,6 +27,7 @@ export interface RandomRideArenaProps {
   originName: string | null;
   poolCount: number;
   loadingPool: boolean;
+  liveOnly: boolean;
   plan: RideRollPlan | null;
   isRolling: boolean;
   isManualMode: boolean;
@@ -39,7 +41,12 @@ export interface RandomRideArenaProps {
   onPrevManualStep: () => void;
   onShareRide: () => void;
   onResetFilters: () => void;
+  onDisableLiveOnly: () => void;
   onSwitchToAny: () => void;
+}
+
+function buildNationalRailPlannerUrl(originCode: string, destCode: string): string {
+  return `https://www.nationalrail.co.uk/journey-planner/?type=single&origin=${encodeURIComponent(originCode)}&destination=${encodeURIComponent(destCode)}`;
 }
 
 export function RandomRideArena({
@@ -47,6 +54,7 @@ export function RandomRideArena({
   originName,
   poolCount,
   loadingPool,
+  liveOnly,
   plan,
   isRolling,
   isManualMode,
@@ -60,6 +68,7 @@ export function RandomRideArena({
   onPrevManualStep,
   onShareRide,
   onResetFilters,
+  onDisableLiveOnly,
   onSwitchToAny,
 }: RandomRideArenaProps) {
   const activeStage = plan?.stages[currentStageIndex];
@@ -261,17 +270,30 @@ export function RandomRideArena({
                 <h2 className="text-lg font-semibold text-[var(--text-primary)]">
                   {mode === "from" && !originName
                     ? "Choose a starting station above"
-                    : "No matching routes found"}
+                    : liveOnly
+                      ? "No live-feed routes matched right now"
+                      : "No matching routes found"}
                 </h2>
                 <p className="text-sm text-[var(--text-muted)]">
                   {mode === "from" && !originName
-                    ? "Pick any UK station or tap one of the quick hubs above to populate direct destinations."
-                    : originName
-                      ? `No direct routes from ${originName} matched your current filters.`
-                      : "No routes matched your current journey length or rail sector filters."}
+                    ? "Pick any UK station or tap one of the quick hubs above to build an abundant pool of direct and multi-leg rides."
+                    : liveOnly
+                      ? "Turn off “Live routes only” to unlock direct and multi-line journeys across all 2,600+ UK National Rail stations."
+                      : originName
+                        ? `No routes from ${originName} matched your current filters.`
+                        : "No routes matched your current length, connection, or rail sector filters."}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {liveOnly ? (
+                  <button
+                    type="button"
+                    onClick={onDisableLiveOnly}
+                    className="inline-flex min-h-10 items-center rounded-xl bg-[#003875] px-4 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                  >
+                    Include all routes (turn off Live only)
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={onResetFilters}
@@ -279,7 +301,7 @@ export function RandomRideArena({
                 >
                   Reset filters
                 </button>
-                {mode === "from" ? (
+                {mode === "from" && !liveOnly ? (
                   <button
                     type="button"
                     onClick={onSwitchToAny}
@@ -314,8 +336,8 @@ export function RandomRideArena({
               <div className="space-y-1.5">
                 <p className="text-base font-semibold text-[var(--text-primary)] sm:text-lg">
                   {mode === "from" && originName
-                    ? `Random direct ride from ${originName}`
-                    : "Random direct ride across Great Britain"}
+                    ? `Random rail ride from ${originName}`
+                    : "Random rail ride across Great Britain"}
                 </p>
                 <p className="text-xs text-[var(--text-muted)] sm:text-sm">
                   {Math.min(12, poolCount)} contenders will board the screen
@@ -344,39 +366,56 @@ export function RandomRideArena({
             </div>
 
             {isShowdown ? (
-              <div className="flex flex-col items-center gap-5 py-4">
-                <div className="text-center">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8102E] px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-white dark:bg-[#F87171] dark:text-[#0A0D12]">
-                    Final Call · Platform Showdown
-                  </span>
-                  <p className="mt-2 text-xs font-medium text-[var(--text-muted)]">
-                    50.0% vs 50.0% — one route departs, one is cancelled
-                  </p>
-                </div>
+              (() => {
+                const showdownIds = activeStage?.activeIds ?? [];
+                const leftCandidate = contenders.find(
+                  (c) => c.id === showdownIds[0],
+                );
+                const rightCandidate = contenders.find(
+                  (c) => c.id === showdownIds[1],
+                );
+                return (
+                  <div className="flex flex-col items-center gap-5 py-4">
+                    <div className="text-center">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8102E] px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-white dark:bg-[#F87171] dark:text-[#0A0D12]">
+                        Final Call · Platform Showdown
+                      </span>
+                      <p className="mt-2 text-xs font-medium text-[var(--text-muted)]">
+                        50.0% vs 50.0% — one route departs, one is cancelled
+                      </p>
+                    </div>
 
-                <div className="grid w-full max-w-2xl gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
-                  {(activeStage?.activeIds ?? []).map((id, idx) => {
-                    const candidate = contenders.find((c) => c.id === id);
-                    if (!candidate) return null;
-                    return (
-                      <ShowdownPlatformCard
-                        key={id}
-                        candidate={candidate}
-                        platformNum={idx + 1}
-                        mode={mode}
-                      />
-                    );
-                  })}
-                  <div
-                    aria-hidden="true"
-                    className="order-first flex items-center justify-center sm:order-none"
-                  >
-                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] font-mono text-xs font-bold text-[var(--text-primary)]">
-                      VS
-                    </span>
+                    <div className="grid w-full max-w-3xl gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center">
+                      {leftCandidate ? (
+                        <ShowdownPlatformCard
+                          key={leftCandidate.id}
+                          candidate={leftCandidate}
+                          platformNum={1}
+                          mode={mode}
+                        />
+                      ) : null}
+
+                      <div
+                        aria-hidden="true"
+                        className="flex items-center justify-center"
+                      >
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] font-mono text-xs font-bold text-[var(--text-primary)]">
+                          VS
+                        </span>
+                      </div>
+
+                      {rightCandidate ? (
+                        <ShowdownPlatformCard
+                          key={rightCandidate.id}
+                          candidate={rightCandidate}
+                          platformNum={2}
+                          mode={mode}
+                        />
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              </div>
+                );
+              })()
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {contenders.map((candidate) => {
@@ -406,22 +445,29 @@ export function RandomRideArena({
           <div className="rail-ticket-reveal mx-auto max-w-3xl space-y-5">
             <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-page)] shadow-sm">
               {/* Ticket Top Band */}
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-[#003875] px-5 py-3 text-white dark:bg-[#172C4B]">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#003875] px-5 py-3 text-white dark:bg-[#172C4B]">
                 <div className="flex items-center gap-2">
                   <TrainFront className="h-4 w-4 text-amber-300" aria-hidden="true" />
                   <span className="font-mono text-xs font-bold uppercase tracking-wider">
                     National Rail · Random Ride Ticket
                   </span>
                 </div>
-                {winner.tagline ? (
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white">
-                    {winner.tagline}
+                    {winner.changes > 0
+                      ? `${winner.changes} change${winner.viaNames[0] ? ` via ${winner.viaNames[0]}` : ""}`
+                      : "Direct"}
                   </span>
-                ) : (
-                  <span className="font-mono text-[11px] text-white/80">
-                    {winner.operatorShortName}
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      winner.isLive
+                        ? "bg-emerald-400/20 text-emerald-200"
+                        : "bg-white/10 text-white/85"
+                    }`}
+                  >
+                    {winner.isLive ? "Live Feed" : "Network"}
                   </span>
-                )}
+                </div>
               </div>
 
               {/* Ticket Route Body */}
@@ -442,11 +488,23 @@ export function RandomRideArena({
 
                     <div className="flex flex-col items-start gap-1 sm:items-center sm:px-3">
                       <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 font-mono text-xs font-semibold text-[var(--text-primary)]">
-                        <Clock className="h-3.5 w-3.5 text-[#003875] dark:text-[#60A5FA]" aria-hidden="true" />
+                        {winner.changes > 0 ? (
+                          <GitBranch
+                            className="h-3.5 w-3.5 text-[#003875] dark:text-[#60A5FA]"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Clock
+                            className="h-3.5 w-3.5 text-[#003875] dark:text-[#60A5FA]"
+                            aria-hidden="true"
+                          />
+                        )}
                         <span>
                           {winner.avgDurationMin != null
                             ? formatDuration(winner.avgDurationMin)
-                            : "Direct"}
+                            : winner.changes > 0
+                              ? `${winner.changes} change`
+                              : "National Rail"}
                         </span>
                       </span>
                       <div className="hidden items-center gap-1 text-[var(--text-muted)] sm:flex">
@@ -474,6 +532,55 @@ export function RandomRideArena({
                   </div>
                 </div>
 
+                {/* Multi-leg Journey Itinerary */}
+                {winner.legs.length > 1 ? (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                    <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Multi-Leg Itinerary</span>
+                    </div>
+                    <ol className="space-y-2.5">
+                      {winner.legs.map((leg, idx) => (
+                        <li key={`${leg.originCode}-${leg.destCode}-${idx}`}>
+                          {idx > 0 ? (
+                            <div className="mb-2.5 flex items-center gap-2 pl-2 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                              <span
+                                aria-hidden="true"
+                                className="h-2 w-2 rounded-full bg-amber-500"
+                              />
+                              <span>Change trains at {leg.originName}</span>
+                            </div>
+                          ) : null}
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                                Leg {idx + 1}
+                              </span>
+                              <OperatorLogo tocCode={leg.tocCode} size="xs" />
+                              <span className="font-semibold text-[var(--text-primary)]">
+                                {leg.originName} ({leg.originCode}) →{" "}
+                                {leg.destName} ({leg.destCode})
+                              </span>
+                              <span className="text-[var(--text-muted)]">
+                                · {leg.operatorShortName}
+                                {leg.avgDurationMin != null
+                                  ? ` · ~${formatDuration(leg.avgDurationMin)}`
+                                  : ""}
+                              </span>
+                            </div>
+                            <Link
+                              href={`/journey?from=${encodeURIComponent(leg.originCode)}&to=${encodeURIComponent(leg.destCode)}`}
+                              className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                            >
+                              Check leg →
+                            </Link>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ) : null}
+
                 {/* Perforated Ticket Divider */}
                 <div className="border-t border-dashed border-[var(--border-subtle)] pt-4">
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -481,12 +588,18 @@ export function RandomRideArena({
                       <p className="text-[11px] font-medium text-[var(--text-muted)]">
                         Operator
                       </p>
-                      <Link
-                        href={`/operator/${encodeURIComponent(winner.tocCode)}`}
-                        className="mt-0.5 block truncate text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
-                      >
-                        {winner.operatorName}
-                      </Link>
+                      {winner.tocCode !== "NR" ? (
+                        <Link
+                          href={`/operator/${encodeURIComponent(winner.tocCode)}`}
+                          className="mt-0.5 block truncate text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                        >
+                          {winner.operatorName}
+                        </Link>
+                      ) : (
+                        <p className="mt-0.5 truncate text-xs font-semibold text-[var(--text-primary)]">
+                          {winner.operatorName}
+                        </p>
+                      )}
                     </div>
 
                     <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
@@ -495,8 +608,8 @@ export function RandomRideArena({
                       </p>
                       <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                         {winner.avgDurationMin != null
-                          ? formatDuration(winner.avgDurationMin)
-                          : "Varies"}
+                          ? `~${formatDuration(winner.avgDurationMin)}`
+                          : "Check timetable"}
                       </p>
                     </div>
 
@@ -504,18 +617,22 @@ export function RandomRideArena({
                       <p className="text-[11px] font-medium text-[var(--text-muted)]">
                         {winner.ppmPct != null
                           ? "30d PPM Punctuality"
-                          : "Delay Repay"}
+                          : "Journey Type"}
                       </p>
                       <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                         {winner.ppmPct != null
                           ? `${winner.ppmPct.toFixed(1)}%`
-                          : `${winner.delayRepayMin}+ min threshold`}
+                          : winner.changes > 0
+                            ? `${winner.changes} change`
+                            : "Direct / Open"}
                       </p>
                     </div>
 
                     <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
                       <p className="text-[11px] font-medium text-[var(--text-muted)]">
-                        {winner.avgDelayMin != null ? "Avg Delay" : "Delay Repay"}
+                        {winner.avgDelayMin != null
+                          ? "Avg Delay"
+                          : "Delay Repay"}
                       </p>
                       <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]">
                         {winner.avgDelayMin != null
@@ -528,13 +645,59 @@ export function RandomRideArena({
 
                 {/* Action Links */}
                 <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  <Link
-                    href={`/journey?from=${encodeURIComponent(winner.originCode)}&to=${encodeURIComponent(winner.destCode)}`}
-                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#003875] px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
-                  >
-                    <span>Check Live Trains &amp; Delays</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
+                  {winner.changes > 0 ? (
+                    <>
+                      <a
+                        href={buildNationalRailPlannerUrl(
+                          winner.originCode,
+                          winner.destCode,
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#003875] px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+                      >
+                        <span>Plan Full Journey on National Rail</span>
+                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                      </a>
+                      {winner.legs[0] ? (
+                        <Link
+                          href={`/journey?from=${encodeURIComponent(winner.legs[0].originCode)}&to=${encodeURIComponent(winner.legs[0].destCode)}`}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        >
+                          <span>Check Leg 1 on raily</span>
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Link>
+                      ) : null}
+                      <Link
+                        href={`/journey?from=${encodeURIComponent(winner.originCode)}&to=${encodeURIComponent(winner.destCode)}`}
+                        className="inline-flex min-h-11 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        Direct Services
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <Link
+                        href={`/journey?from=${encodeURIComponent(winner.originCode)}&to=${encodeURIComponent(winner.destCode)}`}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#003875] px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+                      >
+                        <span>Check Live Trains &amp; Delays</span>
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                      <a
+                        href={buildNationalRailPlannerUrl(
+                          winner.originCode,
+                          winner.destCode,
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      >
+                        <span>National Rail Planner</span>
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      </a>
+                    </>
+                  )}
 
                   {winner.routeSlug ? (
                     <Link
@@ -565,7 +728,7 @@ export function RandomRideArena({
 
             {runnerUp ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 px-4 py-2.5 text-xs">
-                <div className="flex items-center gap-2 text-[var(--text-muted)]">
+                <div className="flex flex-wrap items-center gap-2 text-[var(--text-muted)]">
                   <span className="font-semibold text-[var(--text-primary)]">
                     Close runner-up:
                   </span>
@@ -573,9 +736,15 @@ export function RandomRideArena({
                     {runnerUp.originName} ({runnerUp.originCode}) →{" "}
                     {runnerUp.destName} ({runnerUp.destCode})
                   </span>
-                  <span className="hidden sm:inline">
-                    · {runnerUp.operatorShortName}
-                  </span>
+                  {runnerUp.changes > 0 && runnerUp.viaNames[0] ? (
+                    <span className="hidden sm:inline">
+                      · via {runnerUp.viaNames[0]}
+                    </span>
+                  ) : (
+                    <span className="hidden sm:inline">
+                      · {runnerUp.operatorShortName}
+                    </span>
+                  )}
                 </div>
                 <Link
                   href={`/journey?from=${encodeURIComponent(runnerUp.originCode)}&to=${encodeURIComponent(runnerUp.destCode)}`}
@@ -626,9 +795,17 @@ function ContenderTile({
 
       <div className="space-y-2 pl-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#003875] dark:text-[#60A5FA]">
-            {candidate.originCode} → {candidate.destCode}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#003875] dark:text-[#60A5FA]">
+              {candidate.originCode} → {candidate.destCode}
+            </span>
+            {candidate.isLive && isAlive ? (
+              <span
+                title="Observed in live rail feed"
+                className="inline-flex h-2 w-2 rounded-full bg-emerald-500"
+              />
+            ) : null}
+          </div>
           <OperatorLogo tocCode={candidate.tocCode} size="xs" />
         </div>
 
@@ -659,23 +836,30 @@ function ContenderTile({
               </p>
             </div>
           )}
+          {candidate.changes > 0 ? (
+            <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+              {candidate.viaNames[0]
+                ? `1 chg · via ${candidate.viaNames[0]}`
+                : `${candidate.changes} change`}
+            </p>
+          ) : null}
         </div>
       </div>
 
       <div className="mt-3 space-y-1.5 pl-1.5">
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="font-mono tabular-nums text-[var(--text-muted)]">
+          <span className="truncate font-mono tabular-nums text-[var(--text-muted)]">
             {candidate.avgDurationMin != null
               ? formatDuration(candidate.avgDurationMin)
               : candidate.operatorShortName}
           </span>
 
           {isAlive ? (
-            <span className="font-mono font-semibold tabular-nums text-[#003875] dark:text-[#60A5FA]">
+            <span className="shrink-0 font-mono font-semibold tabular-nums text-[#003875] dark:text-[#60A5FA]">
               {chance.toFixed(1)}%
             </span>
           ) : (
-            <span className="rounded bg-[#C8102E]/12 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]">
+            <span className="shrink-0 rounded bg-[#C8102E]/12 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]">
               Cancelled
             </span>
           )}
@@ -705,7 +889,7 @@ function ShowdownPlatformCard({
   mode: RandomRideMode;
 }) {
   return (
-    <div className="rail-showdown-card relative overflow-hidden rounded-2xl border-2 border-[#003875]/45 bg-[var(--bg-page)] p-5 dark:border-[#60A5FA]/50">
+    <div className="rail-showdown-card relative min-w-0 overflow-hidden rounded-2xl border-2 border-[#003875]/45 bg-[var(--bg-page)] p-5 dark:border-[#60A5FA]/50">
       <span
         aria-hidden="true"
         className="absolute inset-y-0 left-0 w-1.5"
@@ -719,13 +903,13 @@ function ShowdownPlatformCard({
           <OperatorLogo tocCode={candidate.tocCode} size="sm" />
         </div>
 
-        <div>
+        <div className="min-w-0">
           {mode === "any" ? (
-            <p className="text-xs text-[var(--text-muted)]">
+            <p className="truncate text-xs text-[var(--text-muted)]">
               {candidate.originName} ({candidate.originCode})
             </p>
           ) : null}
-          <h3 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+          <h3 className="truncate text-lg font-bold tracking-tight text-[var(--text-primary)]">
             {mode === "any" ? `→ ${candidate.destName}` : candidate.destName}
           </h3>
           <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
@@ -733,14 +917,17 @@ function ShowdownPlatformCard({
             {candidate.avgDurationMin != null
               ? ` · ${formatDuration(candidate.avgDurationMin)}`
               : ""}
+            {candidate.changes > 0
+              ? ` · ${candidate.viaNames[0] ? `via ${candidate.viaNames[0]}` : "1 change"}`
+              : " · Direct"}
           </p>
         </div>
 
         <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2.5 text-xs">
-          <span className="text-[var(--text-muted)]">
+          <span className="truncate text-[var(--text-muted)]">
             {candidate.operatorShortName}
           </span>
-          <span className="font-mono font-bold tabular-nums text-[#003875] dark:text-[#60A5FA]">
+          <span className="shrink-0 font-mono font-bold tabular-nums text-[#003875] dark:text-[#60A5FA]">
             50.0% chance
           </span>
         </div>

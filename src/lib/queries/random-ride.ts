@@ -7,7 +7,7 @@ import {
   getCutoffDateStr,
   sqlExcludedTocs,
 } from "@/lib/queries/leaderboards";
-import { getCuratedRandomRides } from "@/lib/rail/curated-rides";
+import { buildDynamicNetworkRides } from "@/lib/rail/curated-rides";
 import {
   getTodayUkDateStr,
   offsetUkDateStr,
@@ -15,8 +15,10 @@ import {
 } from "@/lib/rail/operators";
 import {
   filterRideCandidates,
+  type ConnectionFilter,
   type DurationBucket,
   type RandomRideCandidate,
+  type RandomRideLeg,
   type RandomRideMode,
   type SectorFilter,
 } from "@/lib/rail/random-ride-engine";
@@ -32,7 +34,9 @@ import {
 export interface RandomRidePoolResponse {
   mode: RandomRideMode;
   originStation: StationOption | null;
-  source: "live" | "curated";
+  source: "live" | "mixed" | "network";
+  liveCount: number;
+  networkCount: number;
   totalMatching: number;
   candidates: RandomRideCandidate[];
 }
@@ -98,16 +102,33 @@ function toCandidateFromRouteRow(
     drEligibleRuns: Number(row.dr_eligible_runs ?? 0),
   });
 
-  const avgDurationMin =
+  const rawDuration =
     row.avg_duration_min != null ? Number(row.avg_duration_min) : null;
+  const avgDurationMin =
+    rawDuration != null && rawDuration > 0 ? rawDuration : null;
+  const originName = displayStationName(originTiploc, row.origin_name);
+  const destName = displayStationName(destTiploc, row.dest_name);
+  const routeSlug = row.slug ? String(row.slug) : null;
+
+  const leg: RandomRideLeg = {
+    originCode,
+    originName,
+    destCode,
+    destName,
+    tocCode: op.code,
+    operatorShortName: op.shortName,
+    operatorAccentHex: op.accentHex,
+    avgDurationMin,
+    routeSlug,
+  };
 
   return {
-    id: `${originCode}-${destCode}-${op.code}`,
+    id: `${originCode}-${destCode}-${op.code}-live-direct`,
     originCode,
-    originName: displayStationName(originTiploc, row.origin_name),
+    originName,
     originCrs,
     destCode,
-    destName: displayStationName(destTiploc, row.dest_name),
+    destName,
     destCrs,
     tocCode: op.code,
     operatorName: op.name,
@@ -115,12 +136,90 @@ function toCandidateFromRouteRow(
     operatorAccentHex: op.accentHex,
     delayRepayMin: op.delayRepayMin,
     ppmSector: op.ppmSector,
-    routeSlug: row.slug ? String(row.slug) : null,
-    avgDurationMin:
-      avgDurationMin != null && avgDurationMin > 0 ? avgDurationMin : null,
+    routeSlug,
+    avgDurationMin,
     ppmPct: evaluatedRuns >= 3 ? metrics.ppmPct : null,
     avgDelayMin: completedRuns >= 3 ? metrics.avgDelayMin : null,
     totalRuns,
+    isLive: true,
+    rideKind: "live-direct",
+    changes: 0,
+    viaNames: [],
+    legs: [leg],
+  };
+}
+
+function stitchLiveTwoLeg(
+  legA: RandomRideCandidate,
+  legB: RandomRideCandidate,
+): RandomRideCandidate {
+  const combinedDuration =
+    legA.avgDurationMin != null && legB.avgDurationMin != null
+      ? legA.avgDurationMin + legB.avgDurationMin + 12
+      : null;
+
+  const combinedRuns =
+    legA.totalRuns > 0 && legB.totalRuns > 0
+      ? Math.min(legA.totalRuns, legB.totalRuns)
+      : Math.max(legA.totalRuns, legB.totalRuns);
+
+  const operatorName =
+    legA.tocCode === legB.tocCode
+      ? legB.operatorName
+      : `${legA.operatorShortName} + ${legB.operatorShortName}`;
+  const operatorShortName =
+    legA.tocCode === legB.tocCode
+      ? legB.operatorShortName
+      : `${legA.operatorShortName} / ${legB.operatorShortName}`;
+
+  return {
+    id: `${legA.originCode}-${legA.destCode}-${legB.destCode}-${legA.tocCode}-${legB.tocCode}-live-multi`,
+    originCode: legA.originCode,
+    originName: legA.originName,
+    originCrs: legA.originCrs,
+    destCode: legB.destCode,
+    destName: legB.destName,
+    destCrs: legB.destCrs,
+    tocCode: legB.tocCode,
+    operatorName,
+    operatorShortName,
+    operatorAccentHex: legB.operatorAccentHex,
+    delayRepayMin: legB.delayRepayMin,
+    ppmSector: legB.ppmSector,
+    routeSlug: null,
+    avgDurationMin: combinedDuration,
+    ppmPct: legB.ppmPct ?? legA.ppmPct,
+    avgDelayMin: null,
+    totalRuns: combinedRuns,
+    tagline: `Live connection via ${legA.destName}`,
+    isLive: true,
+    rideKind: "live-multi",
+    changes: 1,
+    viaNames: [legA.destName],
+    legs: [
+      {
+        originCode: legA.originCode,
+        originName: legA.originName,
+        destCode: legA.destCode,
+        destName: legA.destName,
+        tocCode: legA.tocCode,
+        operatorShortName: legA.operatorShortName,
+        operatorAccentHex: legA.operatorAccentHex,
+        avgDurationMin: legA.avgDurationMin,
+        routeSlug: legA.routeSlug,
+      },
+      {
+        originCode: legB.originCode,
+        originName: legB.originName,
+        destCode: legB.destCode,
+        destName: legB.destName,
+        tocCode: legB.tocCode,
+        operatorShortName: legB.operatorShortName,
+        operatorAccentHex: legB.operatorAccentHex,
+        avgDurationMin: legB.avgDurationMin,
+        routeSlug: legB.routeSlug,
+      },
+    ],
   };
 }
 
@@ -130,12 +229,16 @@ export async function getRandomRidePool({
   duration = "all",
   sector = "all",
   toc = null,
+  liveOnly = false,
+  connections = "all",
 }: {
   mode?: RandomRideMode;
   fromQuery?: string | null;
   duration?: DurationBucket;
   sector?: SectorFilter;
   toc?: string | null;
+  liveOnly?: boolean;
+  connections?: ConnectionFilter;
 }): Promise<RandomRidePoolResponse> {
   const normalizedMode: RandomRideMode = mode === "from" ? "from" : "any";
   const resolvedOrigin =
@@ -155,7 +258,9 @@ export async function getRandomRidePool({
     return {
       mode: "from",
       originStation: null,
-      source: "curated",
+      source: "network",
+      liveCount: 0,
+      networkCount: 0,
       totalMatching: 0,
       candidates: [],
     };
@@ -163,7 +268,7 @@ export async function getRandomRidePool({
 
   const cutoff = getCutoffDateStr("30d");
   const today = getTodayUkDateStr();
-  const recentStopCutoff = offsetUkDateStr(-2);
+  const recentStopCutoff = offsetUkDateStr(-13);
   const excludedTocs = sqlExcludedTocs();
   const effectiveOriginCrs = effectiveStationCrsSql(
     sql`r.origin_tiploc`,
@@ -174,8 +279,7 @@ export async function getRandomRidePool({
     sql`r.dest_crs`,
   );
 
-  let dbSucceeded = false;
-  let dbUnfilteredCandidates: RandomRideCandidate[] = [];
+  let liveCandidates: RandomRideCandidate[] = [];
 
   try {
     if (normalizedMode === "any") {
@@ -225,7 +329,6 @@ export async function getRandomRidePool({
         ORDER BY canon_origin, canon_dest, total_runs DESC
       `);
 
-      // Also fetch a deterministic spread if many routes exist
       const mapped = new Map<string, RandomRideCandidate>();
       for (const row of res.rows as Array<Record<string, unknown>>) {
         const candidate = toCandidateFromRouteRow(row);
@@ -237,8 +340,7 @@ export async function getRandomRidePool({
         }
       }
 
-      // Deterministic hash sort so results span all of GB instead of alphabetical A*
-      dbUnfilteredCandidates = Array.from(mapped.values())
+      const directLive = Array.from(mapped.values())
         .sort((a, b) => {
           const ha =
             (a.id.charCodeAt(0) * 31 +
@@ -253,7 +355,32 @@ export async function getRandomRidePool({
           return ha - hb || b.totalRuns - a.totalRuns;
         })
         .slice(0, 400);
-      dbSucceeded = true;
+
+      // Dynamically stitch up to 60 1-change live routes sharing an interchange station
+      const outboundByOrigin = new Map<string, RandomRideCandidate[]>();
+      for (const r of directLive) {
+        const arr = outboundByOrigin.get(r.originCode) ?? [];
+        arr.push(r);
+        outboundByOrigin.set(r.originCode, arr);
+      }
+
+      const multiLive: RandomRideCandidate[] = [];
+      const multiSeen = new Set<string>(mapped.keys());
+      for (const legA of directLive) {
+        if (multiLive.length >= 60) break;
+        const nextHops = outboundByOrigin.get(legA.destCode);
+        if (!nextHops || nextHops.length === 0) continue;
+        for (const legB of nextHops) {
+          if (legB.destCode === legA.originCode) continue;
+          const pairKey = `${legA.originCode}:${legB.destCode}`;
+          if (multiSeen.has(pairKey)) continue;
+          multiSeen.add(pairKey);
+          multiLive.push(stitchLiveTwoLeg(legA, legB));
+          if (multiLive.length >= 60) break;
+        }
+      }
+
+      liveCandidates = [...directLive, ...multiLive];
     } else if (resolvedOrigin) {
       const fromCode = resolvedOrigin.crs ?? resolvedOrigin.tiploc;
       const fromTiplocs = getTiplocsForStationCode(fromCode);
@@ -334,7 +461,7 @@ export async function getRandomRidePool({
         `),
       ]);
 
-      const byDest = new Map<string, RandomRideCandidate>();
+      const directByDest = new Map<string, RandomRideCandidate>();
 
       for (const row of routeRes.rows as Array<Record<string, unknown>>) {
         const candidate = toCandidateFromRouteRow({
@@ -347,9 +474,9 @@ export async function getRandomRidePool({
         if (candidate.destCode.toUpperCase() === fromCode.toUpperCase()) {
           continue;
         }
-        const existing = byDest.get(candidate.destCode);
+        const existing = directByDest.get(candidate.destCode);
         if (!existing || candidate.totalRuns > existing.totalRuns) {
-          byDest.set(candidate.destCode, candidate);
+          directByDest.set(candidate.destCode, candidate);
         }
       }
 
@@ -371,10 +498,22 @@ export async function getRandomRidePool({
         const avgDurationMin =
           rawDur != null && rawDur > 0 && rawDur <= 1440 ? rawDur : null;
 
-        const existing = byDest.get(destCode);
+        const existing = directByDest.get(destCode);
         if (!existing) {
-          byDest.set(destCode, {
-            id: `${fromCode}-${destCode}-${op.code}`,
+          const leg: RandomRideLeg = {
+            originCode: fromCode,
+            originName: resolvedOrigin.name,
+            destCode,
+            destName: destResolved.name,
+            tocCode: op.code,
+            operatorShortName: op.shortName,
+            operatorAccentHex: op.accentHex,
+            avgDurationMin,
+            routeSlug: null,
+          };
+
+          directByDest.set(destCode, {
+            id: `${fromCode}-${destCode}-${op.code}-live-direct`,
             originCode: fromCode,
             originName: resolvedOrigin.name,
             originCrs: resolvedOrigin.crs,
@@ -392,47 +531,176 @@ export async function getRandomRidePool({
             ppmPct: null,
             avgDelayMin: null,
             totalRuns,
+            isLive: true,
+            rideKind: "live-direct",
+            changes: 0,
+            viaNames: [],
+            legs: [leg],
           });
         } else if (existing.avgDurationMin == null && avgDurationMin != null) {
           existing.avgDurationMin = avgDurationMin;
+          if (existing.legs[0]) {
+            existing.legs[0].avgDurationMin = avgDurationMin;
+          }
         }
       }
 
-      dbUnfilteredCandidates = Array.from(byDest.values());
-      dbSucceeded = true;
+      const directList = Array.from(directByDest.values());
+
+      // Dynamic Live 1-Change Combination via top 10 direct destinations
+      const multiByDest = new Map<string, RandomRideCandidate>();
+      const topViaCandidates = [...directList]
+        .filter((c) => Boolean(c.destCrs))
+        .sort((a, b) => b.totalRuns - a.totalRuns)
+        .slice(0, 10);
+
+      if (topViaCandidates.length > 0) {
+        const viaByTiploc = new Map<string, RandomRideCandidate>();
+        const allViaTiplocs: string[] = [];
+        for (const via of topViaCandidates) {
+          const tpls = getTiplocsForStationCode(via.destCode);
+          for (const tpl of tpls) {
+            if (!viaByTiploc.has(tpl)) {
+              viaByTiploc.set(tpl, via);
+              allViaTiplocs.push(tpl);
+            }
+          }
+        }
+
+        if (allViaTiplocs.length > 0) {
+          const viaTiplocSql = sql.join(
+            allViaTiplocs.map((t) => sql`${t}`),
+            sql`, `,
+          );
+
+          const onwardRes = await db.execute(sql`
+            SELECT
+              (ARRAY_AGG(r.slug ORDER BY SUM(d.total_runs) DESC))[1] AS slug,
+              (ARRAY_AGG(r.origin_tiploc ORDER BY SUM(d.total_runs) DESC))[1] AS origin_tiploc,
+              (ARRAY_AGG(r.dest_tiploc ORDER BY SUM(d.total_runs) DESC))[1] AS dest_tiploc,
+              (ARRAY_AGG(r.origin_name ORDER BY SUM(d.total_runs) DESC))[1] AS origin_name,
+              (ARRAY_AGG(r.dest_name ORDER BY SUM(d.total_runs) DESC))[1] AS dest_name,
+              MAX(${effectiveOriginCrs}) AS origin_crs,
+              MAX(${effectiveDestCrs}) AS dest_crs,
+              d.toc_code,
+              SUM(d.total_runs)::int AS total_runs,
+              SUM(d.evaluated_runs)::int AS evaluated_runs,
+              SUM(d.completed_runs)::int AS completed_runs,
+              SUM(d.on_time_1m_runs)::int AS on_time_1m_runs,
+              SUM(d.on_time_3m_runs)::int AS on_time_3m_runs,
+              SUM(d.on_time_5m_runs)::int AS on_time_5m_runs,
+              SUM(d.ppm_runs)::int AS ppm_runs,
+              SUM(d.total_delay_min)::int AS total_delay_min,
+              SUM(d.cancelled_runs)::int AS cancelled_runs,
+              SUM(d.part_cancelled_runs)::int AS part_cancelled_runs,
+              SUM(d.dr_eligible_runs)::int AS dr_eligible_runs,
+              COALESCE(
+                ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
+                ROUND(AVG(d.avg_scheduled_duration_min))::int
+              ) AS avg_duration_min
+            FROM daily_route_stats d
+            INNER JOIN routes r ON r.id = d.route_id
+            WHERE r.origin_tiploc IN (${viaTiplocSql})
+              AND d.stat_date >= ${cutoff}
+              AND d.stat_date <= ${today}
+              AND d.toc_code NOT IN (${excludedTocs})
+              AND NOT r.is_circular
+              AND r.origin_tiploc <> r.dest_tiploc
+            GROUP BY
+              r.origin_tiploc,
+              COALESCE(${effectiveDestCrs}, r.dest_tiploc),
+              d.toc_code
+            HAVING SUM(d.total_runs) >= 2
+            ORDER BY SUM(d.total_runs) DESC
+            LIMIT 250
+          `);
+
+          for (const row of onwardRes.rows as Array<Record<string, unknown>>) {
+            const legB = toCandidateFromRouteRow(row);
+            if (!legB) continue;
+            if (legB.destCode.toUpperCase() === fromCode.toUpperCase()) continue;
+            if (directByDest.has(legB.destCode)) continue;
+
+            const viaOriginTpl = String(row.origin_tiploc ?? "").trim().toUpperCase();
+            const legA =
+              viaByTiploc.get(viaOriginTpl) ??
+              topViaCandidates.find((v) => v.destCode === legB.originCode);
+            if (!legA || legA.destCode === legB.destCode) continue;
+
+            const stitched = stitchLiveTwoLeg(legA, legB);
+            const existing = multiByDest.get(stitched.destCode);
+            if (!existing || stitched.totalRuns > existing.totalRuns) {
+              multiByDest.set(stitched.destCode, stitched);
+            }
+          }
+        }
+      }
+
+      liveCandidates = [...directList, ...Array.from(multiByDest.values())];
     }
   } catch {
-    dbSucceeded = false;
+    liveCandidates = [];
   }
 
-  if (dbSucceeded && dbUnfilteredCandidates.length > 0) {
-    const filtered = filterRideCandidates(dbUnfilteredCandidates, {
-      duration,
-      sector,
-      toc,
-    });
+  const liveFiltered = filterRideCandidates(liveCandidates, {
+    duration,
+    sector,
+    toc,
+    liveOnly: true,
+    connections,
+  });
+
+  if (liveOnly) {
     return {
       mode: normalizedMode,
       originStation,
       source: "live",
-      totalMatching: filtered.length,
-      candidates: filtered.slice(0, 160),
+      liveCount: liveFiltered.length,
+      networkCount: 0,
+      totalMatching: liveFiltered.length,
+      candidates: liveFiltered.slice(0, 180),
     };
   }
 
-  const curated = getCuratedRandomRides({
+  const excludeDestCodes = new Set<string>();
+  const excludePairKeys = new Set<string>();
+  for (const item of liveFiltered) {
+    if (normalizedMode === "from") {
+      excludeDestCodes.add(item.destCode);
+    } else {
+      excludePairKeys.add(`${item.originCode}:${item.destCode}`);
+    }
+  }
+
+  const networkCandidates = buildDynamicNetworkRides({
     mode: normalizedMode,
-    fromCode: originStation?.code ?? null,
+    originStation,
+    excludeDestCodes,
+    excludePairKeys,
     duration,
     sector,
     toc,
+    connections,
+    maxResults: Math.max(80, 180 - liveFiltered.length),
   });
+
+  const combined = [...liveFiltered, ...networkCandidates].slice(0, 180);
+  const liveCount = combined.filter((c) => c.isLive).length;
+  const networkCount = combined.length - liveCount;
+  const source: RandomRidePoolResponse["source"] =
+    liveCount > 0 && networkCount > 0
+      ? "mixed"
+      : liveCount > 0
+        ? "live"
+        : "network";
 
   return {
     mode: normalizedMode,
     originStation,
-    source: "curated",
-    totalMatching: curated.length,
-    candidates: curated,
+    source,
+    liveCount,
+    networkCount,
+    totalMatching: liveFiltered.length + networkCandidates.length,
+    candidates: combined,
   };
 }

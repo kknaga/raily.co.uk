@@ -15,10 +15,13 @@ import {
   Copy,
   History,
   MapPin,
+  Radio,
   RefreshCw,
+  SlidersHorizontal,
   Trash2,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { RandomRideArena } from "@/components/RandomRideArena";
 import { StationCombobox, type StationOption } from "@/components/StationCombobox";
@@ -32,6 +35,7 @@ import {
   generateRideRollPlan,
   getSpeedOption,
   SPEED_OPTIONS,
+  type ConnectionFilter,
   type DurationBucket,
   type RandomRideCandidate,
   type RandomRideMode,
@@ -51,6 +55,8 @@ interface RideHistoryEntry {
   operatorShortName: string;
   tocCode: string;
   avgDurationMin: number | null;
+  changes?: number;
+  viaName?: string | null;
 }
 
 const STORAGE_SPEED_KEY = "raily_random_ride_speed";
@@ -58,18 +64,24 @@ const STORAGE_MUTED_KEY = "raily_random_ride_muted";
 const STORAGE_HISTORY_KEY = "raily_random_ride_history";
 const STORAGE_EVENT = "raily-random-ride-storage";
 
+const CONNECTION_OPTIONS: Array<{ id: ConnectionFilter; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "direct", label: "Direct" },
+  { id: "multi", label: "Multi-leg" },
+];
+
 const DURATION_OPTIONS: Array<{ id: DurationBucket; label: string }> = [
-  { id: "all", label: "Any length" },
-  { id: "short", label: "Quick Hop (<45m)" },
-  { id: "medium", label: "Day Trip (45m–2.5h)" },
-  { id: "long", label: "Epic (2.5h+)" },
+  { id: "all", label: "Any" },
+  { id: "short", label: "<45m" },
+  { id: "medium", label: "45m–2.5h" },
+  { id: "long", label: "2.5h+" },
 ];
 
 const SECTOR_OPTIONS: Array<{ id: SectorFilter; label: string }> = [
   { id: "all", label: "All UK" },
   { id: "long_distance", label: "InterCity" },
   { id: "regional", label: "Regional" },
-  { id: "lse", label: "London & SE" },
+  { id: "lse", label: "L&SE" },
   { id: "scotland", label: "Scotland" },
 ];
 
@@ -110,6 +122,8 @@ export interface RandomRideClientProps {
   initialMode: RandomRideMode;
   initialDuration: DurationBucket;
   initialSector: SectorFilter;
+  initialConnections: ConnectionFilter;
+  initialLiveOnly: boolean;
   initialSeed: string;
   initialSpeedId: string;
   popularStations: StationOption[];
@@ -120,6 +134,8 @@ export function RandomRideClient({
   initialMode,
   initialDuration,
   initialSector,
+  initialConnections,
+  initialLiveOnly,
   initialSeed,
   initialSpeedId,
   popularStations,
@@ -133,6 +149,15 @@ export function RandomRideClient({
   );
   const [duration, setDuration] = useState<DurationBucket>(initialDuration);
   const [sector, setSector] = useState<SectorFilter>(initialSector);
+  const [connections, setConnections] =
+    useState<ConnectionFilter>(initialConnections);
+  const [liveOnly, setLiveOnly] = useState<boolean>(initialLiveOnly);
+  const [filtersOpen, setFiltersOpen] = useState<boolean>(
+    initialDuration !== "all" ||
+      initialSector !== "all" ||
+      initialConnections !== "all" ||
+      initialLiveOnly,
+  );
 
   const [pool, setPool] = useState<RandomRidePoolResponse>(initialPool);
   const [loadingPool, setLoadingPool] = useState(false);
@@ -295,6 +320,8 @@ export function RandomRideClient({
       nextOrigin: StationOption | null,
       nextDuration: DurationBucket,
       nextSector: SectorFilter,
+      nextConnections: ConnectionFilter,
+      nextLiveOnly: boolean,
     ) => {
       poolAbortRef.current?.abort();
       clearRollTimers();
@@ -307,7 +334,9 @@ export function RandomRideClient({
         setPool({
           mode: "from",
           originStation: null,
-          source: "curated",
+          source: "network",
+          liveCount: 0,
+          networkCount: 0,
           totalMatching: 0,
           candidates: [],
         });
@@ -325,6 +354,8 @@ export function RandomRideClient({
       }
       if (nextDuration !== "all") params.set("duration", nextDuration);
       if (nextSector !== "all") params.set("sector", nextSector);
+      if (nextConnections !== "all") params.set("conn", nextConnections);
+      if (nextLiveOnly) params.set("live", "1");
 
       setLoadingPool(true);
       fetch(`/api/random-ride?${params.toString()}`, {
@@ -368,6 +399,8 @@ export function RandomRideClient({
         operatorShortName: winner.operatorShortName,
         tocCode: winner.tocCode,
         avgDurationMin: winner.avgDurationMin,
+        changes: winner.changes,
+        viaName: winner.viaNames[0] ?? null,
       };
       const next = [entry, ...history].slice(0, 15);
       try {
@@ -562,6 +595,8 @@ export function RandomRideClient({
         from: mode === "from" ? originStation?.code ?? null : null,
         duration,
         sector,
+        connections,
+        liveOnly,
         seed,
         speed: speedId,
       },
@@ -589,7 +624,18 @@ export function RandomRideClient({
     } catch {
       notifyStatus("Could not copy link automatically", true);
     }
-  }, [mode, originStation, duration, sector, seed, speedId, plan, notifyStatus]);
+  }, [
+    mode,
+    originStation,
+    duration,
+    sector,
+    connections,
+    liveOnly,
+    seed,
+    speedId,
+    plan,
+    notifyStatus,
+  ]);
 
   const handleCopySeed = useCallback(async () => {
     try {
@@ -604,8 +650,16 @@ export function RandomRideClient({
     railAudio.playClick();
     setDuration("all");
     setSector("all");
-    refreshPool(mode, originStation, "all", "all");
+    setConnections("all");
+    setLiveOnly(false);
+    refreshPool(mode, originStation, "all", "all", "all", false);
   }, [mode, originStation, refreshPool]);
+
+  const handleDisableLiveOnly = useCallback(() => {
+    railAudio.playClick();
+    setLiveOnly(false);
+    refreshPool(mode, originStation, duration, sector, connections, false);
+  }, [mode, originStation, duration, sector, connections, refreshPool]);
 
   const handleClearHistory = useCallback(() => {
     try {
@@ -685,8 +739,54 @@ export function RandomRideClient({
     return QUICK_HUB_STATIONS;
   }, [popularStations]);
 
+  const poolSummaryLabel = useMemo(() => {
+    if (loadingPool) return "Loading routes...";
+    if (liveOnly) {
+      return `${pool.candidates.length} live ${
+        pool.candidates.length === 1 ? "route" : "routes"
+      } ready`;
+    }
+    if (pool.liveCount > 0 && pool.networkCount > 0) {
+      return `${pool.candidates.length} routes ready · ${pool.liveCount} live, ${pool.networkCount} network`;
+    }
+    return `${pool.candidates.length} ${
+      pool.candidates.length === 1 ? "route" : "routes"
+    } ready`;
+  }, [loadingPool, liveOnly, pool.candidates.length, pool.liveCount, pool.networkCount]);
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (connections !== "all") count += 1;
+    if (duration !== "all") count += 1;
+    if (sector !== "all") count += 1;
+    if (liveOnly) count += 1;
+    return count;
+  }, [connections, duration, sector, liveOnly]);
+
+  const activeFilterBadges = useMemo(() => {
+    const badges: Array<{ key: string; label: string }> = [];
+    if (connections !== "all") {
+      badges.push({
+        key: "conn",
+        label: connections === "direct" ? "Direct only" : "Multi-leg only",
+      });
+    }
+    if (duration !== "all") {
+      const opt = DURATION_OPTIONS.find((o) => o.id === duration);
+      if (opt) badges.push({ key: "dur", label: opt.label });
+    }
+    if (sector !== "all") {
+      const opt = SECTOR_OPTIONS.find((o) => o.id === sector);
+      if (opt) badges.push({ key: "sec", label: opt.label });
+    }
+    if (liveOnly) {
+      badges.push({ key: "live", label: "Live routes only" });
+    }
+    return badges;
+  }, [connections, duration, sector, liveOnly]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Centralized accessible live status region */}
       <p role="status" className="sr-only-status">
         {statusMessage}
@@ -702,10 +802,10 @@ export function RandomRideClient({
         </div>
       ) : null}
 
-      {/* Setup & Mode Controls Card */}
-      <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          {/* Mode Switcher */}
+      {/* Cohesive Control Panel */}
+      <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        {/* Top Bar: Mode Switcher + Speed/Audio/Filters Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div
             role="group"
             aria-label="Random ride mode"
@@ -717,7 +817,14 @@ export function RandomRideClient({
               onClick={() => {
                 railAudio.playClick();
                 setMode("any");
-                refreshPool("any", originStation, duration, sector);
+                refreshPool(
+                  "any",
+                  originStation,
+                  duration,
+                  sector,
+                  connections,
+                  liveOnly,
+                );
               }}
               className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
                 mode === "any"
@@ -734,7 +841,14 @@ export function RandomRideClient({
               onClick={() => {
                 railAudio.playClick();
                 setMode("from");
-                refreshPool("from", originStation, duration, sector);
+                refreshPool(
+                  "from",
+                  originStation,
+                  duration,
+                  sector,
+                  connections,
+                  liveOnly,
+                );
               }}
               className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
                 mode === "from"
@@ -743,142 +857,10 @@ export function RandomRideClient({
               }`}
             >
               <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Start From a Station</span>
+              <span>From a Station</span>
             </button>
           </div>
 
-          {/* Pool source pill */}
-          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium">
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full ${
-                  pool.source === "live" ? "bg-emerald-500" : "bg-amber-500"
-                }`}
-              />
-              <span>
-                {loadingPool
-                  ? "Loading routes..."
-                  : `${pool.totalMatching} matching ${
-                      pool.totalMatching === 1 ? "route" : "routes"
-                    } (${pool.source === "live" ? "live network" : "curated"})`}
-              </span>
-            </span>
-          </div>
-        </div>
-
-        {/* Starting Station Picker (when mode === "from") */}
-        {mode === "from" ? (
-          <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)]/60 p-4">
-            <div className="max-w-md">
-              <StationCombobox
-                name="from"
-                label="Starting station"
-                placeholder="e.g. London Paddington, York, or MAN"
-                value={originStation}
-                query={originQuery}
-                onQueryChange={(next) => setOriginQuery(next)}
-                onSelect={(st) => {
-                  setOriginStation(st);
-                  if (st) setOriginQuery(st.name);
-                  refreshPool("from", st, duration, sector);
-                }}
-                popularStations={hubChoices}
-                compact
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-[var(--text-muted)]">Quick hubs:</span>
-              {hubChoices.map((st) => {
-                const isSelected = originStation?.code === st.code;
-                return (
-                  <button
-                    key={st.code}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      railAudio.playClick();
-                      setOriginStation(st);
-                      setOriginQuery(st.name);
-                      refreshPool("from", st, duration, sector);
-                    }}
-                    className={`min-h-8 rounded-full border px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
-                      isSelected
-                        ? "border-[#003875] bg-[#003875] text-white dark:border-[#60A5FA] dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {st.name}
-                    {st.crs ? ` (${st.crs})` : ""}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-
-        {/* Filters Row */}
-        <div className="grid gap-3 border-t border-[var(--border-subtle)] pt-4 lg:grid-cols-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Length:
-            </span>
-            {DURATION_OPTIONS.map((opt) => {
-              const active = duration === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    railAudio.playClick();
-                    setDuration(opt.id);
-                    refreshPool(mode, originStation, opt.id, sector);
-                  }}
-                  className={`min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
-                    active
-                      ? "border-[#003875] bg-[#003875] text-white dark:border-[#60A5FA] dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Sector:
-            </span>
-            {SECTOR_OPTIONS.map((opt) => {
-              const active = sector === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    railAudio.playClick();
-                    setSector(opt.id);
-                    refreshPool(mode, originStation, duration, opt.id);
-                  }}
-                  className={`min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
-                    active
-                      ? "border-[#003875] bg-[#003875] text-white dark:border-[#60A5FA] dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Speed & Audio Toolbar + Seed Control */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
           <div
             ref={toolbarRef}
             role="toolbar"
@@ -889,7 +871,7 @@ export function RandomRideClient({
             <div
               role="group"
               aria-label="Elimination speed"
-              className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1"
+              className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1"
             >
               {SPEED_OPTIONS.map((opt) => (
                 <button
@@ -911,65 +893,360 @@ export function RandomRideClient({
               className="hidden h-5 w-px bg-[var(--border-subtle)] sm:inline-block"
             />
 
-            <div role="group" aria-label="Audio">
+            <div role="group" aria-label="Audio and filters" className="flex items-center gap-1.5">
               <button
                 type="button"
                 aria-label="Sound effects"
                 aria-pressed={!isMuted}
-                title="Toggle sound effects"
+                title={isMuted ? "Unmute sound effects" : "Mute sound effects"}
                 onClick={handleToggleMute}
-                className="rail-toolbar-btn inline-flex min-h-9 min-w-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                className="rail-toolbar-btn inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 {isMuted ? (
-                  <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                  <VolumeX className="h-4 w-4" aria-hidden="true" />
                 ) : (
-                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Volume2 className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span>{isMuted ? "Muted" : "Sound On"}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-controls="random-ride-filters"
+                onClick={() => {
+                  railAudio.playClick();
+                  setFiltersOpen((prev) => !prev);
+                }}
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                  filtersOpen || activeFilterCount > 0
+                    ? "border-[#003875]/35 bg-[#003875]/8 text-[#003875] dark:border-[#60A5FA]/40 dark:bg-[#60A5FA]/12 dark:text-[#60A5FA]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Filters</span>
+                {activeFilterCount > 0 ? (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#003875] px-1 font-mono text-[10px] font-bold text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]">
+                    {activeFilterCount}
+                  </span>
+                ) : null}
               </button>
             </div>
           </div>
+        </div>
 
-          {/* Seed Input & Actions */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <label
-              htmlFor="random-ride-seed"
-              className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]"
-            >
-              Seed
-            </label>
-            <input
-              id="random-ride-seed"
-              type="text"
-              value={seed}
-              onChange={(e) => setSeed(e.target.value)}
-              spellCheck={false}
-              autoCapitalize="none"
-              className="min-h-9 w-44 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 font-mono text-xs text-[var(--text-primary)] focus:border-[#003875] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#003875] dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
-            />
+        {/* Starting Station Row (only when mode === "from") */}
+        {mode === "from" ? (
+          <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4 lg:flex-row lg:items-end lg:justify-between">
+            <div className="w-full lg:max-w-sm">
+              <StationCombobox
+                name="from"
+                label="Starting station"
+                placeholder="Any UK station — e.g. Whitby, York, or PAD"
+                value={originStation}
+                query={originQuery}
+                onQueryChange={(next) => setOriginQuery(next)}
+                onSelect={(st) => {
+                  setOriginStation(st);
+                  if (st) setOriginQuery(st.name);
+                  refreshPool(
+                    "from",
+                    st,
+                    duration,
+                    sector,
+                    connections,
+                    liveOnly,
+                  );
+                }}
+                popularStations={hubChoices}
+                compact
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="mr-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+                Quick hubs:
+              </span>
+              {hubChoices.map((st) => {
+                const isSelected = originStation?.code === st.code;
+                return (
+                  <button
+                    key={st.code}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      railAudio.playClick();
+                      setOriginStation(st);
+                      setOriginQuery(st.name);
+                      refreshPool(
+                        "from",
+                        st,
+                        duration,
+                        sector,
+                        connections,
+                        liveOnly,
+                      );
+                    }}
+                    className={`min-h-8 rounded-full border px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                      isSelected
+                        ? "border-[#003875] bg-[#003875] text-white dark:border-[#60A5FA] dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {st.crs ?? st.name}
+                    {st.crs ? ` · ${st.name.replace(/^London\s+/, "")}` : ""}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Active filter summary strip when collapsed */}
+        {!filtersOpen && activeFilterBadges.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                Active:
+              </span>
+              {activeFilterBadges.map((b) => (
+                <span
+                  key={b.key}
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
+                >
+                  {b.label}
+                </span>
+              ))}
+            </div>
             <button
               type="button"
-              onClick={() => {
-                railAudio.playClick();
-                setSeed(generateRailSeed());
-              }}
-              aria-label="Generate new seed"
-              title="New random seed"
-              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              onClick={handleResetFilters}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={handleCopySeed}
-              aria-label="Copy seed"
-              title="Copy seed"
-              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            >
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              <X className="h-3 w-3" aria-hidden="true" />
+              <span>Clear filters</span>
             </button>
           </div>
-        </div>
+        ) : null}
+
+        {/* Collapsible Filters & Seed Panel */}
+        {filtersOpen ? (
+          <div
+            id="random-ride-filters"
+            className="space-y-4 border-t border-[var(--border-subtle)] pt-4"
+          >
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {/* 1. Connections */}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Connections
+                </p>
+                <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1">
+                  {CONNECTION_OPTIONS.map((opt) => {
+                    const active = connections === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          railAudio.playClick();
+                          setConnections(opt.id);
+                          refreshPool(
+                            mode,
+                            originStation,
+                            duration,
+                            sector,
+                            opt.id,
+                            liveOnly,
+                          );
+                        }}
+                        className={`min-h-7 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                          active
+                            ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Journey Length */}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Journey Length
+                </p>
+                <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1">
+                  {DURATION_OPTIONS.map((opt) => {
+                    const active = duration === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          railAudio.playClick();
+                          setDuration(opt.id);
+                          refreshPool(
+                            mode,
+                            originStation,
+                            opt.id,
+                            sector,
+                            connections,
+                            liveOnly,
+                          );
+                        }}
+                        className={`min-h-7 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                          active
+                            ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 3. Rail Sector */}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Rail Sector
+                </p>
+                <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1">
+                  {SECTOR_OPTIONS.map((opt) => {
+                    const active = sector === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          railAudio.playClick();
+                          setSector(opt.id);
+                          refreshPool(
+                            mode,
+                            originStation,
+                            duration,
+                            opt.id,
+                            connections,
+                            liveOnly,
+                          );
+                        }}
+                        className={`min-h-7 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                          active
+                            ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4. Source & Seed */}
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Source &amp; Seed
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={liveOnly}
+                    onClick={() => {
+                      railAudio.playClick();
+                      const nextLive = !liveOnly;
+                      setLiveOnly(nextLive);
+                      refreshPool(
+                        mode,
+                        originStation,
+                        duration,
+                        sector,
+                        connections,
+                        nextLive,
+                      );
+                    }}
+                    className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                      liveOnly
+                        ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-[#0A0D12]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Live routes only</span>
+                  </button>
+
+                  <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)]">
+                    <label htmlFor="random-ride-seed" className="sr-only">
+                      Randomiser seed
+                    </label>
+                    <input
+                      id="random-ride-seed"
+                      type="text"
+                      value={seed}
+                      onChange={(e) => setSeed(e.target.value)}
+                      spellCheck={false}
+                      autoCapitalize="none"
+                      aria-label="Randomiser seed"
+                      className="min-h-8 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        railAudio.playClick();
+                        setSeed(generateRailSeed());
+                      }}
+                      aria-label="Generate new seed"
+                      title="New random seed"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopySeed}
+                      aria-label="Copy seed"
+                      title="Copy seed"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-xs text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    pool.liveCount > 0
+                      ? "bg-emerald-500"
+                      : "bg-[#003875] dark:bg-[#60A5FA]"
+                  }`}
+                />
+                <span>{poolSummaryLabel}</span>
+              </span>
+
+              {activeFilterCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                >
+                  Reset filters
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Collapsing Departure Board Arena */}
@@ -978,6 +1255,7 @@ export function RandomRideClient({
         originName={originStation?.name ?? null}
         poolCount={pool.candidates.length}
         loadingPool={loadingPool}
+        liveOnly={liveOnly}
         plan={plan}
         isRolling={isRolling}
         isManualMode={isManualMode}
@@ -991,10 +1269,18 @@ export function RandomRideClient({
         onPrevManualStep={handlePrevManualStep}
         onShareRide={handleShareRide}
         onResetFilters={handleResetFilters}
+        onDisableLiveOnly={handleDisableLiveOnly}
         onSwitchToAny={() => {
           railAudio.playClick();
           setMode("any");
-          refreshPool("any", originStation, duration, sector);
+          refreshPool(
+            "any",
+            originStation,
+            duration,
+            sector,
+            connections,
+            liveOnly,
+          );
         }}
       />
 
@@ -1031,6 +1317,9 @@ export function RandomRideClient({
                   <p className="font-medium text-[var(--text-primary)]">
                     {item.originName} ({item.originCode}) → {item.destName} (
                     {item.destCode})
+                    {item.changes && item.changes > 0 && item.viaName
+                      ? ` · via ${item.viaName}`
+                      : ""}
                   </p>
                   <p className="font-mono text-[11px] text-[var(--text-muted)]">
                     {item.operatorShortName} · Seed: {item.seed}

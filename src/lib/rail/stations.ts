@@ -426,6 +426,27 @@ export function getKnownStationCount(): number {
   return Object.keys(STATION_MAP).length;
 }
 
+const ALL_NATIONAL_RAIL_STATIONS: ResolvedStation[] = DEDUPED_STATIONS.filter(
+  (st) =>
+    st.isNationalRail &&
+    !st.isOperational &&
+    !st.isXCrs &&
+    Boolean(st.crs) &&
+    !isOperationalNonStation(st.tiploc) &&
+    !isNonRailLocation(st.tiploc),
+)
+  .map((st) => ({
+    tiploc: st.tiploc,
+    name: st.name,
+    crs: st.crs,
+    known: true,
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
+export function getAllNationalRailStations(): ResolvedStation[] {
+  return ALL_NATIONAL_RAIL_STATIONS;
+}
+
 function safeDecodeParam(code: string): string {
   try {
     return decodeURIComponent(code);

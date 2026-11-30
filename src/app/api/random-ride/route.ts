@@ -11,6 +11,8 @@ export async function GET(request: Request) {
     from: searchParams.get("from") ?? undefined,
     duration: searchParams.get("duration") ?? undefined,
     sector: searchParams.get("sector") ?? undefined,
+    conn: searchParams.get("conn") ?? undefined,
+    live: searchParams.get("live") ?? undefined,
   });
   const toc = searchParams.get("toc")?.trim() || null;
 
@@ -20,6 +22,8 @@ export async function GET(request: Request) {
     duration: parsed.duration,
     sector: parsed.sector,
     toc,
+    liveOnly: parsed.liveOnly,
+    connections: parsed.connections,
   });
 
   return NextResponse.json(pool);

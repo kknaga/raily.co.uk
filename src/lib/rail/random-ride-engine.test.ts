@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getCuratedRandomRides } from "./curated-rides";
+import {
+  buildDynamicNetworkRides,
+  getCuratedRandomRides,
+} from "./curated-rides";
 import {
   computeStageDelays,
   createPRNG,
@@ -11,8 +14,12 @@ import {
   parseRandomRideParams,
   type RandomRideCandidate,
 } from "./random-ride-engine";
+import { getAllNationalRailStations } from "./stations";
 
-function makeMockCandidate(index: number): RandomRideCandidate {
+function makeMockCandidate(
+  index: number,
+  overrides: Partial<RandomRideCandidate> = {},
+): RandomRideCandidate {
   const code = `ST${index}`;
   return {
     id: `PAD-${code}-GW`,
@@ -33,6 +40,24 @@ function makeMockCandidate(index: number): RandomRideCandidate {
     ppmPct: 84.5,
     avgDelayMin: 3.1,
     totalRuns: 100 - index,
+    isLive: true,
+    rideKind: "live-direct",
+    changes: 0,
+    viaNames: [],
+    legs: [
+      {
+        originCode: "PAD",
+        originName: "London Paddington",
+        destCode: code,
+        destName: `Station ${index}`,
+        tocCode: "GW",
+        operatorShortName: "GWR",
+        operatorAccentHex: "#0A493E",
+        avgDurationMin: 30 + index * 10,
+        routeSlug: null,
+      },
+    ],
+    ...overrides,
   };
 }
 
@@ -75,7 +100,7 @@ test("generateRideRollPlan handles pool sizes 0, 1, 2, 5, and 30 correctly", () 
   );
   assert.ok(two);
   assert.equal(two.initialContenders.length, 2);
-  assert.equal(two.stages.length, 3); // stage 0 (2 alive), stage 1 (showdown), stage 2 (locked)
+  assert.equal(two.stages.length, 3);
   assert.equal(two.stages[1].isFinalShowdown, true);
   assert.equal(two.stages[1].chances[two.winner.id], 50);
   assert.equal(two.stages[2].isWinnerLocked, true);
@@ -102,7 +127,7 @@ test("generateRideRollPlan handles pool sizes 0, 1, 2, 5, and 30 correctly", () 
   assert.equal(thirty.initialContenders.length, 12);
   assert.ok(thirty.initialContenders.some((c) => c.id === thirty.winner.id));
   assert.equal(thirty.stages[0].activeIds.length, 12);
-  assert.equal(thirty.stages.length, 13); // 1 initial + 10 single eliminations + 1 showdown + 1 lock
+  assert.equal(thirty.stages.length, 13);
 });
 
 test("computeStageDelays produces monotonically increasing timings within bounds", () => {
@@ -125,14 +150,55 @@ test("computeStageDelays produces monotonically increasing timings within bounds
   assert.ok(delays[delays.length - 1] >= 9000);
 });
 
-test("getCuratedRandomRides supports any mode, from mode (including reverse), and filters", () => {
+test("getAllNationalRailStations returns 2000+ valid GB passenger stations", () => {
+  const all = getAllNationalRailStations();
+  assert.ok(all.length > 2000);
+  assert.ok(
+    all.every((st) => Boolean(st.crs) && st.crs!.length === 3 && !st.crs!.startsWith("X")),
+  );
+});
+
+test("buildDynamicNetworkRides provides abundant direct and multi-leg options from any starting station", () => {
+  const obscureOrigins = [
+    { code: "WTB", name: "Whitby", crs: "WTB" },
+    { code: "WDM", name: "Windermere", crs: "WDM" },
+    { code: "GLD", name: "Guildford", crs: "GLD" },
+    { code: "KYH", name: "Kyle of Lochalsh", crs: "KYH" },
+    { code: "AYW", name: "Aberystwyth", crs: "AYW" },
+  ];
+
+  for (const origin of obscureOrigins) {
+    const rides = buildDynamicNetworkRides({
+      mode: "from",
+      originStation: origin,
+    });
+    assert.ok(
+      rides.length >= 40,
+      `Expected >= 40 routes from ${origin.code}, got ${rides.length}`,
+    );
+    assert.ok(
+      rides.every((r) => r.originCode === origin.code && r.destCode !== origin.code),
+      `Invalid origin/dest in ${origin.code}`,
+    );
+    assert.ok(
+      rides.some((r) => r.changes >= 1 && r.legs.length >= 2),
+      `Expected multi-leg options from ${origin.code}`,
+    );
+    assert.ok(
+      rides.some((r) => r.changes === 0 && r.legs.length === 1),
+      `Expected direct/open options from ${origin.code}`,
+    );
+  }
+});
+
+test("getCuratedRandomRides and filterRideCandidates support liveOnly, connections, duration, and sector filters", () => {
   const anyAll = getCuratedRandomRides({ mode: "any" });
-  assert.ok(anyAll.length >= 40);
+  assert.ok(anyAll.length >= 80);
 
   const fromBri = getCuratedRandomRides({ mode: "from", fromCode: "BRI" });
-  assert.ok(fromBri.length >= 4);
+  assert.ok(fromBri.length >= 40);
   assert.ok(fromBri.every((c) => c.originCode === "BRI"));
-  assert.ok(fromBri.some((c) => c.destCode === "PAD")); // reversed from PAD->BRI
+  assert.ok(fromBri.some((c) => c.destCode === "PAD"));
 
   const shortOnly = filterRideCandidates(anyAll, { duration: "short" });
   assert.ok(shortOnly.length > 0);
@@ -143,9 +209,24 @@ test("getCuratedRandomRides supports any mode, from mode (including reverse), an
   const scotlandOnly = filterRideCandidates(anyAll, { sector: "scotland" });
   assert.ok(scotlandOnly.length > 0);
   assert.ok(scotlandOnly.every((c) => c.ppmSector === "scotland"));
+
+  const mixed = [
+    makeMockCandidate(1, { isLive: true, changes: 0, rideKind: "live-direct" }),
+    makeMockCandidate(2, { isLive: false, changes: 0, rideKind: "network-direct" }),
+    makeMockCandidate(3, { isLive: true, changes: 1, rideKind: "live-multi" }),
+    makeMockCandidate(4, { isLive: false, changes: 1, rideKind: "network-multi" }),
+  ];
+
+  assert.equal(filterRideCandidates(mixed, { liveOnly: true }).length, 2);
+  assert.equal(filterRideCandidates(mixed, { connections: "direct" }).length, 2);
+  assert.equal(filterRideCandidates(mixed, { connections: "multi" }).length, 2);
+  assert.equal(
+    filterRideCandidates(mixed, { liveOnly: true, connections: "multi" }).length,
+    1,
+  );
 });
 
-test("generateRailSeed and share URL round-trip work cleanly", () => {
+test("generateRailSeed and share URL round-trip work cleanly including liveOnly and connections", () => {
   const seed = generateRailSeed();
   assert.match(seed, /^[a-z]+-[a-z]+-\d{6}$/);
 
@@ -154,6 +235,8 @@ test("generateRailSeed and share URL round-trip work cleanly", () => {
     from: "EDB",
     duration: "long",
     sector: "scotland",
+    connections: "multi",
+    liveOnly: true,
     seed,
     speed: "express",
   });
@@ -164,6 +247,8 @@ test("generateRailSeed and share URL round-trip work cleanly", () => {
     from: parsedUrl.searchParams.get("from") ?? undefined,
     duration: parsedUrl.searchParams.get("duration") ?? undefined,
     sector: parsedUrl.searchParams.get("sector") ?? undefined,
+    conn: parsedUrl.searchParams.get("conn") ?? undefined,
+    live: parsedUrl.searchParams.get("live") ?? undefined,
     seed: parsedUrl.searchParams.get("seed") ?? undefined,
     speed: parsedUrl.searchParams.get("speed") ?? undefined,
   });
@@ -173,7 +258,13 @@ test("generateRailSeed and share URL round-trip work cleanly", () => {
     from: "EDB",
     duration: "long",
     sector: "scotland",
+    connections: "multi",
+    liveOnly: true,
     seed,
     speed: "express",
   });
+
+  const defaults = parseRandomRideParams({});
+  assert.equal(defaults.liveOnly, false);
+  assert.equal(defaults.connections, "all");
 });
