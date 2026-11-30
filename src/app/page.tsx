@@ -250,6 +250,12 @@ export default async function HomePage({
             >
               Rolling Stock
             </Link>
+            <Link
+              href="/random-ride"
+              className="rounded-full border border-[#003875]/25 bg-[#003875]/8 px-3 py-1 font-medium text-[#003875] transition-colors hover:border-[#003875]/50 dark:border-[#60A5FA]/30 dark:bg-[#60A5FA]/12 dark:text-[#60A5FA]"
+            >
+              Random Ride
+            </Link>
           </div>
         </div>
       </section>

@@ -163,3 +163,127 @@ body {
     min-height: 280px;
   }
 }
+
+/* Random Ride Departure Board animations (opt-in motion only) */
+@keyframes railEliminateBurst {
+  0% {
+    transform: scale(1.04);
+    border-color: var(--signal-crimson);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--signal-crimson) 45%, transparent);
+    opacity: 1;
+  }
+  45% {
+    transform: scale(0.98);
+    border-color: var(--signal-crimson);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(0.96);
+    opacity: 0.34;
+  }
+}
+
+@keyframes railShowdownPulse {
+  0% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--rail-blue) 25%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 22px color-mix(in srgb, var(--rail-blue) 26%, transparent);
+  }
+}
+
+@keyframes railRadarSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes railTicketReveal {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.rail-card-eliminated {
+  opacity: 0.34;
+  filter: grayscale(0.85);
+}
+
+.rail-card-just-eliminated {
+  opacity: 0.34;
+  filter: grayscale(0.85);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: railEliminateBurst 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.rail-showdown-card {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: railShowdownPulse 1.6s ease-in-out infinite alternate;
+  }
+}
+
+.rail-radar-ring-outer {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: railRadarSpin 20s linear infinite;
+  }
+}
+
+.rail-radar-ring-inner {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: railRadarSpin 14s linear infinite reverse;
+  }
+}
+
+.rail-ticket-reveal {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: railTicketReveal 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.rail-toolbar-btn {
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.rail-toolbar-btn:focus-visible {
+  outline: 2px solid var(--rail-blue);
+  outline-offset: 2px;
+}
+
+.rail-toolbar-btn[aria-pressed="true"] {
+  background-color: var(--rail-blue);
+  color: #ffffff;
+  border-color: var(--rail-blue);
+}
+
+@media (prefers-color-scheme: dark) {
+  .rail-toolbar-btn[aria-pressed="true"] {
+    color: #0a0d12;
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .rail-toolbar-btn[aria-pressed="true"] {
+  color: #0a0d12;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) .rail-toolbar-btn[aria-pressed="true"] {
+  color: #ffffff;
+}
+
+@media (forced-colors: active) {
+  .rail-toolbar-btn[aria-pressed="true"] {
+    background-color: Highlight;
+    color: HighlightText;
+    border-color: ButtonText;
+    forced-color-adjust: none;
+  }
+}

@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { Dices } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
 
-const NAV_ITEMS = [
+const NAV_ITEMS: Array<{ href: string; label: string; isFun?: boolean }> = [
   { href: "/delays", label: "Delays" },
   { href: "/cancellations", label: "Cancellations" },
   { href: "/delay-repay", label: "Delay Repay" },
@@ -10,16 +11,17 @@ const NAV_ITEMS = [
   { href: "/trains", label: "Trains" },
   { href: "/crowding", label: "Crowding" },
   { href: "/stations", label: "Stations" },
+  { href: "/random-ride", label: "Random Ride", isFun: true },
 ];
 
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 backdrop-blur-md">
       <div className="mx-auto flex h-15 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-5">
           <Link
             href="/"
-            className="inline-flex items-center gap-2.5 text-[var(--text-primary)] transition-opacity hover:opacity-80"
+            className="inline-flex shrink-0 items-center gap-2.5 text-[var(--text-primary)] transition-opacity hover:opacity-80"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -37,15 +39,22 @@ export function SiteHeader() {
 
           <nav
             aria-label="Primary"
-            className="hidden items-center gap-1 lg:flex"
+            className="hidden items-center gap-0.5 lg:flex"
           >
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className="rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
+                  item.isFun
+                    ? "text-[#003875] hover:bg-[#003875]/10 dark:text-[#60A5FA] dark:hover:bg-[#60A5FA]/12"
+                    : "text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                }`}
               >
-                {item.label}
+                {item.isFun ? (
+                  <Dices className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : null}
+                <span>{item.label}</span>
               </Link>
             ))}
           </nav>
@@ -65,9 +74,16 @@ export function SiteHeader() {
           <Link
             key={item.href}
             href={item.href}
-            className="shrink-0 rounded-full px-3 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              item.isFun
+                ? "text-[#003875] hover:bg-[#003875]/10 dark:text-[#60A5FA] dark:hover:bg-[#60A5FA]/12"
+                : "text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            }`}
           >
-            {item.label}
+            {item.isFun ? (
+              <Dices className="h-3 w-3 shrink-0" aria-hidden="true" />
+            ) : null}
+            <span>{item.label}</span>
           </Link>
         ))}
       </nav>

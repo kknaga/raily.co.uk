@@ -34,6 +34,12 @@ export function SiteFooter() {
             <Link href="/trains" className="hover:text-[var(--text-primary)]">
               Fleet &amp; Trains
             </Link>
+            <Link
+              href="/random-ride"
+              className="hover:text-[var(--text-primary)]"
+            >
+              Random Ride
+            </Link>
             <Link href="/about" className="hover:text-[var(--text-primary)]">
               Methodology &amp; Licences
             </Link>
