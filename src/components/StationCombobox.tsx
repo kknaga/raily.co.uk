@@ -231,7 +231,7 @@ export function StationCombobox({
               type="button"
               onClick={handleClear}
               aria-label={`Clear ${label}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#003875] sm:h-8 sm:w-8 dark:focus-visible:outline-[#60A5FA]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -260,7 +260,7 @@ export function StationCombobox({
               id={listboxId}
               role="listbox"
               aria-label={`${label} suggestions`}
-              className="max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto"
+              className="max-h-[45dvh] divide-y divide-[var(--border-subtle)] overflow-y-auto sm:max-h-64"
             >
               {displayOptions.map((st, idx) => {
                 const isActive = idx === activeIndex;
@@ -273,7 +273,7 @@ export function StationCombobox({
                     onMouseDown={(e) => e.preventDefault()}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => handlePick(st)}
-                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors ${
+                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm transition-colors sm:py-2.5 ${
                       isActive
                         ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]"
                         : "text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]/70"

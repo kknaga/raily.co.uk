@@ -146,8 +146,8 @@ export function RandomRideArena({
       </div>
 
       {/* Persistent Action Dock */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-4 py-3 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2 sm:min-w-36">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-4 py-3 sm:gap-3 sm:px-6">
+        <div className="order-2 flex min-w-0 items-center gap-2 sm:order-1 sm:min-w-36">
           {isRolling && !isFinalStage && isManualMode && currentStageIndex > 0 ? (
             <button
               type="button"
@@ -170,13 +170,13 @@ export function RandomRideArena({
           ) : null}
         </div>
 
-        <div className="flex flex-1 items-center justify-center">
+        <div className="order-1 flex w-full items-center justify-center sm:order-2 sm:w-auto sm:flex-1">
           {!isRolling && !isFinalStage ? (
             <button
               type="button"
               onClick={onStartRoll}
               disabled={!canRoll}
-              className="inline-flex min-h-11 items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
             >
               <Dices className="h-4 w-4" aria-hidden="true" />
               <span>Pick My Random Ride</span>
@@ -190,7 +190,7 @@ export function RandomRideArena({
             <button
               type="button"
               onClick={onNextManualStep}
-              className="inline-flex min-h-11 items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:w-auto dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
             >
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               <span>
@@ -206,7 +206,7 @@ export function RandomRideArena({
             <button
               type="button"
               onClick={onSkipToReveal}
-              className="inline-flex min-h-11 items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:w-auto dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
             >
               <SkipForward className="h-4 w-4" aria-hidden="true" />
               <span>Skip to Destination</span>
@@ -221,7 +221,7 @@ export function RandomRideArena({
               type="button"
               onClick={onStartRoll}
               disabled={!canRoll}
-              className="inline-flex min-h-11 items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
             >
               <Dices className="h-4 w-4" aria-hidden="true" />
               <span>Roll Another Ride</span>
@@ -232,7 +232,7 @@ export function RandomRideArena({
           ) : null}
         </div>
 
-        <div className="flex min-w-0 items-center justify-end gap-2 sm:min-w-36">
+        <div className="order-3 flex min-w-0 items-center justify-end gap-2 sm:min-w-36">
           {isRolling && !isFinalStage && isManualMode ? (
             <button
               type="button"
@@ -348,7 +348,10 @@ export function RandomRideArena({
               </div>
 
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)]">
-                <span>Press Space or click anywhere here to dispatch</span>
+                <span className="sm:hidden">Tap anywhere here to dispatch</span>
+                <span className="hidden sm:inline">
+                  Press Space or click anywhere here to dispatch
+                </span>
               </span>
             </button>
           )

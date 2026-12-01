@@ -893,51 +893,58 @@ export function CrowdingExplorer({
   }, [rows, q, toc, band]);
 
   const hasActive = Boolean(q || toc !== "ALL" || band !== "all");
+  const selectedOperatorLabel =
+    toc === "ALL"
+      ? undefined
+      : (loadingOperators.find((op) => op.code === toc)?.shortName ?? toc);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="font-medium text-[var(--text-primary)]">
-          Filter by publishing operator:
-        </span>
-        <button
-          type="button"
-          onClick={() => setToc("ALL")}
-          aria-pressed={toc === "ALL"}
-          className={
-            toc === "ALL"
-              ? "rounded-full bg-[#003875] px-3 py-1 font-semibold text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-              : "rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-          }
-        >
-          All ({rows.length})
-        </button>
-        {loadingOperators.map((op) => {
-          const active = toc === op.code;
-          return (
-            <button
-              key={op.code}
-              type="button"
-              onClick={() => setToc(op.code)}
-              aria-pressed={active}
-              className={
-                active
-                  ? "inline-flex items-center gap-1.5 rounded-full bg-[#003875] py-0.5 pl-1 pr-2.5 font-semibold text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                  : "inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-0.5 pl-1 pr-2.5 text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
-              }
-            >
-              <OperatorLogo tocCode={op.code} size="xs" />
-              <span>{op.shortName}</span>
-            </button>
-          );
-        })}
-      </div>
-
       <TableFilterBar
         searchLabel="Search live crowded trains by route, station, or headcode"
         searchPlaceholder="e.g. Brighton, Victoria, Thameslink, or 1W24..."
         searchValue={query}
         onSearchChange={setQuery}
+        extraActiveCount={toc !== "ALL" ? 1 : 0}
+        extraActiveLabel={selectedOperatorLabel}
+        extraFilters={
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-medium text-[var(--text-muted)]">
+              Publishing operator:
+            </span>
+            <button
+              type="button"
+              onClick={() => setToc("ALL")}
+              aria-pressed={toc === "ALL"}
+              className={
+                toc === "ALL"
+                  ? "inline-flex min-h-9 items-center rounded-full bg-[#003875] px-3 py-1 font-semibold text-white sm:min-h-8 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                  : "inline-flex min-h-9 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-8"
+              }
+            >
+              All ({rows.length})
+            </button>
+            {loadingOperators.map((op) => {
+              const active = toc === op.code;
+              return (
+                <button
+                  key={op.code}
+                  type="button"
+                  onClick={() => setToc(op.code)}
+                  aria-pressed={active}
+                  className={
+                    active
+                      ? "inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#003875] py-0.5 pl-1.5 pr-2.5 font-semibold text-white sm:min-h-8 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                      : "inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] py-0.5 pl-1.5 pr-2.5 text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-8 dark:hover:border-[#60A5FA]/40"
+                  }
+                >
+                  <OperatorLogo tocCode={op.code} size="xs" />
+                  <span>{op.shortName}</span>
+                </button>
+              );
+            })}
+          </div>
+        }
         pillGroups={[
           {
             label: "Crowding level",

@@ -188,10 +188,10 @@ export default async function HomePage({
   }>;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-14 px-4 py-10 sm:px-6 sm:py-14">
+    <div className="mx-auto max-w-6xl space-y-10 px-4 py-6 sm:space-y-14 sm:px-6 sm:py-14">
       {/* Hero & Two-Box Finder */}
-      <section className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <section className="space-y-5 sm:space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--text-muted)]">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
             <span>UK National Rail</span>
@@ -205,7 +205,7 @@ export default async function HomePage({
         </div>
 
         <div className="max-w-3xl space-y-2.5">
-          <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
             UK rail delays, Delay Repay &amp; live station stats
           </h1>
           <p className="text-sm leading-relaxed text-[var(--text-muted)] sm:text-base">
@@ -220,39 +220,39 @@ export default async function HomePage({
           popularStations={popularStations}
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 px-3.5 py-3 sm:px-4">
           <SearchBar
             compact
             placeholder="Or search operators, train classes (e.g. Class 800), or headcodes..."
           />
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto text-xs sm:flex-wrap sm:overflow-visible">
             <Link
               href={`/delay-repay?window=${window}`}
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 dark:hover:border-[#60A5FA]/40"
             >
               Delay Repay
             </Link>
             <Link
               href={`/operators?window=${window}`}
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 dark:hover:border-[#60A5FA]/40"
             >
               Operators
             </Link>
             <Link
               href="/crowding"
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 dark:hover:border-[#60A5FA]/40"
             >
               Live Crowding
             </Link>
             <Link
               href={`/trains?window=${window}`}
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 dark:hover:border-[#60A5FA]/40"
             >
               Rolling Stock
             </Link>
             <Link
               href="/random-ride"
-              className="rounded-full border border-[#003875]/25 bg-[#003875]/8 px-3 py-1 font-medium text-[#003875] transition-colors hover:border-[#003875]/50 dark:border-[#60A5FA]/30 dark:bg-[#60A5FA]/12 dark:text-[#60A5FA]"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[#003875]/25 bg-[#003875]/8 px-3 py-1 font-medium text-[#003875] transition-colors hover:border-[#003875]/50 sm:min-h-7 dark:border-[#60A5FA]/30 dark:bg-[#60A5FA]/12 dark:text-[#60A5FA]"
             >
               Random Ride
             </Link>
@@ -263,7 +263,7 @@ export default async function HomePage({
       {/* Network Snapshot KPIs */}
       <section
         aria-label="Network snapshot"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
       >
         <MetricCard
           label="PPM Punctuality"
@@ -301,12 +301,12 @@ export default async function HomePage({
               Notable Records ({window})
             </h2>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
             {recordCards.map((rec) => (
               <Link
                 key={rec.label}
                 href={rec.href}
-                className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[#003875]/40 dark:hover:border-[#60A5FA]/40"
+                className="group w-[225px] shrink-0 snap-start rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[#003875]/40 sm:w-auto dark:hover:border-[#60A5FA]/40"
               >
                 <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   {rec.label}
@@ -359,7 +359,7 @@ export default async function HomePage({
                 return (
                   <li
                     key={d.rid}
-                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-[var(--bg-subtle)]/45"
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[var(--bg-subtle)]/45 sm:gap-4 sm:px-5 sm:py-3.5"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3.5">
                       <OperatorLogo tocCode={d.tocCode} size="sm" />
@@ -415,7 +415,7 @@ export default async function HomePage({
                           href={d.claimUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="hidden rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:inline-flex"
+                          className="inline-flex min-h-8 items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-0"
                         >
                           Claim
                         </a>
@@ -432,7 +432,7 @@ export default async function HomePage({
       {/* Core 2x2 Leaderboards */}
       <section className="grid gap-6 lg:grid-cols-2">
         {/* Most Delayed Routes */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold tracking-tight">
@@ -495,7 +495,7 @@ export default async function HomePage({
         </div>
 
         {/* Most Claimable Delay Repay Routes */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold tracking-tight">
@@ -565,7 +565,7 @@ export default async function HomePage({
         </div>
 
         {/* Highest Cancellation Rates */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold tracking-tight">
@@ -624,7 +624,7 @@ export default async function HomePage({
         </div>
 
         {/* Operator Punctuality Scorecard */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold tracking-tight">

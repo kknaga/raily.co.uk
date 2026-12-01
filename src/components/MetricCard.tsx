@@ -30,22 +30,24 @@ export function MetricCard({
           : "bg-[#003875] dark:bg-[#60A5FA]";
 
   return (
-    <div className="flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+    <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 sm:p-5">
       <div>
-        <p className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] sm:text-xs">
           {label}
         </p>
         <p
-          className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl ${valueTone}`}
+          className={`mt-1.5 text-xl font-semibold tracking-tight tabular-nums sm:mt-2 sm:text-3xl ${valueTone}`}
         >
           {value}
         </p>
         {subtext ? (
-          <p className="mt-1.5 text-xs text-[var(--text-muted)]">{subtext}</p>
+          <p className="mt-1 text-[11px] leading-snug text-[var(--text-muted)] sm:mt-1.5 sm:text-xs">
+            {subtext}
+          </p>
         ) : null}
       </div>
       {barPct != null ? (
-        <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+        <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)] sm:mt-4">
           <div
             className={`h-full rounded-full ${barTone}`}
             style={{ width: `${Math.max(0, Math.min(100, barPct))}%` }}

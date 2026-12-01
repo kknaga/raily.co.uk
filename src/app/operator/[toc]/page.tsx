@@ -59,16 +59,16 @@ export default async function OperatorProfilePage({
   const cancelledTotal = summary.cancelledRuns + summary.partCancelledRuns;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
           <OperatorLogo tocCode={operator.code} size="lg" priority />
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <TocBadge
               code={operator.code}
               label={`${operator.compensationScheme} ${operator.delayRepayMin}+ min`}
             />
-            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
               {operator.name}
             </h1>
             <p className="text-sm text-[var(--text-muted)]">
@@ -88,7 +88,7 @@ export default async function OperatorProfilePage({
         <WindowTabs basePath={`/operator/${operator.code}`} current={window} />
       </div>
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <MetricCard
           label="Concluded Services"
           value={summary.evaluatedRuns.toLocaleString()}

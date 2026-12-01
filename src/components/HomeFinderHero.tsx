@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Calendar,
+  ChevronDown,
   MapPin,
   Route,
 } from "lucide-react";
@@ -68,6 +69,7 @@ export function JourneyFinderForm({
   const headingId = useId();
   const dateId = useId();
   const drId = useId();
+  const optionsPanelId = useId();
   const fromRef = useRef<HTMLInputElement>(null);
   const toRef = useRef<HTMLInputElement>(null);
 
@@ -79,6 +81,9 @@ export function JourneyFinderForm({
   const [toQuery, setToQuery] = useState(initialTo?.name ?? "");
   const [date, setDate] = useState(initialDate);
   const [drOnly, setDrOnly] = useState(initialDelayRepayOnly);
+  const [showOptions, setShowOptions] = useState(
+    Boolean(initialDate || initialDelayRepayOnly),
+  );
   const [fromError, setFromError] = useState<string | null>(null);
   const [toError, setToError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -246,73 +251,103 @@ export function JourneyFinderForm({
             />
           </div>
 
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor={dateId}
-                  className="text-xs font-medium text-[var(--text-muted)]"
-                >
-                  Travel date (optional)
-                </label>
-                <div className="relative flex items-center">
-                  <Calendar
-                    className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id={dateId}
-                    type="date"
-                    name="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="min-h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] pl-9 pr-3 text-base sm:text-xs text-[var(--text-primary)] focus:border-[#003875] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
-                  />
+          <div className="space-y-2.5 sm:space-y-0">
+            <button
+              type="button"
+              aria-expanded={showOptions}
+              aria-controls={optionsPanelId}
+              onClick={() => setShowOptions((prev) => !prev)}
+              className="inline-flex min-h-10 w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:hidden dark:focus-visible:outline-[#60A5FA]"
+            >
+              <span className="inline-flex items-center gap-2 truncate">
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                <span className="truncate">
+                  {date || drOnly
+                    ? [date || "Any date", drOnly ? "Delay Repay only" : null]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : "Date & Delay Repay options"}
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform ${
+                  showOptions ? "rotate-180" : ""
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            <div
+              id={optionsPanelId}
+              className={`${
+                showOptions ? "flex" : "hidden"
+              } flex-wrap items-end justify-between gap-3 sm:flex`}
+            >
+              <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-none">
+                  <label
+                    htmlFor={dateId}
+                    className="text-xs font-medium text-[var(--text-muted)]"
+                  >
+                    Travel date (optional)
+                  </label>
+                  <div className="relative flex items-center">
+                    <Calendar
+                      className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id={dateId}
+                      type="date"
+                      name="date"
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      className="min-h-11 w-full min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[#003875] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-10 sm:w-auto sm:text-xs dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setDate(getLondonDateString(0))}
+                    className="min-h-10 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 dark:hover:border-[#60A5FA]/40 dark:focus-visible:outline-[#60A5FA]"
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDate(getLondonDateString(-1))}
+                    className="min-h-10 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 dark:hover:border-[#60A5FA]/40 dark:focus-visible:outline-[#60A5FA]"
+                  >
+                    Yesterday
+                  </button>
+                  {date ? (
+                    <button
+                      type="button"
+                      onClick={() => setDate("")}
+                      className="min-h-10 rounded-full px-2.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 dark:focus-visible:outline-[#60A5FA]"
+                    >
+                      Any recent
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setDate(getLondonDateString(0))}
-                  className="min-h-9 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:hover:border-[#60A5FA]/40 dark:focus-visible:outline-[#60A5FA]"
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDate(getLondonDateString(-1))}
-                  className="min-h-9 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:hover:border-[#60A5FA]/40 dark:focus-visible:outline-[#60A5FA]"
-                >
-                  Yesterday
-                </button>
-                {date ? (
-                  <button
-                    type="button"
-                    onClick={() => setDate("")}
-                    className="min-h-9 rounded-full px-2.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA]"
-                  >
-                    Any recent
-                  </button>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 pb-1.5">
-              <input
-                id={drId}
-                type="checkbox"
-                name="dr"
-                value="1"
-                checked={drOnly}
-                onChange={(e) => setDrOnly(e.target.checked)}
-                className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[#003875] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:accent-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
-              />
               <label
                 htmlFor={drId}
-                className="cursor-pointer text-xs font-medium text-[var(--text-primary)]"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-primary)] sm:min-h-8 sm:pb-1"
               >
-                Delay Repay eligible only
+                <input
+                  id={drId}
+                  type="checkbox"
+                  name="dr"
+                  value="1"
+                  checked={drOnly}
+                  onChange={(e) => setDrOnly(e.target.checked)}
+                  className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[#003875] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:accent-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
+                />
+                <span>Delay Repay eligible only</span>
               </label>
             </div>
           </div>
@@ -335,7 +370,7 @@ export function JourneyFinderForm({
             <Link
               key={`${j.fromCode}-${j.toCode}`}
               href={`/journey?from=${encodeURIComponent(j.fromCode)}&to=${encodeURIComponent(j.toCode)}`}
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 max-w-full items-center truncate rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 sm:px-2.5 dark:hover:border-[#60A5FA]/40"
             >
               {j.fromName} → {j.toName}
             </Link>
@@ -489,7 +524,7 @@ export function StationQuickJumpForm({
             <Link
               key={st.code}
               href={`/station/${encodeURIComponent(st.code)}`}
-              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 max-w-full items-center truncate rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 sm:px-2.5 dark:hover:border-[#60A5FA]/40"
             >
               {st.name}
               {st.crs ? ` (${st.crs})` : ""}
@@ -501,6 +536,71 @@ export function StationQuickJumpForm({
   );
 }
 
+export function CollapsibleJourneyFinder({
+  initialFrom = null,
+  initialTo = null,
+  initialDate = "",
+  initialDelayRepayOnly = false,
+  heading = "Journey & Delay Repay Lookup",
+  subtitle,
+}: {
+  initialFrom?: StationOption | null;
+  initialTo?: StationOption | null;
+  initialDate?: string;
+  initialDelayRepayOnly?: boolean;
+  heading?: string;
+  subtitle?: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 md:hidden">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#003875]/10 text-[#003875] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
+            <Route className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+              {initialFrom?.name ?? "Departure"} → {initialTo?.name ?? "Arrival"}
+            </p>
+            <p className="truncate text-[11px] text-[var(--text-muted)]">
+              {initialDate ? initialDate : "Recent services"}
+              {initialDelayRepayOnly ? " · Delay Repay only" : ""}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+        >
+          <span>{expanded ? "Hide" : "Change"}</span>
+          <ChevronDown
+            className={`h-3.5 w-3.5 transition-transform ${
+              expanded ? "rotate-180" : ""
+            }`}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+
+      <div className={expanded ? "block" : "hidden md:block"}>
+        <JourneyFinderForm
+          variant="compact"
+          heading={heading}
+          subtitle={subtitle}
+          initialFrom={initialFrom}
+          initialTo={initialTo}
+          initialDate={initialDate}
+          initialDelayRepayOnly={initialDelayRepayOnly}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function HomeFinderHero({
   popularJourneys,
   popularStations,
@@ -508,19 +608,64 @@ export function HomeFinderHero({
   popularJourneys: HomePopularJourney[];
   popularStations: StationOption[];
 }) {
+  const [mobileTab, setMobileTab] = useState<"journey" | "station">("journey");
+
   return (
     <search
       aria-label="Find UK train journeys and stations"
-      className="grid gap-5 lg:grid-cols-12"
+      className="space-y-3 lg:space-y-0"
     >
-      <div className="lg:col-span-7">
-        <JourneyFinderForm
-          popularJourneys={popularJourneys}
-          popularStations={popularStations}
-        />
+      <div
+        role="group"
+        aria-label="Search mode"
+        className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 lg:hidden"
+      >
+        <button
+          type="button"
+          aria-pressed={mobileTab === "journey"}
+          onClick={() => setMobileTab("journey")}
+          className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors ${
+            mobileTab === "journey"
+              ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          <Route className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Check a Journey</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={mobileTab === "station"}
+          onClick={() => setMobileTab("station")}
+          className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors ${
+            mobileTab === "station"
+              ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Check a Station</span>
+        </button>
       </div>
-      <div className="lg:col-span-5">
-        <StationQuickJumpForm popularStations={popularStations} />
+
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div
+          className={
+            mobileTab === "journey" ? "block lg:col-span-7" : "hidden lg:col-span-7 lg:block"
+          }
+        >
+          <JourneyFinderForm
+            popularJourneys={popularJourneys}
+            popularStations={popularStations}
+          />
+        </div>
+        <div
+          className={
+            mobileTab === "station" ? "block lg:col-span-5" : "hidden lg:col-span-5 lg:block"
+          }
+        >
+          <StationQuickJumpForm popularStations={popularStations} />
+        </div>
       </div>
     </search>
   );

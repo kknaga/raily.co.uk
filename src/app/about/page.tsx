@@ -18,9 +18,9 @@ export const metadata: Metadata = {
 
 export default function AboutPage() {
   return (
-    <div className="mx-auto max-w-4xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
       <div className="space-y-3">
-        <h1 className="text-3xl font-semibold tracking-tight">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
           Methodology &amp; Data Sources
         </h1>
         <p className="text-base leading-relaxed text-[var(--text-muted)]">

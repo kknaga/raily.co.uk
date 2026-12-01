@@ -80,9 +80,10 @@ export function RouteLeaderboardTable({
       label: "Route",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => `${r.originName} to ${r.destName}`,
       render: (r) => (
-        <div className="min-w-[200px]">
+        <div className="md:min-w-[200px]">
           <Link
             href={`/route/${r.slug}`}
             className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
@@ -123,6 +124,7 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.evaluatedRuns || r.totalRuns,
       render: (r) => (r.evaluatedRuns || r.totalRuns).toLocaleString(),
     },
@@ -132,6 +134,10 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole:
+        mode === "cancellations" || mode === "punctuality"
+          ? "summary"
+          : "detail",
       sortValue: (r) => (r.evaluatedRuns > 0 ? r.ppmPct : -1),
       render: (r) =>
         r.evaluatedRuns > 0 ? (
@@ -153,6 +159,10 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole:
+        mode === "delays" || mode === "punctuality" || mode === "delay_repay"
+          ? "summary"
+          : "detail",
       sortValue: (r) => (r.evaluatedRuns > 0 ? r.avgDelayMin : -1),
       render: (r) =>
         r.evaluatedRuns > 0 ? `${r.avgDelayMin.toFixed(1)}m` : "-",
@@ -163,6 +173,7 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: mode === "delays" ? "summary" : "detail",
       sortValue: (r) => r.delayedRuns,
       render: (r) => (
         <span>
@@ -179,6 +190,7 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: mode === "cancellations" ? "summary" : "detail",
       sortValue: (r) => (r.evaluatedRuns > 0 ? r.cancelRatePct : -1),
       render: (r) =>
         r.evaluatedRuns > 0 ? (
@@ -199,6 +211,7 @@ export function RouteLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: mode === "delay_repay" ? "summary" : "detail",
       sortValue: (r) => r.drEligibleRuns,
       render: (r) => (
         <div className="inline-flex flex-col items-end">
@@ -254,11 +267,12 @@ export function OperatorLeaderboardTable({
       label: "Operator",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => r.name,
       render: (r) => (
         <div className="flex items-center gap-3">
           <OperatorLogo tocCode={r.tocCode} size="sm" />
-          <div>
+          <div className="min-w-0">
             <Link
               href={`/operator/${r.tocCode}`}
               className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
@@ -280,6 +294,7 @@ export function OperatorLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.evaluatedRuns || r.totalRuns,
       render: (r) => (
         <div className="inline-flex flex-col items-end">
@@ -298,6 +313,7 @@ export function OperatorLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.ppmPct,
       render: (r) => (
         <span className="font-semibold text-emerald-700 dark:text-emerald-300">
@@ -311,6 +327,7 @@ export function OperatorLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: initialSortKey === "onTime3m" ? "summary" : "detail",
       sortValue: (r) => r.onTime3mPct,
       render: (r) => `${r.onTime3mPct.toFixed(1)}%`,
     },
@@ -320,6 +337,7 @@ export function OperatorLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.avgDelayMin,
       render: (r) => `${r.avgDelayMin.toFixed(1)}m`,
     },
@@ -329,6 +347,7 @@ export function OperatorLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: initialSortKey === "cancelled" ? "summary" : "detail",
       sortValue: (r) => r.cancelRatePct,
       render: (r) => (
         <div className="inline-flex flex-col items-end">
@@ -348,6 +367,7 @@ export function OperatorLeaderboardTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: initialSortKey === "drEligible" ? "summary" : "detail",
       sortValue: (r) => r.drEligibleRuns,
       render: (r) => r.drEligibleRuns.toLocaleString(),
     },
@@ -382,6 +402,8 @@ export function DelayedServicesTable({
       label: "Departure",
       type: "text",
       sortable: true,
+      mobileRole: "summary",
+      mobileFullWidth: true,
       sortValue: (r) => `${r.serviceDate} ${r.scheduledDeparture ?? ""}`,
       render: (r) => (
         <div>
@@ -403,6 +425,7 @@ export function DelayedServicesTable({
       label: "Route & Reason",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => `${r.originName} ${r.destName}`,
       render: (r) => (
         <div>
@@ -445,6 +468,7 @@ export function DelayedServicesTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "badge",
       sortValue: (r) => r.delayMin,
       render: (r) => (
         <StatusBadge delayMin={r.delayMin} isCancelled={r.isCancelled} />
@@ -456,6 +480,7 @@ export function DelayedServicesTable({
       type: "text",
       align: "right",
       sortable: false,
+      mobileRole: "badge",
       render: (r) => (
         <DelayRepayBadge
           tier={r.delayRepayTier}
@@ -496,6 +521,7 @@ export function JourneyDurationTable({
       label: "Route",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => `${r.originName} to ${r.destName}`,
       render: (r) => (
         <div>
@@ -525,6 +551,7 @@ export function JourneyDurationTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.avgDurationMin,
       render: (r) => (
         <div className="inline-flex flex-col items-end">
@@ -550,6 +577,7 @@ export function JourneyDurationTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.minDurationMin,
       render: (r) =>
         r.minDurationMin != null ? formatDuration(r.minDurationMin) : "-",
@@ -560,6 +588,7 @@ export function JourneyDurationTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.maxDurationMin,
       render: (r) =>
         r.maxDurationMin != null ? formatDuration(r.maxDurationMin) : "-",
@@ -570,6 +599,7 @@ export function JourneyDurationTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.totalRuns,
       render: (r) => r.totalRuns.toLocaleString(),
     },
@@ -605,6 +635,7 @@ export function TrainSizeTable({
       label: "Route & Service",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => `${r.originName} ${r.destName}`,
       render: (r) => (
         <div>
@@ -645,6 +676,7 @@ export function TrainSizeTable({
       label: "Train Class",
       type: "text",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.trainClass ?? "",
       render: (r) => (
         <div>
@@ -672,6 +704,7 @@ export function TrainSizeTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.carriageCount,
       render: (r) => (
         <span className="font-semibold text-[var(--text-primary)]">
@@ -685,6 +718,7 @@ export function TrainSizeTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.totalSeats ?? 0,
       render: (r) =>
         r.totalSeats != null ? r.totalSeats.toLocaleString() : "-",
@@ -695,6 +729,7 @@ export function TrainSizeTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.totalLengthMm ?? 0,
       render: (r) => formatLengthMeters(r.totalLengthMm),
     },
@@ -728,6 +763,7 @@ export function FleetReliabilityTable({
       label: "Train Class",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => r.trainClass,
       render: (r) => {
         const uniqueCodes = getUniqueOperatorCodes(r.tocCodes);
@@ -786,6 +822,7 @@ export function FleetReliabilityTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.evaluatedRuns || r.totalRuns,
       render: (r) => (
         <div className="inline-flex flex-col items-end">
@@ -809,6 +846,7 @@ export function FleetReliabilityTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => (r.evaluatedRuns > 0 ? r.ppmPct : -1),
       render: (r) =>
         r.evaluatedRuns > 0 ? (
@@ -830,6 +868,7 @@ export function FleetReliabilityTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => (r.evaluatedRuns > 0 ? r.avgDelayMin : -1),
       render: (r) =>
         r.evaluatedRuns > 0 ? (
@@ -844,6 +883,7 @@ export function FleetReliabilityTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => (r.evaluatedRuns > 0 ? r.cancelRatePct : -1),
       render: (r) =>
         r.evaluatedRuns > 0 ? (
@@ -863,9 +903,11 @@ export function FleetReliabilityTable({
     {
       key: "capacity",
       label: "Observed Formations",
+      mobileLabel: "Formations",
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.primarySeats ?? r.avgSeats ?? 0,
       render: (r) => {
         const headline = formatFormationHeadline(r.formations);
@@ -890,9 +932,11 @@ export function FleetReliabilityTable({
     {
       key: "defects",
       label: "Open Fleet Defects",
+      mobileLabel: "Fleet Defects",
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.totalDefects,
       render: (r) =>
         r.totalDefects === 0 && r.runsWithDefects === 0 ? (
@@ -939,6 +983,7 @@ export function LiveLoadingTable({
       label: "Route & Operator",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => `${r.originName} ${r.destName}`,
       render: (r) => (
         <div>
@@ -976,8 +1021,10 @@ export function LiveLoadingTable({
     {
       key: "location",
       label: "Last Reported At",
+      mobileLabel: "Last Reported",
       type: "text",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.liveLoadingLocation ?? "",
       render: (r) => (
         <div>
@@ -995,6 +1042,8 @@ export function LiveLoadingTable({
       label: "By Carriage",
       type: "text",
       sortable: false,
+      mobileRole: "detail",
+      mobileFullWidth: true,
       render: (r) =>
         r.coaches.length > 0 ? (
           <div className="flex flex-wrap gap-1">
@@ -1019,6 +1068,7 @@ export function LiveLoadingTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.liveLoadingPct,
       render: (r) => (
         <div className="flex justify-end">
@@ -1037,6 +1087,7 @@ export function LiveLoadingTable({
       initialSortKey="loading"
       initialDirection="descending"
       emptyMessage={emptyMessage}
+      mobileDetailsLabel="Carriage breakdown"
     />
   );
 }
@@ -1058,6 +1109,7 @@ export function StationFrequencyTable({
       label: "Station",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => r.stationName,
       render: (r) => (
         <div>
@@ -1079,6 +1131,7 @@ export function StationFrequencyTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.avgCallsPerDay,
       render: (r) => (
         <span className="font-semibold text-[var(--text-primary)]">
@@ -1092,6 +1145,7 @@ export function StationFrequencyTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.totalCalls,
       render: (r) => r.totalCalls.toLocaleString(),
     },
@@ -1101,6 +1155,7 @@ export function StationFrequencyTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.originCount + r.destCount,
       render: (r) => (
         <span className="text-xs text-[var(--text-muted)]">
@@ -1114,6 +1169,7 @@ export function StationFrequencyTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.avgDelayMin,
       render: (r) => `${r.avgDelayMin.toFixed(1)}m`,
     },
@@ -1123,6 +1179,7 @@ export function StationFrequencyTable({
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.cancelledCalls,
       render: (r) => r.cancelledCalls.toLocaleString(),
     },

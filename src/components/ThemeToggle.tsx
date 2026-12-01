@@ -71,7 +71,7 @@ export function ThemeToggle() {
       type="button"
       onClick={handleToggle}
       aria-label="Toggle light and dark colour scheme"
-      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+      className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:h-9 sm:w-9"
     >
       <span className="inline-flex items-center dark:hidden">
         <Moon className="h-4 w-4" aria-hidden="true" />

@@ -3,8 +3,8 @@ import { RailyLogo } from "./RailyLogo";
 
 export function SiteFooter() {
   return (
-    <footer className="mt-20 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-      <div className="mx-auto max-w-6xl space-y-5 px-4 py-10 sm:px-6">
+    <footer className="mt-12 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom,0px)] sm:mt-20">
+      <div className="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-6 sm:py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 text-sm text-[var(--text-primary)]">
             <Link
@@ -24,36 +24,36 @@ export function SiteFooter() {
           </div>
           <nav
             aria-label="Footer"
-            className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-[var(--text-muted)]"
+            className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium text-[var(--text-muted)]"
           >
-            <Link href="/delays" className="hover:text-[var(--text-primary)]">
+            <Link href="/delays" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Delays
             </Link>
             <Link
               href="/cancellations"
-              className="hover:text-[var(--text-primary)]"
+              className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0"
             >
               Cancellations
             </Link>
             <Link
               href="/delay-repay"
-              className="hover:text-[var(--text-primary)]"
+              className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0"
             >
               Delay Repay
             </Link>
-            <Link href="/trains" className="hover:text-[var(--text-primary)]">
+            <Link href="/trains" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Fleet &amp; Trains
             </Link>
             <Link
               href="/random-ride"
-              className="hover:text-[var(--text-primary)]"
+              className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0"
             >
               Random Ride
             </Link>
-            <Link href="/about" className="hover:text-[var(--text-primary)]">
+            <Link href="/about" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Methodology &amp; Licences
             </Link>
-            <Link href="/privacy" className="hover:text-[var(--text-primary)]">
+            <Link href="/privacy" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Privacy Policy
             </Link>
           </nav>

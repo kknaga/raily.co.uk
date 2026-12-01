@@ -96,7 +96,7 @@ export default async function TrainProfilePage({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
@@ -119,7 +119,7 @@ export default async function TrainProfilePage({
           ) : null}
         </div>
 
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
           {titlePrefix}
           {profile.originName} → {profile.destName}
         </h1>
@@ -186,7 +186,7 @@ export default async function TrainProfilePage({
       </div>
 
       {/* Summary KPIs */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <MetricCard
           label="PPM Reliability"
           value={`${historySummary.ppmPct.toFixed(1)}%`}

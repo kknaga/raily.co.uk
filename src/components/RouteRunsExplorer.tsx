@@ -55,8 +55,8 @@ export function RouteRunsExplorer({ runs }: { runs: RouteRun[] }) {
               aria-pressed={active}
               className={
                 active
-                  ? "inline-flex items-center gap-1.5 rounded-full bg-[#003875] px-3.5 py-1.5 text-xs font-semibold text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                  : "inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                  ? "inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#003875] px-3.5 py-1.5 text-xs font-semibold text-white sm:min-h-8 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                  : "inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] sm:min-h-8"
               }
             >
               <span>{tab.label}</span>

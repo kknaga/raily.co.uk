@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useMemo, useState, type ReactNode } from "react";
-import { ArrowUp } from "lucide-react";
+import { ArrowDownUp, ArrowUp, ChevronDown } from "lucide-react";
+
+export type MobileColumnRole = "title" | "badge" | "summary" | "detail";
 
 export interface SortableColumn<T> {
   key: string;
@@ -11,6 +13,9 @@ export interface SortableColumn<T> {
   sortable?: boolean;
   sortValue?: (row: T) => string | number | null | undefined;
   render: (row: T) => ReactNode;
+  mobileRole?: MobileColumnRole;
+  mobileLabel?: string;
+  mobileFullWidth?: boolean;
 }
 
 const collator = new Intl.Collator(undefined, {
@@ -27,6 +32,7 @@ export function SortableTable<T>({
   initialDirection = "descending",
   pinLast,
   emptyMessage = "No records available for this timeframe yet.",
+  mobileDetailsLabel = "More stats",
 }: {
   caption: string;
   rows: T[];
@@ -36,13 +42,20 @@ export function SortableTable<T>({
   initialDirection?: "ascending" | "descending";
   pinLast?: (row: T) => boolean;
   emptyMessage?: string;
+  mobileDetailsLabel?: string;
 }) {
   const captionId = useId();
+  const mobileSortId = useId();
   const [sortKey, setSortKey] = useState<string | null>(initialSortKey ?? null);
   const [direction, setDirection] = useState<"ascending" | "descending">(
     initialDirection,
   );
   const [announcement, setAnnouncement] = useState("");
+
+  const sortableColumns = useMemo(
+    () => columns.filter((c) => Boolean(c.sortable && c.sortValue)),
+    [columns],
+  );
 
   const sortedRows = useMemo(() => {
     if (!sortKey) {
@@ -70,6 +83,42 @@ export function SortableTable<T>({
     });
   }, [rows, columns, sortKey, direction, pinLast]);
 
+  const { titleCol, badgeCols, summaryCols, detailCols } = useMemo(() => {
+    const hasExplicitRoles = columns.some((c) => c.mobileRole != null);
+    const resolvedTitle =
+      columns.find((c) => c.mobileRole === "title") ?? columns[0];
+    const resolvedBadges = hasExplicitRoles
+      ? columns.filter((c) => c.mobileRole === "badge" && c !== resolvedTitle)
+      : [];
+    const baseSummary = hasExplicitRoles
+      ? columns.filter((c) => c.mobileRole === "summary" && c !== resolvedTitle)
+      : columns.slice(1, 3);
+    const baseDetail = hasExplicitRoles
+      ? columns.filter(
+          (c) =>
+            (c.mobileRole === "detail" || !c.mobileRole) && c !== resolvedTitle,
+        )
+      : columns.slice(3);
+
+    // Promote actively sorted detail column into summary so mobile sort stays visible
+    const activeDetailCol = sortKey
+      ? baseDetail.find((c) => c.key === sortKey)
+      : undefined;
+    const promotedSummary = activeDetailCol
+      ? [...baseSummary, activeDetailCol]
+      : baseSummary;
+    const remainingDetail = activeDetailCol
+      ? baseDetail.filter((c) => c !== activeDetailCol)
+      : baseDetail;
+
+    return {
+      titleCol: resolvedTitle,
+      badgeCols: resolvedBadges,
+      summaryCols: promotedSummary,
+      detailCols: remainingDetail,
+    };
+  }, [columns, sortKey]);
+
   function handleSort(col: SortableColumn<T>) {
     if (!col.sortable || !col.sortValue) return;
     const nextDir: "ascending" | "descending" =
@@ -77,11 +126,38 @@ export function SortableTable<T>({
         ? direction === "ascending"
           ? "descending"
           : "ascending"
-        : "ascending";
+        : col.type === "number"
+          ? "descending"
+          : "ascending";
     setSortKey(col.key);
     setDirection(nextDir);
     setAnnouncement(
       `Sorted by ${col.label}, ${nextDir}, ${rows.length} rows`,
+    );
+  }
+
+  function handleMobileSelectSort(nextKey: string) {
+    const col = sortableColumns.find((c) => c.key === nextKey);
+    if (!col) return;
+    const nextDir: "ascending" | "descending" =
+      col.type === "number" ? "descending" : "ascending";
+    setSortKey(col.key);
+    setDirection(nextDir);
+    setAnnouncement(
+      `Sorted by ${col.label}, ${nextDir}, ${rows.length} rows`,
+    );
+  }
+
+  function handleToggleDirection() {
+    const activeCol =
+      sortableColumns.find((c) => c.key === sortKey) ?? sortableColumns[0];
+    if (!activeCol) return;
+    const nextDir: "ascending" | "descending" =
+      direction === "ascending" ? "descending" : "ascending";
+    setSortKey(activeCol.key);
+    setDirection(nextDir);
+    setAnnouncement(
+      `Sorted by ${activeCol.label}, ${nextDir}, ${rows.length} rows`,
     );
   }
 
@@ -93,85 +169,214 @@ export function SortableTable<T>({
     );
   }
 
+  const activeSortCol =
+    sortableColumns.find((c) => c.key === sortKey) ?? sortableColumns[0];
+  const directionLabel =
+    activeSortCol?.type === "text"
+      ? direction === "ascending"
+        ? "A–Z"
+        : "Z–A"
+      : direction === "ascending"
+        ? "Low–High"
+        : "High–Low";
+
   return (
-    <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+    <div>
       <div role="status" className="sr-only-status">
         {announcement}
       </div>
-      <div
-        tabIndex={0}
-        role="region"
-        aria-labelledby={captionId}
-        className="table-wrapper"
-      >
-        <table className="raily-table min-w-[640px] text-left text-sm">
-          <caption id={captionId} className="sr-only">
-            {caption}
-          </caption>
-          <thead>
-            <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              {columns.map((col) => {
-                const isSorted = sortKey === col.key;
-                const alignClass =
-                  col.align === "right" ? "text-right" : "text-left";
-                const canSort = Boolean(col.sortable && col.sortValue);
 
-                return (
-                  <th
-                    key={col.key}
-                    scope="col"
-                    data-type={col.type}
-                    aria-sort={isSorted ? direction : undefined}
-                    className={`border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] ${alignClass} ${
-                      canSort ? "p-0" : "px-4 py-3"
-                    }`}
-                  >
-                    {canSort ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSort(col)}
-                        className={`inline-flex min-h-[38px] w-full items-center gap-1.5 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#003875] ${
-                          col.align === "right"
-                            ? "justify-end"
-                            : "justify-start"
+      {/* Mobile card list with progressive disclosure (zero horizontal scroll) */}
+      <div className="space-y-3 md:hidden">
+        {sortableColumns.length > 0 ? (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <ArrowDownUp
+                className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
+                aria-hidden="true"
+              />
+              <label htmlFor={mobileSortId} className="sr-only">
+                Sort {caption}
+              </label>
+              <select
+                id={mobileSortId}
+                value={sortKey ?? sortableColumns[0]?.key ?? ""}
+                onChange={(e) => handleMobileSelectSort(e.target.value)}
+                className="min-h-10 w-full min-w-0 appearance-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-base font-medium text-[var(--text-primary)] focus:border-[#003875] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
+              >
+                {sortableColumns.map((col) => (
+                  <option key={col.key} value={col.key}>
+                    Sort: {col.mobileLabel ?? col.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleDirection}
+              aria-label={`Toggle sort direction (${directionLabel})`}
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA]"
+            >
+              <ArrowUp
+                className={`h-3.5 w-3.5 transition-transform ${
+                  direction === "descending" ? "rotate-180" : ""
+                }`}
+                aria-hidden="true"
+              />
+              <span>{directionLabel}</span>
+            </button>
+          </div>
+        ) : null}
+
+        <ul aria-label={caption} className="space-y-3">
+          {sortedRows.map((row, idx) => (
+            <li
+              key={rowKey(row, idx)}
+              className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">{titleCol.render(row)}</div>
+                {badgeCols.length > 0 ? (
+                  <div className="flex shrink-0 flex-col items-end gap-1.5 text-right tabular-nums">
+                    {badgeCols.map((col) => (
+                      <div key={col.key}>{col.render(row)}</div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+
+              {summaryCols.length > 0 ? (
+                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-3">
+                  {summaryCols.map((col) => (
+                    <div
+                      key={col.key}
+                      className={`min-w-0 rounded-xl bg-[var(--bg-page)] px-3 py-2 ${
+                        col.mobileFullWidth ? "col-span-2" : ""
+                      }`}
+                    >
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                        {col.mobileLabel ?? col.label}
+                      </p>
+                      <div className="mobile-card-cell mt-0.5 text-xs font-medium text-[var(--text-primary)] tabular-nums">
+                        {col.render(row)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {detailCols.length > 0 ? (
+                <details className="group mt-3 border-t border-[var(--border-subtle)] pt-2.5">
+                  <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-[var(--text-muted)] select-none hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
+                    <span>{mobileDetailsLabel ?? `More stats (${detailCols.length})`}</span>
+                    <ChevronDown
+                      className="h-4 w-4 shrink-0 transition-transform duration-150 group-open:rotate-180"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <dl className="mt-2.5 grid grid-cols-2 gap-2.5">
+                    {detailCols.map((col) => (
+                      <div
+                        key={col.key}
+                        className={`min-w-0 rounded-xl bg-[var(--bg-subtle)]/55 px-3 py-2 ${
+                          col.mobileFullWidth || col.type === "text"
+                            ? "col-span-2"
+                            : ""
                         }`}
                       >
-                        <span>{col.label}</span>
-                        <ArrowUp
-                          className="sort-indicator h-3.5 w-3.5 shrink-0"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    ) : (
-                      col.label
-                    )}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]">
-            {sortedRows.map((row, idx) => (
-              <tr
-                key={rowKey(row, idx)}
-                className="transition-colors hover:bg-[var(--bg-subtle)]/45"
-              >
-                {columns.map((col) => (
-                  <td
-                    key={col.key}
-                    className={`px-4 py-3.5 align-middle ${
-                      col.align === "right"
-                        ? "text-right tabular-nums"
-                        : "text-left"
-                    }`}
-                  >
-                    {col.render(row)}
-                  </td>
-                ))}
+                        <dt className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                          {col.mobileLabel ?? col.label}
+                        </dt>
+                        <dd className="mobile-card-cell mt-0.5 text-xs text-[var(--text-primary)] tabular-nums">
+                          {col.render(row)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Desktop data table */}
+      <div className="hidden overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] md:block">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby={captionId}
+          className="table-wrapper"
+        >
+          <table className="raily-table min-w-[640px] text-left text-sm">
+            <caption id={captionId} className="sr-only">
+              {caption}
+            </caption>
+            <thead>
+              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                {columns.map((col) => {
+                  const isSorted = sortKey === col.key;
+                  const alignClass =
+                    col.align === "right" ? "text-right" : "text-left";
+                  const canSort = Boolean(col.sortable && col.sortValue);
+
+                  return (
+                    <th
+                      key={col.key}
+                      scope="col"
+                      data-type={col.type}
+                      aria-sort={isSorted ? direction : undefined}
+                      className={`border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] ${alignClass} ${
+                        canSort ? "p-0" : "px-4 py-3"
+                      }`}
+                    >
+                      {canSort ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSort(col)}
+                          className={`inline-flex min-h-[38px] w-full items-center gap-1.5 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#003875] ${
+                            col.align === "right"
+                              ? "justify-end"
+                              : "justify-start"
+                          }`}
+                        >
+                          <span>{col.label}</span>
+                          <ArrowUp
+                            className="sort-indicator h-3.5 w-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      ) : (
+                        col.label
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {sortedRows.map((row, idx) => (
+                <tr
+                  key={rowKey(row, idx)}
+                  className="transition-colors hover:bg-[var(--bg-subtle)]/45"
+                >
+                  {columns.map((col) => (
+                    <td
+                      key={col.key}
+                      className={`px-4 py-3.5 align-middle ${
+                        col.align === "right"
+                          ? "text-right tabular-nums"
+                          : "text-left"
+                      }`}
+                    >
+                      {col.render(row)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

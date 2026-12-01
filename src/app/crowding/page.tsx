@@ -38,9 +38,9 @@ export default async function CrowdingPage() {
   const loadingOperators = Array.from(operatorMap.values());
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
       <div className="space-y-3">
-        <h1 className="text-3xl font-semibold tracking-tight">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
           Live Passenger Loading %
         </h1>
         <p className="max-w-3xl text-sm leading-relaxed text-[var(--text-muted)]">

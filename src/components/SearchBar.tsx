@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import type { SearchResultItem } from "@/lib/queries/search";
 import { OperatorLogo } from "./OperatorLogo";
 
@@ -90,10 +90,25 @@ export function SearchBar({
           placeholder={placeholder}
           className={`${
             compact
-              ? "min-h-11 rounded-xl bg-[var(--bg-page)] pl-10 pr-3.5 text-base sm:text-xs"
-              : "h-12 rounded-2xl bg-[var(--bg-surface)] pl-11 pr-4 text-sm shadow-xs"
+              ? "min-h-11 rounded-xl bg-[var(--bg-page)] pl-10 pr-10 text-base sm:text-xs"
+              : "h-12 rounded-2xl bg-[var(--bg-surface)] pl-11 pr-10 text-base shadow-xs sm:text-sm"
           } w-full border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#003875] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]`}
         />
+        {query ? (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setResults([]);
+              setLoading(false);
+              setOpen(false);
+            }}
+            aria-label="Clear search"
+            className="absolute right-1.5 inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#003875] sm:h-8 sm:w-8 dark:focus-visible:outline-[#60A5FA]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
 
       {open && query.trim().length >= 2 && (

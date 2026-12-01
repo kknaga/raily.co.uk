@@ -82,7 +82,7 @@ export default async function RouteProfilePage({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
@@ -117,7 +117,7 @@ export default async function RouteProfilePage({
             </Link>
           </div>
 
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
             <Link
               href={`/station/${encodeURIComponent(route.originCrs ?? route.originTiploc)}`}
               className="hover:text-[#003875] dark:hover:text-[#60A5FA]"
@@ -178,7 +178,7 @@ export default async function RouteProfilePage({
           {reverseRouteSlug ? (
             <Link
               href={`/route/${reverseRouteSlug}?window=${window}`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
               Reverse direction
@@ -189,7 +189,7 @@ export default async function RouteProfilePage({
       </div>
 
       {/* KPIs */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <MetricCard
           label={`PPM (≤${primaryOperator.ppmThresholdMin === 10 ? 9 : 4}m)`}
           value={`${summary.ppmPct.toFixed(1)}%`}

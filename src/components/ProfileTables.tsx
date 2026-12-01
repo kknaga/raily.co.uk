@@ -24,6 +24,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
       label: "Departure",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => `${r.serviceDate} ${r.scheduledDeparture ?? ""}`,
       render: (r) => (
         <div>
@@ -45,6 +46,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
       label: "Operator & Train",
       type: "text",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => `${r.operatorShortName} ${r.trainClass ?? ""}`,
       render: (r) => (
         <div>
@@ -78,6 +80,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "detail",
       sortValue: (r) => r.actualDurationMin ?? r.scheduledDurationMin ?? 0,
       render: (r) =>
         formatDuration(r.actualDurationMin ?? r.scheduledDurationMin),
@@ -85,9 +88,11 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
     {
       key: "delay",
       label: "Status / Delay",
+      mobileLabel: "Status",
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "badge",
       sortValue: (r) => (r.isCancelled ? 9999 : (r.delayMin ?? -999)),
       render: (r) => (
         <div className="flex flex-col items-end gap-1">
@@ -111,6 +116,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
       type: "text",
       align: "right",
       sortable: false,
+      mobileRole: "badge",
       render: (r) => (
         <DelayRepayBadge
           tier={r.delayRepayTier}
@@ -132,6 +138,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
       initialSortKey="date"
       initialDirection="descending"
       emptyMessage="No matching services in this view."
+      mobileDetailsLabel="Train & duration"
     />
   );
 }
@@ -143,6 +150,7 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
       label: "Station",
       type: "number",
       sortable: true,
+      mobileRole: "title",
       sortValue: (s) => s.stopSeq,
       render: (s) => (
         <div>
@@ -165,6 +173,7 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
       label: "Platform",
       type: "text",
       sortable: false,
+      mobileRole: "detail",
       render: (s) => (
         <span className="font-mono text-xs text-[var(--text-muted)]">
           {s.platform ?? "-"}
@@ -176,6 +185,7 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
       label: "Scheduled",
       type: "text",
       sortable: false,
+      mobileRole: "summary",
       render: (s) => (
         <span className="tabular-nums text-xs text-[var(--text-muted)]">
           {s.scheduledArr ? `Arr ${formatTimeHm(s.scheduledArr)}` : ""}
@@ -189,6 +199,7 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
       label: "Actual",
       type: "text",
       sortable: false,
+      mobileRole: "summary",
       render: (s) =>
         s.isCancelled ? (
           <span className="tabular-nums text-xs text-[var(--text-muted)]">-</span>
@@ -207,6 +218,7 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
       type: "number",
       align: "right",
       sortable: false,
+      mobileRole: "badge",
       render: (s) => {
         const stopDelay =
           s.delayArrMin != null && s.delayDepMin != null
@@ -242,6 +254,7 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
       label: "Time",
       type: "text",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (c) => `${c.serviceDate} ${c.scheduledTime ?? ""}`,
       render: (c) => (
         <div>
@@ -260,6 +273,7 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
       label: "Service Route",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (c) => `${c.originName} ${c.destName}`,
       render: (c) => (
         <div>
@@ -303,6 +317,7 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
       label: "Platform",
       type: "text",
       sortable: false,
+      mobileRole: "detail",
       render: (c) => (
         <span className="font-mono text-xs text-[var(--text-muted)]">
           {c.platform ?? "-"}
@@ -314,6 +329,7 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
       label: "Actual",
       type: "text",
       sortable: false,
+      mobileRole: "summary",
       render: (c) => (
         <span className="tabular-nums text-xs">
           {formatTimeHm(c.actualTime)}
@@ -326,6 +342,7 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "badge",
       sortValue: (c) => (c.isCancelled ? 9999 : (c.delayMin ?? -999)),
       render: (c) => (
         <StatusBadge delayMin={c.delayMin} isCancelled={c.isCancelled} />
@@ -353,6 +370,7 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
       label: "Service",
       type: "text",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => `${r.serviceDate} ${r.headcode ?? r.uid}`,
       render: (r) => (
         <div>
@@ -376,6 +394,7 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
       label: "Route",
       type: "text",
       sortable: true,
+      mobileRole: "title",
       sortValue: (r) => `${r.originName} ${r.destName}`,
       render: (r) => (
         <div>
@@ -413,6 +432,7 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "summary",
       sortValue: (r) => r.defectCount,
       render: (r) =>
         r.defectCount > 0 ? (
@@ -429,6 +449,7 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
       type: "number",
       align: "right",
       sortable: true,
+      mobileRole: "badge",
       sortValue: (r) => (r.isCancelled ? 9999 : (r.delayMin ?? -999)),
       render: (r) => (
         <StatusBadge delayMin={r.delayMin} isCancelled={r.isCancelled} />

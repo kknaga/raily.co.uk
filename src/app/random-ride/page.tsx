@@ -78,8 +78,8 @@ export default async function RandomRidePage({
   const initialSeed = parsed.seed ?? generateRailSeed();
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-10 sm:px-6 sm:py-12">
-      <div className="space-y-3">
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:space-y-8 sm:px-6 sm:py-12">
+      <div className="space-y-2.5 sm:space-y-3">
         <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--text-muted)]">
           <Dices
             className="h-3.5 w-3.5 text-[#003875] dark:text-[#60A5FA]"
@@ -88,7 +88,7 @@ export default async function RandomRidePage({
           <span>UK Rail Roulette</span>
         </div>
 
-        <h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
           Random Ride
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-muted)] sm:text-base">

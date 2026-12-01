@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeftRight, ArrowRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
-import { JourneyFinderForm } from "@/components/HomeFinderHero";
+import {
+  CollapsibleJourneyFinder,
+  JourneyFinderForm,
+} from "@/components/HomeFinderHero";
 import { JourneyServicesExplorer } from "@/components/JourneyServicesExplorer";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
@@ -106,33 +109,35 @@ export default async function JourneyPage({
     lookup != null &&
     lookup.from.code.toUpperCase() === lookup.to.code.toUpperCase();
 
+  const finderProps = {
+    heading: "Journey & Delay Repay Lookup",
+    subtitle:
+      "Check recent direct trains between any two Great Britain stations—including intermediate stops on longer services.",
+    initialFrom: fromPre
+      ? {
+          code: fromPre.crs ?? fromPre.tiploc,
+          name: fromPre.name,
+          crs: fromPre.crs,
+        }
+      : null,
+    initialTo: toPre
+      ? {
+          code: toPre.crs ?? toPre.tiploc,
+          name: toPre.name,
+          crs: toPre.crs,
+        }
+      : null,
+    initialDate: rawDate,
+    initialDelayRepayOnly: drOnly,
+  };
+
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12">
-      <JourneyFinderForm
-        variant="compact"
-        heading="Journey & Delay Repay Lookup"
-        subtitle="Check recent direct trains between any two Great Britain stations—including intermediate stops on longer services."
-        initialFrom={
-          fromPre
-            ? {
-                code: fromPre.crs ?? fromPre.tiploc,
-                name: fromPre.name,
-                crs: fromPre.crs,
-              }
-            : null
-        }
-        initialTo={
-          toPre
-            ? {
-                code: toPre.crs ?? toPre.tiploc,
-                name: toPre.name,
-                crs: toPre.crs,
-              }
-            : null
-        }
-        initialDate={rawDate}
-        initialDelayRepayOnly={drOnly}
-      />
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
+      {lookup && !isSameStation ? (
+        <CollapsibleJourneyFinder {...finderProps} />
+      ) : (
+        <JourneyFinderForm variant="compact" {...finderProps} />
+      )}
 
       {!lookup || isSameStation ? (
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-8">
@@ -193,7 +198,7 @@ export default async function JourneyPage({
                 </Link>
               </div>
 
-              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
                 <Link
                   href={`/station/${encodeURIComponent(lookup.from.code)}`}
                   className="hover:text-[#003875] dark:hover:text-[#60A5FA]"
@@ -228,7 +233,7 @@ export default async function JourneyPage({
                   window: lookup.date ? undefined : window,
                   dr: drOnly,
                 })}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
                 Reverse direction
@@ -237,7 +242,7 @@ export default async function JourneyPage({
               {lookup.exactRouteSlug ? (
                 <Link
                   href={`/route/${lookup.exactRouteSlug}?window=${window}`}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[#003875] transition-colors hover:bg-[var(--bg-subtle)] dark:text-[#60A5FA]"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[#003875] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8 dark:text-[#60A5FA]"
                 >
                   <span>Full route profile</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -252,14 +257,14 @@ export default async function JourneyPage({
                     window: "7d",
                     dr: drOnly,
                   })}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#003875] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#003875] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:min-h-8 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
                 >
                   <span>Showing {lookup.date} · Show last 7 days</span>
                 </Link>
               ) : (
                 <nav
                   aria-label="Time window"
-                  className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+                  className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
                 >
                   {WINDOWS.map((w) => {
                     const active = w.id === window;
@@ -275,8 +280,8 @@ export default async function JourneyPage({
                         aria-current={active ? "page" : undefined}
                         className={
                           active
-                            ? "rounded-full bg-[#003875] px-3.5 py-1 text-xs font-semibold text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                            : "rounded-full px-3.5 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                            ? "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full bg-[#003875] px-2.5 py-1.5 text-xs font-semibold text-white sm:min-h-8 sm:px-3.5 sm:py-1 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                            : "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] sm:min-h-8 sm:px-3.5 sm:py-1"
                         }
                       >
                         {w.label}
@@ -289,7 +294,7 @@ export default async function JourneyPage({
           </div>
 
           {/* KPIs */}
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <MetricCard
               label="PPM Punctuality"
               value={`${lookup.summary.ppmPct.toFixed(1)}%`}

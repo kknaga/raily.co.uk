@@ -796,7 +796,7 @@ export function RandomRideClient({
       {toastMessage ? (
         <div
           aria-hidden="true"
-          className="fixed bottom-5 right-5 z-40 rounded-xl border border-[var(--border-subtle)] bg-[#0B1320] px-4 py-2.5 text-xs font-semibold text-white shadow-lg"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom,0px))] left-4 right-4 z-40 rounded-xl border border-[var(--border-subtle)] bg-[#0B1320] px-4 py-2.5 text-center text-xs font-semibold text-white shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:text-left"
         >
           {toastMessage}
         </div>
@@ -809,7 +809,7 @@ export function RandomRideClient({
           <div
             role="group"
             aria-label="Random ride mode"
-            className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1"
+            className="grid w-full grid-cols-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1 sm:inline-flex sm:w-auto"
           >
             <button
               type="button"
@@ -826,14 +826,14 @@ export function RandomRideClient({
                   liveOnly,
                 );
               }}
-              className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 sm:gap-2 sm:px-3.5 dark:focus-visible:outline-[#60A5FA] ${
                 mode === "any"
                   ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
-              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Anywhere in Britain</span>
+              <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Anywhere in Britain</span>
             </button>
             <button
               type="button"
@@ -850,14 +850,14 @@ export function RandomRideClient({
                   liveOnly,
                 );
               }}
-              className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 sm:gap-2 sm:px-3.5 dark:focus-visible:outline-[#60A5FA] ${
                 mode === "from"
                   ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
-              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>From a Station</span>
+              <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">From a Station</span>
             </button>
           </div>
 
@@ -1061,7 +1061,7 @@ export function RandomRideClient({
                             liveOnly,
                           );
                         }}
-                        className={`min-h-7 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                        className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-7 dark:focus-visible:outline-[#60A5FA] ${
                           active
                             ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
                             : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -1099,7 +1099,7 @@ export function RandomRideClient({
                             liveOnly,
                           );
                         }}
-                        className={`min-h-7 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                        className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-7 dark:focus-visible:outline-[#60A5FA] ${
                           active
                             ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
                             : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -1137,7 +1137,7 @@ export function RandomRideClient({
                             liveOnly,
                           );
                         }}
-                        className={`min-h-7 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                        className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-7 dark:focus-visible:outline-[#60A5FA] ${
                           active
                             ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
                             : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -1172,7 +1172,7 @@ export function RandomRideClient({
                         nextLive,
                       );
                     }}
-                    className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-8 dark:focus-visible:outline-[#60A5FA] ${
                       liveOnly
                         ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-[#0A0D12]"
                         : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -1194,7 +1194,7 @@ export function RandomRideClient({
                       spellCheck={false}
                       autoCapitalize="none"
                       aria-label="Randomiser seed"
-                      className="min-h-8 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                      className="min-h-10 min-w-0 flex-1 bg-transparent px-2.5 font-mono text-base text-[var(--text-primary)] focus:outline-none sm:min-h-8 sm:text-xs"
                     />
                     <button
                       type="button"
@@ -1204,7 +1204,7 @@ export function RandomRideClient({
                       }}
                       aria-label="Generate new seed"
                       title="New random seed"
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
                     >
                       <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -1213,7 +1213,7 @@ export function RandomRideClient({
                       onClick={handleCopySeed}
                       aria-label="Copy seed"
                       title="Copy seed"
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center border-l border-[var(--border-subtle)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
                     >
                       <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
