@@ -52,7 +52,10 @@ export default function AboutPage() {
         </ul>
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+      <section
+        id="methodology"
+        className="scroll-mt-20 space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7"
+      >
         <h2 className="font-serif text-xl font-semibold">
           2. Data Quality &amp; Record Validation
         </h2>

@@ -157,7 +157,40 @@ export function SiteHeader() {
   }, [pathname]);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)]">
+    <>
+      <div className="border-b border-white/10 bg-[#14181F] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)] text-[#E6E2D8] dark:bg-[#090B0F]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-1.5 text-[11px] leading-tight sm:px-6">
+          <p className="min-w-0 truncate text-[#C9CFD8]">
+            <span className="font-medium text-[#F2EFE9]">
+              Independent UK rail performance archive
+            </span>
+            <span className="hidden md:inline">
+              {" "}
+              · Live National Rail Darwin &amp; Network Rail Consist data
+            </span>
+          </p>
+          <nav
+            aria-label="About and methodology"
+            className="flex shrink-0 items-center gap-3 font-medium text-[#D6DCE5]"
+          >
+            <Link
+              href="/about"
+              className="transition-colors hover:text-white hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              About
+            </Link>
+            <span aria-hidden="true" className="h-2.5 w-px bg-white/20" />
+            <Link
+              href="/about#methodology"
+              className="transition-colors hover:text-white hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              Methodology
+            </Link>
+          </nav>
+        </div>
+      </div>
+
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
       <div className="rail-stripe" aria-hidden="true" />
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-14 sm:gap-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-6">
@@ -326,5 +359,6 @@ export function SiteHeader() {
         </div>
       </dialog>
     </header>
+    </>
   );
 }
