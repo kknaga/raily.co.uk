@@ -21,7 +21,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const profile = await getRouteProfile(slug, "30d");
+  const profile = await getRouteProfile(slug, "7d");
   if (!profile) {
     return { title: "Route Not Found" };
   }

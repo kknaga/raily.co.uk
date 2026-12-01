@@ -18,7 +18,7 @@ export async function generateMetadata({
   params: Promise<{ code: string }>;
 }): Promise<Metadata> {
   const { code } = await params;
-  const profile = await getStationProfile(code, "30d");
+  const profile = await getStationProfile(code, "7d");
   if (!profile) return { title: "Station Not Found" };
 
   const codeLabel = profile.station.crs ?? profile.station.tiploc;

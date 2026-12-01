@@ -19,7 +19,7 @@ export async function generateMetadata({
   params: Promise<{ toc: string }>;
 }): Promise<Metadata> {
   const { toc } = await params;
-  const profile = await getOperatorProfile(toc, "30d");
+  const profile = await getOperatorProfile(toc, "7d");
   if (!profile) return { title: "Operator Not Found" };
 
   const title = `${profile.operator.name} (${profile.operator.code}) Punctuality & Delays`;

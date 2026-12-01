@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { desc, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { routes } from "@/db/schema";
+import { cachedQuery } from "@/lib/cache";
 import { trainClassToSlug } from "@/lib/format";
 import { effectiveStationCrsSql } from "@/lib/queries/leaderboards";
 import { getTodayUkDateStr } from "@/lib/rail/operators";
@@ -11,6 +12,15 @@ import { absoluteUrl } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const today = getTodayUkDateStr();
+  return cachedQuery(
+    `sitemap:${today}`,
+    () => buildSitemap(today),
+    { ttlSec: 600, swrSec: 1200 },
+  );
+}
+
+async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
   const staticPaths = [
     "/",
     "/delays",
@@ -42,7 +52,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     });
   }
 
-  const today = getTodayUkDateStr();
   const crsExpr = effectiveStationCrsSql();
 
   try {

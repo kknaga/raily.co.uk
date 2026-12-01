@@ -36,6 +36,13 @@
       "when": 1795890954853,
       "tag": "0004_chemical_wild_child",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796144895712,
+      "tag": "0005_perpetual_shard",
+      "breakpoints": true
     }
   ]
 }

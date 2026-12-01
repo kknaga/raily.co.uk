@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { cachedQuery } from "@/lib/cache";
 import {
   computeDelayRepay,
   getTodayUkDateStr,
@@ -293,8 +294,25 @@ export async function getJourneyLookup({
   const fromCode = fromResolved.crs ?? fromResolved.tiploc;
   const toCode = toResolved.crs ?? toResolved.tiploc;
   const validDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : null;
-  const cutoff = getCutoffDateStr(window);
   const today = getTodayUkDateStr();
+
+  return cachedQuery(
+    `journey:${fromCode.toUpperCase()}:${toCode.toUpperCase()}:${validDate ?? window}:${today}`,
+    () => loadJourneyLookup(fromResolved, toResolved, fromCode, toCode, validDate, window, today),
+    { ttlSec: 60, swrSec: 180 },
+  );
+}
+
+async function loadJourneyLookup(
+  fromResolved: NonNullable<ReturnType<typeof resolveStationFromQuery>>,
+  toResolved: NonNullable<ReturnType<typeof resolveStationFromQuery>>,
+  fromCode: string,
+  toCode: string,
+  validDate: string | null,
+  window: TimeWindow,
+  today: string,
+): Promise<JourneyLookupResult | null> {
+  const cutoff = getCutoffDateStr(window);
 
   const fromTiplocs = getTiplocsForStationCode(fromCode);
   const toTiplocs = getTiplocsForStationCode(toCode);

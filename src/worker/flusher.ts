@@ -664,7 +664,7 @@ export async function flushBatchToDb(
 
   // Backfill any newly stored consist allocations onto matching recent service_runs
   if (batch.consists.length > 0 || validServices.length > 0) {
-    await backfillConsistAllocations(store);
+    await backfillConsistAllocations(store, { lookbackDays: 2 });
   }
 
   return {
@@ -705,7 +705,17 @@ function syncReturnedConsistRows(
 
 export async function backfillConsistAllocations(
   store?: TrainStateStore,
+  options?: { lookbackDays?: number },
 ): Promise<void> {
+  const lookbackDays = options?.lookbackDays;
+  const minServiceDate =
+    lookbackDays != null
+      ? addCalendarDays(getTodayUkDateStr(), -Math.max(0, lookbackDays))
+      : null;
+  const dateFilterSql = minServiceDate
+    ? sql`AND sr.service_date >= ${minServiceDate} AND ca.service_date >= ${minServiceDate}`
+    : sql``;
+
   const effectiveClassExpr = sql`COALESCE(ca.train_class, sr.train_class, '')`;
   const maxCarriagesExpr = sql`CASE
     WHEN sr.toc_code = 'ES' OR ${effectiveClassExpr} = 'Class 373' THEN 20
@@ -755,6 +765,7 @@ export async function backfillConsistAllocations(
       updated_at = NOW()
     FROM consist_allocations ca
     WHERE (ca.rid IS NULL OR ca.rid = sr.rid)
+      ${dateFilterSql}
       AND sr.service_date = ca.service_date
       AND sr.headcode = ca.headcode
       AND sr.origin_tiploc = ca.origin_tiploc
@@ -775,6 +786,7 @@ export async function backfillConsistAllocations(
     SET rid = sr.rid
     FROM service_runs sr
     WHERE ca.rid IS NULL
+      ${dateFilterSql}
       AND sr.service_date = ca.service_date
       AND sr.headcode = ca.headcode
       AND sr.origin_tiploc = ca.origin_tiploc
@@ -809,6 +821,7 @@ export async function backfillConsistAllocations(
       updated_at = NOW()
     FROM consist_allocations ca
     WHERE ca.rid IS NULL
+      ${dateFilterSql}
       AND sr.service_date = ca.service_date
       AND sr.headcode = ca.headcode
       AND (sr.origin_tiploc = ca.origin_tiploc OR sr.dest_tiploc = ca.dest_tiploc)
@@ -826,6 +839,7 @@ export async function backfillConsistAllocations(
     SET rid = sr.rid
     FROM service_runs sr
     WHERE ca.rid IS NULL
+      ${dateFilterSql}
       AND sr.service_date = ca.service_date
       AND sr.headcode = ca.headcode
       AND (sr.origin_tiploc = ca.origin_tiploc OR sr.dest_tiploc = ca.dest_tiploc)

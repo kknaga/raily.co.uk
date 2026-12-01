@@ -24,11 +24,12 @@ import {
   getLastDataUpdatedAt,
   getLatestDisruptions,
   getLiveLoadingServices,
-  getNetworkRecords,
+  getMostDelayedServices,
   getNetworkSummary,
   getOperatorLeaderboard,
   getRouteLeaderboard,
   getStationFrequencyLeaderboard,
+  getTrainSizeLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
 import { isFutureService } from "@/lib/rail/operators";
@@ -45,7 +46,8 @@ export default async function HomePage({
 
   const [
     summary,
-    records,
+    worstDelayedServices,
+    biggestTrains,
     latestDisruptions,
     lastUpdatedIso,
     delayedRoutes,
@@ -58,7 +60,8 @@ export default async function HomePage({
     busiestStations,
   ] = await Promise.all([
     getNetworkSummary(window),
-    getNetworkRecords(window),
+    getMostDelayedServices(window, 1),
+    getTrainSizeLeaderboard(window, "biggest", 1),
     getLatestDisruptions(6),
     getLastDataUpdatedAt(),
     getRouteLeaderboard(window, "delayed_count", 5),
@@ -70,6 +73,64 @@ export default async function HomePage({
     getLiveLoadingServices(4),
     getStationFrequencyLeaderboard(window, "busiest", 6),
   ]);
+
+  const topDelay = worstDelayedServices[0];
+  const topDr = delayRepayRoutes[0];
+  const topLong = longestJourneys[0];
+  const topBig = biggestTrains[0];
+  const topStation = busiestStations[0];
+  const records = {
+    worstDelay: topDelay
+      ? {
+          rid: topDelay.rid,
+          originName: topDelay.originName,
+          destName: topDelay.destName,
+          delayMin: topDelay.delayMin,
+          operatorShortName: topDelay.operatorShortName,
+          serviceDate: topDelay.serviceDate,
+        }
+      : null,
+    mostClaimableRoute:
+      topDr && topDr.drEligibleRuns > 0
+        ? {
+            slug: topDr.slug,
+            originName: topDr.originName,
+            destName: topDr.destName,
+            drEligibleRuns: topDr.drEligibleRuns,
+            drEligiblePct: Number(
+              (
+                (topDr.drEligibleRuns / Math.max(topDr.evaluatedRuns, 1)) *
+                100
+              ).toFixed(1),
+            ),
+          }
+        : null,
+    longestJourney: topLong
+      ? {
+          slug: topLong.slug,
+          originName: topLong.originName,
+          destName: topLong.destName,
+          avgDurationMin: topLong.avgDurationMin,
+        }
+      : null,
+    biggestTrain: topBig
+      ? {
+          rid: topBig.rid,
+          originName: topBig.originName,
+          destName: topBig.destName,
+          carriageCount: topBig.carriageCount,
+          totalSeats: topBig.totalSeats,
+          trainClass: topBig.trainClass,
+        }
+      : null,
+    busiestStation: topStation
+      ? {
+          code: topStation.crs ?? topStation.tiploc,
+          stationName: topStation.stationName,
+          avgCallsPerDay: topStation.avgCallsPerDay,
+        }
+      : null,
+  };
 
   const updatedLabel = formatRelativeTime(lastUpdatedIso);
 

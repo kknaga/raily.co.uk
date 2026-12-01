@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { cachedQuery } from "@/lib/cache";
 import { trainClassToSlug } from "@/lib/format";
 import {
   EXCLUDED_TOC_CODES,
@@ -25,9 +26,21 @@ export async function searchRailEntities(
 ): Promise<SearchResultItem[]> {
   const q = rawQuery.trim();
   if (q.length < 2) return [];
-
-  const results: SearchResultItem[] = [];
   const qLower = q.toLowerCase();
+  const today = getTodayUkDateStr();
+  return cachedQuery(
+    `search:${qLower}:${today}`,
+    () => loadSearchRailEntities(q, qLower, today),
+    { ttlSec: 60, swrSec: 180 },
+  );
+}
+
+async function loadSearchRailEntities(
+  q: string,
+  qLower: string,
+  today: string,
+): Promise<SearchResultItem[]> {
+  const results: SearchResultItem[] = [];
 
   // 1. Operators (in-memory, instant)
   for (const op of getCanonicalOperators()) {
@@ -48,7 +61,6 @@ export async function searchRailEntities(
   }
 
   // 2. Routes, trains, and rolling stock classes from DB
-  const today = getTodayUkDateStr();
   const excludedTocs = sql.join(
     EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
     sql`, `,

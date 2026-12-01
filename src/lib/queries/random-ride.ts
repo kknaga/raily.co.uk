@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { StationOption } from "@/components/StationCombobox";
 import { db } from "@/db";
+import { cachedQuery } from "@/lib/cache";
 import {
   computeRollupMetrics,
   effectiveStationCrsSql,
@@ -268,21 +269,29 @@ export async function getRandomRidePool({
 
   const cutoff = getCutoffDateStr("30d");
   const today = getTodayUkDateStr();
-  const recentStopCutoff = offsetUkDateStr(-13);
-  const excludedTocs = sqlExcludedTocs();
-  const effectiveOriginCrs = effectiveStationCrsSql(
-    sql`r.origin_tiploc`,
-    sql`r.origin_crs`,
-  );
-  const effectiveDestCrs = effectiveStationCrsSql(
-    sql`r.dest_tiploc`,
-    sql`r.dest_crs`,
-  );
+  const originKey =
+    normalizedMode === "from" && resolvedOrigin
+      ? (resolvedOrigin.crs ?? resolvedOrigin.tiploc).toUpperCase()
+      : "any";
 
-  let liveCandidates: RandomRideCandidate[] = [];
+  const liveCandidates = await cachedQuery(
+    `random-ride:live:${normalizedMode}:${originKey}:${today}`,
+    async (): Promise<RandomRideCandidate[]> => {
+      const recentStopCutoff = offsetUkDateStr(-13);
+      const excludedTocs = sqlExcludedTocs();
+      const effectiveOriginCrs = effectiveStationCrsSql(
+        sql`r.origin_tiploc`,
+        sql`r.origin_crs`,
+      );
+      const effectiveDestCrs = effectiveStationCrsSql(
+        sql`r.dest_tiploc`,
+        sql`r.dest_crs`,
+      );
 
-  try {
-    if (normalizedMode === "any") {
+      let result: RandomRideCandidate[] = [];
+
+      try {
+        if (normalizedMode === "any") {
       const res = await db.execute(sql`
         WITH route_totals AS (
           SELECT
@@ -380,7 +389,7 @@ export async function getRandomRidePool({
         }
       }
 
-      liveCandidates = [...directLive, ...multiLive];
+      result = [...directLive, ...multiLive];
     } else if (resolvedOrigin) {
       const fromCode = resolvedOrigin.crs ?? resolvedOrigin.tiploc;
       const fromTiplocs = getTiplocsForStationCode(fromCode);
@@ -636,11 +645,15 @@ export async function getRandomRidePool({
         }
       }
 
-      liveCandidates = [...directList, ...Array.from(multiByDest.values())];
+      result = [...directList, ...Array.from(multiByDest.values())];
     }
   } catch {
-    liveCandidates = [];
+    result = [];
   }
+  return result;
+    },
+    { ttlSec: 120, swrSec: 300 },
+  );
 
   const liveFiltered = filterRideCandidates(liveCandidates, {
     duration,

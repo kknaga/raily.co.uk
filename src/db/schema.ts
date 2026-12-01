@@ -45,6 +45,7 @@ export const routes = pgTable(
       table.destTiploc,
     ),
     uniqueIndex("routes_slug_idx").on(table.slug),
+    index("routes_dest_tiploc_idx").on(table.destTiploc),
   ],
 );
 
@@ -111,6 +112,11 @@ export const serviceRuns = pgTable(
       table.trainClass,
       table.serviceDate,
     ),
+    index("service_runs_date_delay_idx").on(table.serviceDate, table.delayMin),
+    index("service_runs_date_carriage_idx").on(
+      table.serviceDate,
+      table.carriageCount,
+    ),
     index("service_runs_loading_idx").on(table.liveLoadingUpdatedAt),
   ],
 );
@@ -176,6 +182,10 @@ export const consistAllocations = pgTable(
   (table) => [
     uniqueIndex("consist_allocations_key_idx").on(table.allocationKey),
     index("consist_allocations_date_idx").on(table.serviceDate),
+    index("consist_allocations_date_headcode_idx").on(
+      table.serviceDate,
+      table.headcode,
+    ),
     index("consist_allocations_rid_idx").on(table.rid),
     index("consist_allocations_class_idx").on(
       table.trainClass,
