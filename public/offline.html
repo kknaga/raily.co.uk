@@ -21,25 +21,48 @@
       max-width: 420px;
       border: 1px solid #1E293B;
       border-radius: 16px;
-      padding: 28px 24px;
-      background: #111827;
+      padding: 32px 24px 28px;
+      background: #121720;
     }
-    h1 { margin: 0 0 8px; font-size: 20px; }
-    p { margin: 0 0 20px; color: #94A3B8; font-size: 14px; line-height: 1.5; }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+    h1 { margin: 0 0 8px; font-size: 20px; letter-spacing: -0.02em; }
+    p { margin: 0 0 22px; color: #94A3B8; font-size: 14px; line-height: 1.5; }
     button {
       appearance: none;
       border: 0;
-      border-radius: 8px;
+      border-radius: 10px;
       background: #003875;
       color: #FFFFFF;
       font-weight: 600;
-      padding: 10px 18px;
+      font-size: 14px;
+      padding: 10px 20px;
       cursor: pointer;
     }
+    button:hover { background: #004B9C; }
   </style>
 </head>
 <body>
   <main class="card">
+    <div class="brand" aria-hidden="true">
+      <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
+        <defs>
+          <linearGradient id="offlineBadge" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#004B9C"/>
+            <stop offset="100%" stop-color="#002D62"/>
+          </linearGradient>
+        </defs>
+        <rect width="48" height="48" rx="11.5" fill="url(#offlineBadge)"/>
+        <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="10.75" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+        <path d="M9.2 38.8V25.2A16 16 0 0 1 25.2 9.2H38.8L36.8 14H25.2A11.2 11.2 0 0 0 14 25.2V38.8Z" fill="#FFFFFF"/>
+        <path d="M17.4 38.8V25.2A7.8 7.8 0 0 1 25.2 17.4H35.4L33.4 22.2H25.2A3 3 0 0 0 22.2 25.2V38.8Z" fill="#FFFFFF"/>
+        <circle cx="33.2" cy="33.2" r="5" fill="#FF5E63"/>
+      </svg>
+    </div>
     <h1>You are offline</h1>
     <p>raily.co.uk requires an internet connection to fetch live UK rail delays, cancellations, and punctuality statistics.</p>
     <button type="button" onclick="window.location.reload()">Try again</button>

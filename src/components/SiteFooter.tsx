@@ -1,15 +1,25 @@
 import Link from "next/link";
+import { RailyLogo } from "./RailyLogo";
 
 export function SiteFooter() {
   return (
     <footer className="mt-20 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       <div className="mx-auto max-w-6xl space-y-5 px-4 py-10 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-            <span className="inline-block h-2 w-2 rounded-full bg-[#003875] dark:bg-[#60A5FA]" />
-            <span>raily.co.uk</span>
-            <span className="font-normal text-[var(--text-muted)]">
-              | UK Rail Statistics
+          <div className="flex items-center gap-3 text-sm text-[var(--text-primary)]">
+            <Link
+              href="/"
+              aria-label="raily.co.uk — Home"
+              className="inline-flex shrink-0 items-center rounded-md transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
+            >
+              <RailyLogo variant="full" size="sm" decorative />
+            </Link>
+            <span
+              className="h-3.5 w-px bg-[var(--border-subtle)]"
+              aria-hidden="true"
+            />
+            <span className="text-xs font-medium text-[var(--text-muted)]">
+              UK Rail Statistics
             </span>
           </div>
           <nav

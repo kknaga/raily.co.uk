@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Dices } from "lucide-react";
+import { RailyLogo } from "./RailyLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
 const NAV_ITEMS: Array<{ href: string; label: string; isFun?: boolean }> = [
@@ -21,20 +22,10 @@ export function SiteHeader() {
         <div className="flex items-center gap-5">
           <Link
             href="/"
-            className="inline-flex shrink-0 items-center gap-2.5 text-[var(--text-primary)] transition-opacity hover:opacity-80"
+            aria-label="raily.co.uk — Home"
+            className="inline-flex shrink-0 items-center rounded-lg py-0.5 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/logo.svg"
-              alt="raily.co.uk"
-              width={28}
-              height={28}
-              className="h-7 w-7 shrink-0"
-            />
-            <span className="font-brand text-[18px] font-bold tracking-[-0.03em]">
-              raily
-              <span className="text-[#003875] dark:text-[#60A5FA]">.co.uk</span>
-            </span>
+            <RailyLogo variant="full" size="md" decorative />
           </Link>
 
           <nav

@@ -1,18 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Space_Grotesk } from "next/font/google";
 import { PwaRegister } from "@/components/PwaRegister";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { getAdSenseClient } from "@/lib/adsense";
 import { SITE_URL } from "@/lib/seo";
 import "./globals.css";
-
-const brandFont = Space_Grotesk({
-  subsets: ["latin"],
-  weight: ["600", "700"],
-  variable: "--font-brand",
-  display: "swap",
-});
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -88,7 +80,6 @@ export default function RootLayout({
   return (
     <html
       lang="en-GB"
-      className={brandFont.variable}
       suppressHydrationWarning
     >
       <head>

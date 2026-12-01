@@ -1,7 +1,8 @@
-const CACHE_NAME = "raily-static-v1";
+const CACHE_NAME = "raily-static-v2";
 const STATIC_ASSETS = [
   "/offline.html",
   "/logo.svg",
+  "/logo-full.svg",
   "/favicon.ico",
   "/apple-touch-icon.png",
   "/icons/icon-192x192.png",
@@ -53,6 +54,7 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith("/icons/") ||
     url.pathname === "/logo.svg" ||
+    url.pathname === "/logo-full.svg" ||
     url.pathname === "/favicon.ico" ||
     url.pathname === "/apple-touch-icon.png"
   ) {

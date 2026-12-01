@@ -93,10 +93,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.font-brand {
-  font-family: var(--font-brand), ui-sans-serif, system-ui, sans-serif;
-}
-
 .sr-only-status {
   position: absolute;
   inline-size: 1px;
