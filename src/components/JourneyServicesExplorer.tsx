@@ -87,7 +87,7 @@ export function JourneyServicesExplorer({
         <div>
           <Link
             href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-semibold text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
           >
             {formatTimeHm(r.scheduledDeparture)}
           </Link>
@@ -216,7 +216,7 @@ export function JourneyServicesExplorer({
               href={r.claimUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[11px] font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="text-[11px] font-semibold text-[var(--rail-blue)] hover:underline"
             >
               Claim with {r.operatorShortName} →
             </a>
@@ -240,8 +240,8 @@ export function JourneyServicesExplorer({
                 aria-pressed={active}
                 className={
                   active
-                    ? "inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#003875] px-3.5 py-1.5 text-xs font-semibold text-white sm:min-h-8 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                    : "inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] sm:min-h-8"
+                    ? "inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--rail-blue)] bg-[var(--rail-blue)] px-3.5 py-1.5 text-xs font-semibold text-[var(--on-rail-blue)] sm:min-h-8"
+                    : "inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-8"
                 }
               >
                 <span>{tab.label}</span>
@@ -263,7 +263,7 @@ export function JourneyServicesExplorer({
               id="journey-operator-filter"
               value={operatorFilter}
               onChange={(e) => setOperatorFilter(e.target.value)}
-              className="min-h-10 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-base font-medium text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 sm:text-xs dark:focus-visible:outline-[#60A5FA]"
+              className="min-h-10 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1 text-base font-medium text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9 sm:text-xs"
             >
               <option value="ALL">All operators</option>
               {operatorOptions.map(([code, name]) => (

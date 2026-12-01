@@ -18,7 +18,7 @@ export function WindowTabs({
   return (
     <nav
       aria-label="Time window"
-      className="grid w-full grid-cols-4 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 sm:inline-flex sm:w-auto"
+      className="grid w-full grid-cols-4 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 sm:inline-flex sm:w-auto"
     >
       {WINDOWS.map((w) => {
         const active = w.id === current;
@@ -29,8 +29,8 @@ export function WindowTabs({
             aria-current={active ? "page" : undefined}
             className={
               active
-                ? "inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-full bg-[#003875] px-2 py-1 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-8 sm:px-3.5 dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
-                : "inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-8 sm:px-3.5 dark:focus-visible:outline-[#60A5FA]"
+                ? "inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-[2px] bg-[var(--rail-blue)] px-2.5 py-1 text-xs font-semibold text-[var(--on-rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-7 sm:px-3"
+                : "inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-[2px] px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-7 sm:px-3"
             }
           >
             {w.label}

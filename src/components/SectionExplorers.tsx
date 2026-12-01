@@ -169,7 +169,7 @@ export function DelaysExplorer({
       />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Most Delayed Routes
         </h2>
         <RouteLeaderboardTable
@@ -183,7 +183,7 @@ export function DelaysExplorer({
       {midSlot}
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Highest Single-Service Delays
         </h2>
         <DelayedServicesTable
@@ -284,7 +284,7 @@ export function CancellationsExplorer({
       />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Operators by Cancellation Rate
         </h2>
         <OperatorLeaderboardTable
@@ -296,7 +296,7 @@ export function CancellationsExplorer({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Routes by Cancellation Rate
         </h2>
         <RouteLeaderboardTable
@@ -396,7 +396,7 @@ export function DelayRepayExplorer({
       />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Routes by Delay Repay Eligible Services
         </h2>
         <RouteLeaderboardTable
@@ -408,7 +408,7 @@ export function DelayRepayExplorer({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Operators by Eligible Claims
         </h2>
         <OperatorLeaderboardTable
@@ -497,7 +497,7 @@ export function OperatorsExplorer({
       />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Live Operator Performance Scorecard
         </h2>
         <OperatorLeaderboardTable
@@ -509,11 +509,11 @@ export function OperatorsExplorer({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           UK Operator Delay Repay Directory
         </h2>
         {filteredDirectory.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-10 text-center text-sm text-[var(--text-muted)]">
+          <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-10 text-center text-sm text-[var(--text-muted)]">
             No operators matched your filters.
           </div>
         ) : (
@@ -521,14 +521,14 @@ export function OperatorsExplorer({
             {filteredDirectory.map((op) => (
               <div
                 key={op.code}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5"
+                className="flex items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <OperatorLogo tocCode={op.code} size="sm" />
                   <div className="min-w-0">
                     <Link
                       href={`/operator/${op.code}`}
-                      className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:text-[#003875] hover:underline dark:hover:text-[#60A5FA]"
+                      className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline"
                     >
                       {op.name}
                     </Link>
@@ -541,7 +541,7 @@ export function OperatorsExplorer({
                   href={op.claimUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="shrink-0 rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  className="shrink-0 rounded-[2px] border border-[var(--border-control)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--rail-blue)] hover:text-[var(--rail-blue)]"
                 >
                   Claim
                 </a>
@@ -656,7 +656,7 @@ export function JourneysExplorer({
       />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Longest Direct Rail Journeys
         </h2>
         <JourneyDurationTable
@@ -668,7 +668,7 @@ export function JourneysExplorer({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Shortest Direct Rail Journeys
         </h2>
         <JourneyDurationTable
@@ -814,7 +814,7 @@ export function TrainsExplorer({
 
       <section className="space-y-4">
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold tracking-tight">
+          <h2 className="font-serif text-xl font-semibold tracking-tight">
             Rolling Stock Class Reliability
           </h2>
           <p className="text-xs text-[var(--text-muted)]">
@@ -834,7 +834,7 @@ export function TrainsExplorer({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Biggest Trains (Carriages &amp; Seating Capacity)
         </h2>
         <TrainSizeTable
@@ -846,7 +846,7 @@ export function TrainsExplorer({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Smallest Trains
         </h2>
         <TrainSizeTable
@@ -918,8 +918,8 @@ export function CrowdingExplorer({
               aria-pressed={toc === "ALL"}
               className={
                 toc === "ALL"
-                  ? "inline-flex min-h-9 items-center rounded-full bg-[#003875] px-3 py-1 font-semibold text-white sm:min-h-8 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                  : "inline-flex min-h-9 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-8"
+                  ? "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--rail-blue)] bg-[var(--rail-blue)] px-3 py-1 font-semibold text-[var(--on-rail-blue)] sm:min-h-8"
+                  : "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-8"
               }
             >
               All ({rows.length})
@@ -934,8 +934,8 @@ export function CrowdingExplorer({
                   aria-pressed={active}
                   className={
                     active
-                      ? "inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#003875] py-0.5 pl-1.5 pr-2.5 font-semibold text-white sm:min-h-8 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                      : "inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] py-0.5 pl-1.5 pr-2.5 text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-8 dark:hover:border-[#60A5FA]/40"
+                      ? "inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border border-[var(--rail-blue)] bg-[var(--rail-blue)] py-0.5 pl-1.5 pr-2.5 font-semibold text-[var(--on-rail-blue)] sm:min-h-8"
+                      : "inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] py-0.5 pl-1.5 pr-2.5 text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-8"
                   }
                 >
                   <OperatorLogo tocCode={op.code} size="xs" />
@@ -1046,7 +1046,7 @@ export function StationsExplorer({
       />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Busiest Stations (Trains per Day)
         </h2>
         <StationFrequencyTable
@@ -1058,7 +1058,7 @@ export function StationsExplorer({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Quietest Tracked Stations
         </h2>
         <StationFrequencyTable
@@ -1169,7 +1169,7 @@ export function PunctualityExplorer({
       />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Operators by PPM Punctuality
         </h2>
         <OperatorLeaderboardTable
@@ -1181,7 +1181,7 @@ export function PunctualityExplorer({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Most Punctual Routes
         </h2>
         <RouteLeaderboardTable

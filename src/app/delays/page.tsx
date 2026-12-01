@@ -43,9 +43,9 @@ export default async function DelaysPage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
             Most Delayed Routes &amp; Services
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
@@ -56,7 +56,7 @@ export default async function DelaysPage({
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
             href="/journey"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[#003875] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8 dark:text-[#60A5FA]"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--rail-blue)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
           >
             <span>Check a specific journey</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

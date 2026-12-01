@@ -108,7 +108,7 @@ export function RandomRideArena({
   return (
     <section
       aria-label="Random Ride Departure Board"
-      className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm"
+      className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm"
     >
       {/* Departure Board Status Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#0B1320] px-4 py-3 text-slate-100 sm:px-6">
@@ -136,7 +136,7 @@ export function RandomRideArena({
             <button
               type="button"
               onClick={onSkipToReveal}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 sm:hidden"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-[2px] border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-slate-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 sm:hidden"
             >
               <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Skip</span>
@@ -152,7 +152,7 @@ export function RandomRideArena({
             <button
               type="button"
               onClick={onPrevManualStep}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
             >
               <span>← Back</span>
             </button>
@@ -162,7 +162,7 @@ export function RandomRideArena({
             <button
               type="button"
               onClick={onReplaySeed}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Replay Seed</span>
@@ -176,11 +176,11 @@ export function RandomRideArena({
               type="button"
               onClick={onStartRoll}
               disabled={!canRoll}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-[3px] bg-[var(--rail-blue)] px-6 py-2.5 text-sm font-semibold text-[var(--on-rail-blue)] shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
             >
               <Dices className="h-4 w-4" aria-hidden="true" />
               <span>Pick My Random Ride</span>
-              <kbd className="hidden rounded border border-white/25 bg-black/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold sm:inline-block dark:border-black/20 dark:bg-black/10">
+              <kbd className="hidden rounded-[2px] border border-current/25 bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold sm:inline-block">
                 Space
               </kbd>
             </button>
@@ -190,13 +190,13 @@ export function RandomRideArena({
             <button
               type="button"
               onClick={onNextManualStep}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:w-auto dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-[3px] bg-[var(--rail-blue)] px-6 py-2.5 text-sm font-semibold text-[var(--on-rail-blue)] shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:w-auto"
             >
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               <span>
                 {isShowdown ? "Lock Final Train" : "Cancel Next Route"}
               </span>
-              <kbd className="hidden rounded border border-white/25 bg-black/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold sm:inline-block dark:border-black/20 dark:bg-black/10">
+              <kbd className="hidden rounded-[2px] border border-current/25 bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold sm:inline-block">
                 Space
               </kbd>
             </button>
@@ -206,11 +206,11 @@ export function RandomRideArena({
             <button
               type="button"
               onClick={onSkipToReveal}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:w-auto dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-[3px] bg-[var(--rail-blue)] px-6 py-2.5 text-sm font-semibold text-[var(--on-rail-blue)] shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:w-auto"
             >
               <SkipForward className="h-4 w-4" aria-hidden="true" />
               <span>Skip to Destination</span>
-              <kbd className="hidden rounded border border-white/25 bg-black/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold sm:inline-block dark:border-black/20 dark:bg-black/10">
+              <kbd className="hidden rounded-[2px] border border-current/25 bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold sm:inline-block">
                 Space
               </kbd>
             </button>
@@ -221,11 +221,11 @@ export function RandomRideArena({
               type="button"
               onClick={onStartRoll}
               disabled={!canRoll}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl bg-[#003875] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-[3px] bg-[var(--rail-blue)] px-6 py-2.5 text-sm font-semibold text-[var(--on-rail-blue)] shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
             >
               <Dices className="h-4 w-4" aria-hidden="true" />
               <span>Roll Another Ride</span>
-              <kbd className="hidden rounded border border-white/25 bg-black/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold sm:inline-block dark:border-black/20 dark:bg-black/10">
+              <kbd className="hidden rounded-[2px] border border-current/25 bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold sm:inline-block">
                 Space
               </kbd>
             </button>
@@ -237,7 +237,7 @@ export function RandomRideArena({
             <button
               type="button"
               onClick={onSkipToReveal}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
             >
               <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Skip</span>
@@ -248,7 +248,7 @@ export function RandomRideArena({
             <button
               type="button"
               onClick={onShareRide}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
             >
               <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Share Ride</span>
@@ -267,7 +267,7 @@ export function RandomRideArena({
                 <Compass className="h-7 w-7" aria-hidden="true" />
               </div>
               <div className="max-w-md space-y-1.5">
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
                   {mode === "from" && !originName
                     ? "Choose a starting station above"
                     : liveOnly
@@ -289,7 +289,7 @@ export function RandomRideArena({
                   <button
                     type="button"
                     onClick={onDisableLiveOnly}
-                    className="inline-flex min-h-10 items-center rounded-xl bg-[#003875] px-4 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                    className="inline-flex min-h-10 items-center rounded-[3px] bg-[var(--rail-blue)] px-4 text-xs font-semibold text-[var(--on-rail-blue)] hover:opacity-90"
                   >
                     Include all routes (turn off Live only)
                   </button>
@@ -297,7 +297,7 @@ export function RandomRideArena({
                 <button
                   type="button"
                   onClick={onResetFilters}
-                  className="inline-flex min-h-10 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                  className="inline-flex min-h-10 items-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                 >
                   Reset filters
                 </button>
@@ -305,7 +305,7 @@ export function RandomRideArena({
                   <button
                     type="button"
                     onClick={onSwitchToAny}
-                    className="inline-flex min-h-10 items-center rounded-xl bg-[#003875] px-4 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                    className="inline-flex min-h-10 items-center rounded-[3px] bg-[var(--rail-blue)] px-4 text-xs font-semibold text-[var(--on-rail-blue)] hover:opacity-90"
                   >
                     Switch to Anywhere in Britain
                   </button>
@@ -317,24 +317,24 @@ export function RandomRideArena({
               type="button"
               onClick={onStartRoll}
               disabled={!canRoll}
-              className="group flex min-h-[360px] w-full flex-col items-center justify-center gap-5 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-page)]/60 p-6 text-center transition-colors hover:border-[#003875]/45 hover:bg-[var(--bg-subtle)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:hover:border-[#60A5FA]/45 dark:focus-visible:outline-[#60A5FA]"
+              className="group flex min-h-[360px] w-full flex-col items-center justify-center gap-5 rounded-[3px] border border-dashed border-[var(--border-control)] bg-[var(--bg-page)]/60 p-6 text-center transition-colors hover:border-[var(--rail-blue)] hover:bg-[var(--bg-subtle)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
             >
               <div className="relative flex h-24 w-24 items-center justify-center">
                 <span
                   aria-hidden="true"
-                  className="rail-radar-ring-outer absolute inset-0 rounded-full border border-dashed border-[#003875]/45 dark:border-[#60A5FA]/45"
+                  className="rail-radar-ring-outer absolute inset-0 rounded-full border border-dashed border-[var(--rail-blue)]/45"
                 />
                 <span
                   aria-hidden="true"
-                  className="rail-radar-ring-inner absolute inset-2.5 rounded-full border border-dotted border-amber-500/60"
+                  className="rail-radar-ring-inner absolute inset-2.5 rounded-full border border-dotted border-[var(--signal-amber)]/60"
                 />
-                <span className="relative flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[#003875] shadow-sm transition-transform group-hover:scale-105 dark:text-[#60A5FA]">
+                <span className="relative flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--rail-blue)] shadow-sm transition-transform group-hover:scale-105">
                   <TrainFront className="h-7 w-7" aria-hidden="true" />
                 </span>
               </div>
 
               <div className="space-y-1.5">
-                <p className="text-base font-semibold text-[var(--text-primary)] sm:text-lg">
+                <p className="font-serif text-lg font-semibold text-[var(--text-primary)] sm:text-xl">
                   {mode === "from" && originName
                     ? `Random rail ride from ${originName}`
                     : "Random rail ride across Great Britain"}
@@ -347,7 +347,7 @@ export function RandomRideArena({
                 </p>
               </div>
 
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)]">
                 <span className="sm:hidden">Tap anywhere here to dispatch</span>
                 <span className="hidden sm:inline">
                   Press Space or click anywhere here to dispatch
@@ -380,7 +380,7 @@ export function RandomRideArena({
                 return (
                   <div className="flex flex-col items-center gap-5 py-4">
                     <div className="text-center">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8102E] px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-white dark:bg-[#F87171] dark:text-[#0A0D12]">
+                      <span className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--signal-crimson)] px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-white dark:text-[#0D131A]">
                         Final Call · Platform Showdown
                       </span>
                       <p className="mt-2 text-xs font-medium text-[var(--text-muted)]">
@@ -402,7 +402,7 @@ export function RandomRideArena({
                         aria-hidden="true"
                         className="flex items-center justify-center"
                       >
-                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] font-mono text-xs font-bold text-[var(--text-primary)]">
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] font-mono text-xs font-bold text-[var(--text-primary)]">
                           VS
                         </span>
                       </div>
@@ -446,9 +446,9 @@ export function RandomRideArena({
         {/* STAGE 3: BOARDING PASS REVEAL */}
         {isFinalStage && winner ? (
           <div className="rail-ticket-reveal mx-auto max-w-3xl space-y-5">
-            <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-page)] shadow-sm">
+            <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] shadow-sm">
               {/* Ticket Top Band */}
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#003875] px-5 py-3 text-white dark:bg-[#172C4B]">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0C3B66] px-5 py-3 text-white dark:bg-[#172C4B]">
                 <div className="flex items-center gap-2">
                   <TrainFront className="h-4 w-4 text-amber-300" aria-hidden="true" />
                   <span className="font-mono text-xs font-bold uppercase tracking-wider">
@@ -456,13 +456,13 @@ export function RandomRideArena({
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white">
+                  <span className="rounded-[2px] bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white">
                     {winner.changes > 0
                       ? `${winner.changes} change${winner.viaNames[0] ? ` via ${winner.viaNames[0]}` : ""}`
                       : "Direct"}
                   </span>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    className={`rounded-[2px] px-2.5 py-0.5 text-[11px] font-semibold ${
                       winner.isLive
                         ? "bg-emerald-400/20 text-emerald-200"
                         : "bg-white/10 text-white/85"
@@ -478,27 +478,27 @@ export function RandomRideArena({
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="grid flex-1 gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
                     <div>
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      <p className="editorial-kicker">
                         Departing
                       </p>
-                      <p className="mt-0.5 text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+                      <p className="mt-0.5 font-serif text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
                         {winner.originName}
                       </p>
-                      <span className="mt-1 inline-block rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-bold text-[#003875] dark:text-[#60A5FA]">
+                      <span className="crs-plate mt-1">
                         {winner.originCode}
                       </span>
                     </div>
 
                     <div className="flex flex-col items-start gap-1 sm:items-center sm:px-3">
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 font-mono text-xs font-semibold text-[var(--text-primary)]">
+                      <span className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 font-mono text-xs font-semibold text-[var(--text-primary)]">
                         {winner.changes > 0 ? (
                           <GitBranch
-                            className="h-3.5 w-3.5 text-[#003875] dark:text-[#60A5FA]"
+                            className="h-3.5 w-3.5 text-[var(--rail-blue)]"
                             aria-hidden="true"
                           />
                         ) : (
                           <Clock
-                            className="h-3.5 w-3.5 text-[#003875] dark:text-[#60A5FA]"
+                            className="h-3.5 w-3.5 text-[var(--rail-blue)]"
                             aria-hidden="true"
                           />
                         )}
@@ -518,13 +518,13 @@ export function RandomRideArena({
                     </div>
 
                     <div className="sm:text-right">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      <p className="editorial-kicker">
                         Destination
                       </p>
-                      <p className="mt-0.5 text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+                      <p className="mt-0.5 font-serif text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
                         {winner.destName}
                       </p>
-                      <span className="mt-1 inline-block rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-bold text-[#003875] dark:text-[#60A5FA]">
+                      <span className="crs-plate mt-1">
                         {winner.destCode}
                       </span>
                     </div>
@@ -537,7 +537,7 @@ export function RandomRideArena({
 
                 {/* Multi-leg Journey Itinerary */}
                 {winner.legs.length > 1 ? (
-                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                  <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
                     <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Multi-Leg Itinerary</span>
@@ -546,15 +546,15 @@ export function RandomRideArena({
                       {winner.legs.map((leg, idx) => (
                         <li key={`${leg.originCode}-${leg.destCode}-${idx}`}>
                           {idx > 0 ? (
-                            <div className="mb-2.5 flex items-center gap-2 pl-2 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            <div className="mb-2.5 flex items-center gap-2 pl-2 text-[11px] font-medium text-[var(--signal-amber)]">
                               <span
                                 aria-hidden="true"
-                                className="h-2 w-2 rounded-full bg-amber-500"
+                                className="h-2 w-2 rounded-full bg-[var(--signal-amber)]"
                               />
                               <span>Change trains at {leg.originName}</span>
                             </div>
                           ) : null}
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-2 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-2 text-xs">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-mono text-[10px] font-bold uppercase text-[var(--text-muted)]">
                                 Leg {idx + 1}
@@ -573,7 +573,7 @@ export function RandomRideArena({
                             </div>
                             <Link
                               href={`/journey?from=${encodeURIComponent(leg.originCode)}&to=${encodeURIComponent(leg.destCode)}`}
-                              className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                              className="font-semibold text-[var(--rail-blue)] hover:underline"
                             >
                               Check leg →
                             </Link>
@@ -587,14 +587,14 @@ export function RandomRideArena({
                 {/* Perforated Ticket Divider */}
                 <div className="border-t border-dashed border-[var(--border-subtle)] pt-4">
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+                    <div className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
                       <p className="text-[11px] font-medium text-[var(--text-muted)]">
                         Operator
                       </p>
                       {winner.tocCode !== "NR" ? (
                         <Link
                           href={`/operator/${encodeURIComponent(winner.tocCode)}`}
-                          className="mt-0.5 block truncate text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                          className="mt-0.5 block truncate text-xs font-semibold text-[var(--rail-blue)] hover:underline"
                         >
                           {winner.operatorName}
                         </Link>
@@ -605,7 +605,7 @@ export function RandomRideArena({
                       )}
                     </div>
 
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+                    <div className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
                       <p className="text-[11px] font-medium text-[var(--text-muted)]">
                         Typical Duration
                       </p>
@@ -616,7 +616,7 @@ export function RandomRideArena({
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+                    <div className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
                       <p className="text-[11px] font-medium text-[var(--text-muted)]">
                         {winner.ppmPct != null
                           ? "30d PPM Punctuality"
@@ -631,7 +631,7 @@ export function RandomRideArena({
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+                    <div className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
                       <p className="text-[11px] font-medium text-[var(--text-muted)]">
                         {winner.avgDelayMin != null
                           ? "Avg Delay"
@@ -657,7 +657,7 @@ export function RandomRideArena({
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#003875] px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-[3px] bg-[var(--rail-blue)] px-5 text-sm font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
                       >
                         <span>Plan Full Journey on National Rail</span>
                         <ExternalLink className="h-4 w-4" aria-hidden="true" />
@@ -665,7 +665,7 @@ export function RandomRideArena({
                       {winner.legs[0] ? (
                         <Link
                           href={`/journey?from=${encodeURIComponent(winner.legs[0].originCode)}&to=${encodeURIComponent(winner.legs[0].destCode)}`}
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                         >
                           <span>Check Leg 1 on raily</span>
                           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -673,7 +673,7 @@ export function RandomRideArena({
                       ) : null}
                       <Link
                         href={`/journey?from=${encodeURIComponent(winner.originCode)}&to=${encodeURIComponent(winner.destCode)}`}
-                        className="inline-flex min-h-11 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        className="inline-flex min-h-11 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
                         Direct Services
                       </Link>
@@ -682,7 +682,7 @@ export function RandomRideArena({
                     <>
                       <Link
                         href={`/journey?from=${encodeURIComponent(winner.originCode)}&to=${encodeURIComponent(winner.destCode)}`}
-                        className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#003875] px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-[3px] bg-[var(--rail-blue)] px-5 text-sm font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
                       >
                         <span>Check Live Trains &amp; Delays</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -694,7 +694,7 @@ export function RandomRideArena({
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                       >
                         <span>National Rail Planner</span>
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -705,7 +705,7 @@ export function RandomRideArena({
                   {winner.routeSlug ? (
                     <Link
                       href={`/route/${encodeURIComponent(winner.routeSlug)}`}
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                     >
                       <span>Route Stats</span>
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -714,14 +714,14 @@ export function RandomRideArena({
 
                   <Link
                     href={`/station/${encodeURIComponent(winner.originCode)}`}
-                    className="inline-flex min-h-11 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    className="inline-flex min-h-11 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     {winner.originCode} Departures
                   </Link>
 
                   <Link
                     href={`/station/${encodeURIComponent(winner.destCode)}`}
-                    className="inline-flex min-h-11 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    className="inline-flex min-h-11 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     {winner.destCode} Arrivals
                   </Link>
@@ -730,7 +730,7 @@ export function RandomRideArena({
             </div>
 
             {runnerUp ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 px-4 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2 text-[var(--text-muted)]">
                   <span className="font-semibold text-[var(--text-primary)]">
                     Close runner-up:
@@ -751,7 +751,7 @@ export function RandomRideArena({
                 </div>
                 <Link
                   href={`/journey?from=${encodeURIComponent(runnerUp.originCode)}&to=${encodeURIComponent(runnerUp.destCode)}`}
-                  className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                  className="font-semibold text-[var(--rail-blue)] hover:underline"
                 >
                   Check runner-up →
                 </Link>
@@ -779,11 +779,11 @@ function ContenderTile({
 }) {
   return (
     <div
-      className={`relative flex flex-col justify-between overflow-hidden rounded-xl border p-3.5 transition-colors ${
+      className={`relative flex flex-col justify-between overflow-hidden rounded-[3px] border p-3.5 transition-colors ${
         isAlive
           ? "border-[var(--border-subtle)] bg-[var(--bg-page)] shadow-xs"
           : isJustEliminated
-            ? "rail-card-just-eliminated border-[#C8102E]/60 bg-[var(--bg-subtle)]/40 dark:border-[#F87171]/60"
+            ? "rail-card-just-eliminated border-[var(--signal-crimson)]/60 bg-[var(--bg-subtle)]/40"
             : "rail-card-eliminated border-[var(--border-subtle)] bg-[var(--bg-subtle)]/30"
       }`}
     >
@@ -799,13 +799,13 @@ function ContenderTile({
       <div className="space-y-2 pl-1.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#003875] dark:text-[#60A5FA]">
+            <span className="crs-plate">
               {candidate.originCode} → {candidate.destCode}
             </span>
             {candidate.isLive && isAlive ? (
               <span
                 title="Observed in live rail feed"
-                className="inline-flex h-2 w-2 rounded-full bg-emerald-500"
+                className="inline-flex h-2 w-2 rounded-full bg-[var(--signal-green)]"
               />
             ) : null}
           </div>
@@ -858,19 +858,19 @@ function ContenderTile({
           </span>
 
           {isAlive ? (
-            <span className="shrink-0 font-mono font-semibold tabular-nums text-[#003875] dark:text-[#60A5FA]">
+            <span className="shrink-0 font-mono font-semibold tabular-nums text-[var(--rail-blue)]">
               {chance.toFixed(1)}%
             </span>
           ) : (
-            <span className="shrink-0 rounded bg-[#C8102E]/12 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]">
+            <span className="shrink-0 rounded-[2px] bg-[var(--signal-crimson-tint)] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--signal-crimson)]">
               Cancelled
             </span>
           )}
         </div>
 
-        <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+        <div className="h-1 w-full overflow-hidden bg-[var(--bg-subtle)]">
           <div
-            className="h-full rounded-full transition-[width] duration-300"
+            className="h-full transition-[width] duration-300"
             style={{
               width: isAlive ? `${Math.min(100, Math.max(8, chance))}%` : "0%",
               backgroundColor: candidate.operatorAccentHex,
@@ -892,7 +892,7 @@ function ShowdownPlatformCard({
   mode: RandomRideMode;
 }) {
   return (
-    <div className="rail-showdown-card relative min-w-0 overflow-hidden rounded-2xl border-2 border-[#003875]/45 bg-[var(--bg-page)] p-5 dark:border-[#60A5FA]/50">
+    <div className="rail-showdown-card relative min-w-0 overflow-hidden rounded-[3px] border-2 border-[var(--rail-blue)]/50 bg-[var(--bg-page)] p-5">
       <span
         aria-hidden="true"
         className="absolute inset-y-0 left-0 w-1.5"
@@ -912,7 +912,7 @@ function ShowdownPlatformCard({
               {candidate.originName} ({candidate.originCode})
             </p>
           ) : null}
-          <h3 className="truncate text-lg font-bold tracking-tight text-[var(--text-primary)]">
+          <h3 className="truncate font-serif text-lg font-bold tracking-tight text-[var(--text-primary)]">
             {mode === "any" ? `→ ${candidate.destName}` : candidate.destName}
           </h3>
           <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
@@ -930,7 +930,7 @@ function ShowdownPlatformCard({
           <span className="truncate text-[var(--text-muted)]">
             {candidate.operatorShortName}
           </span>
-          <span className="shrink-0 font-mono font-bold tabular-nums text-[#003875] dark:text-[#60A5FA]">
+          <span className="shrink-0 font-mono font-bold tabular-nums text-[var(--rail-blue)]">
             50.0% chance
           </span>
         </div>

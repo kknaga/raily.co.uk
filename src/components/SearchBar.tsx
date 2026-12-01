@@ -90,9 +90,9 @@ export function SearchBar({
           placeholder={placeholder}
           className={`${
             compact
-              ? "min-h-11 rounded-xl bg-[var(--bg-page)] pl-10 pr-10 text-base sm:text-xs"
-              : "h-12 rounded-2xl bg-[var(--bg-surface)] pl-11 pr-10 text-base shadow-xs sm:text-sm"
-          } w-full border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[#003875] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]`}
+              ? "min-h-11 rounded-[3px] bg-[var(--bg-page)] pl-10 pr-10 text-base sm:text-xs"
+              : "h-12 rounded-[3px] bg-[var(--bg-surface)] pl-11 pr-10 text-base shadow-xs sm:text-sm"
+          } w-full border border-[var(--border-control)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]`}
         />
         {query ? (
           <button
@@ -104,7 +104,7 @@ export function SearchBar({
               setOpen(false);
             }}
             aria-label="Clear search"
-            className="absolute right-1.5 inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#003875] sm:h-8 sm:w-8 dark:focus-visible:outline-[#60A5FA]"
+            className="absolute right-1.5 inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--rail-blue)] sm:h-8 sm:w-8"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -116,7 +116,7 @@ export function SearchBar({
           id={listId}
           role="region"
           aria-label="Search results"
-          className={`absolute left-0 right-0 ${compact ? "top-12" : "top-14"} z-40 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl`}
+          className={`absolute left-0 right-0 ${compact ? "top-12" : "top-14"} z-40 overflow-hidden rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--rail-blue)] bg-[var(--bg-surface)] shadow-lg`}
         >
           {loading && results.length === 0 ? (
             <div className="px-4 py-3 text-xs text-[var(--text-muted)]">
@@ -147,7 +147,7 @@ export function SearchBar({
                         </p>
                       </div>
                     </div>
-                    <span className="shrink-0 rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                    <span className="shrink-0 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
                       {item.kind}
                     </span>
                   </Link>

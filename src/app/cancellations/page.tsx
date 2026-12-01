@@ -43,9 +43,9 @@ export default async function CancellationsPage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
             Most Cancelled Routes &amp; Operators
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
@@ -59,8 +59,8 @@ export default async function CancellationsPage({
       <CancellationsExplorer operators={operators} routes={routes} />
 
       <section className="grid gap-6 md:grid-cols-2">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-          <h2 className="text-base font-semibold">Top Cancellation Reasons</h2>
+        <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-6">
+          <h2 className="font-serif text-lg font-semibold">Top Cancellation Reasons</h2>
           <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
             {cancelReasons.length === 0 ? (
               <li className="py-4 text-[var(--text-muted)]">
@@ -74,9 +74,9 @@ export default async function CancellationsPage({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <span className="block truncate">{r.description}</span>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                    <div className="h-1 w-full overflow-hidden bg-[var(--bg-subtle)]">
                       <div
-                        className="h-full rounded-full bg-[#C8102E] dark:bg-[#F87171]"
+                        className="h-full bg-[var(--signal-crimson)]"
                         style={{ width: `${Math.min(100, r.sharePct)}%` }}
                       />
                     </div>
@@ -90,8 +90,8 @@ export default async function CancellationsPage({
           </ul>
         </div>
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-          <h2 className="text-base font-semibold">Top Delay Reasons</h2>
+        <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-6">
+          <h2 className="font-serif text-lg font-semibold">Top Delay Reasons</h2>
           <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
             {lateReasons.length === 0 ? (
               <li className="py-4 text-[var(--text-muted)]">
@@ -105,9 +105,9 @@ export default async function CancellationsPage({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <span className="block truncate">{r.description}</span>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                    <div className="h-1 w-full overflow-hidden bg-[var(--bg-subtle)]">
                       <div
-                        className="h-full rounded-full bg-amber-500"
+                        className="h-full bg-[var(--signal-amber)]"
                         style={{ width: `${Math.min(100, r.sharePct)}%` }}
                       />
                     </div>

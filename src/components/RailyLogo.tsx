@@ -19,15 +19,15 @@ const FULL_SIZE_CLASSES: Record<LogoSize, string> = {
 function BadgeMark({ gradientId }: { gradientId: string }) {
   return (
     <g style={{ forcedColorAdjust: "none" }}>
-      <rect width="48" height="48" rx="11.5" fill={`url(#${gradientId})`} />
+      <rect width="48" height="48" rx="7" fill={`url(#${gradientId})`} />
       <rect
         x="0.75"
         y="0.75"
         width="46.5"
         height="46.5"
-        rx="10.75"
+        rx="6.25"
         stroke="#FFFFFF"
-        strokeOpacity="0.14"
+        strokeOpacity="0.16"
         strokeWidth="1.5"
       />
       <path
@@ -74,8 +74,8 @@ export function RailyIcon({
           y2="48"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#004B9C" />
-          <stop offset="100%" stopColor="#002D62" />
+          <stop offset="0%" stopColor="#0F467A" />
+          <stop offset="100%" stopColor="#092B4D" />
         </linearGradient>
       </defs>
       <BadgeMark gradientId={gradientId} />
@@ -122,8 +122,8 @@ export function RailyLogo({
           y2="48"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#004B9C" />
-          <stop offset="100%" stopColor="#002D62" />
+          <stop offset="0%" stopColor="#0F467A" />
+          <stop offset="100%" stopColor="#092B4D" />
         </linearGradient>
       </defs>
 
@@ -150,11 +150,11 @@ export function RailyLogo({
         y="10.8"
         width="55"
         height="16.4"
-        rx="4.5"
+        rx="2.5"
         strokeWidth="1"
         style={{
-          fill: "color-mix(in srgb, var(--rail-blue) 9%, transparent)",
-          stroke: "color-mix(in srgb, var(--rail-blue) 24%, transparent)",
+          fill: "color-mix(in oklab, var(--rail-blue) 9%, transparent)",
+          stroke: "color-mix(in oklab, var(--rail-blue) 26%, transparent)",
         }}
       />
       <circle

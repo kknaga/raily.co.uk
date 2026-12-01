@@ -23,12 +23,12 @@ export function TechnicalDetails({
   if (validItems.length === 0 && !children) return null;
 
   return (
-    <details className="group rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+    <details className="group rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-sm font-medium text-[var(--text-primary)] select-none hover:bg-[var(--bg-subtle)]/50 [&::-webkit-details-marker]:hidden">
         <div className="flex items-center gap-2.5">
-          <span>{title}</span>
+          <span className="font-serif text-base font-semibold">{title}</span>
           {badge ? (
-            <span className="rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--text-muted)]">
               {badge}
             </span>
           ) : null}
@@ -43,7 +43,7 @@ export function TechnicalDetails({
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {validItems.map((item) => (
               <div key={item.label}>
-                <dt className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                <dt className="editorial-kicker">
                   {item.label}
                 </dt>
                 <dd

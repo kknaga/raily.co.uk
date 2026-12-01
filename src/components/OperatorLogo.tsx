@@ -12,25 +12,25 @@ const SIZE_STYLES: Record<
   }
 > = {
   xs: {
-    frame: "h-5 w-11 rounded-md px-1 py-0.5",
+    frame: "h-5 w-11 rounded-[2px] px-1 py-0.5",
     width: 40,
     height: 16,
     fallbackText: "text-[9px]",
   },
   sm: {
-    frame: "h-8 w-16 rounded-lg px-1.5 py-1",
+    frame: "h-8 w-16 rounded-[2px] px-1.5 py-1",
     width: 56,
     height: 24,
     fallbackText: "text-[11px]",
   },
   md: {
-    frame: "h-10 w-24 rounded-xl px-2.5 py-1.5",
+    frame: "h-10 w-24 rounded-[3px] px-2.5 py-1.5",
     width: 84,
     height: 28,
     fallbackText: "text-xs",
   },
   lg: {
-    frame: "h-14 w-36 rounded-2xl px-3.5 py-2 sm:h-16 sm:w-44",
+    frame: "h-14 w-36 rounded-[3px] px-3.5 py-2 sm:h-16 sm:w-44",
     width: 148,
     height: 48,
     fallbackText: "text-sm",
@@ -56,7 +56,7 @@ export function OperatorLogo({
   return (
     <span
       aria-hidden={decorative ? "true" : undefined}
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden border border-slate-200/90 bg-white text-slate-900 [color-scheme:light] dark:border-white/15 ${styles.frame} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden border border-[var(--border-subtle)] bg-white text-slate-900 [color-scheme:light] ${styles.frame} ${className}`}
     >
       {op.logoPath ? (
         /* eslint-disable-next-line @next/next/no-img-element */

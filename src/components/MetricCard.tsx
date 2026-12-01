@@ -13,30 +13,41 @@ export function MetricCard({
 }) {
   const valueTone =
     tone === "good"
-      ? "text-emerald-700 dark:text-emerald-300"
+      ? "text-[var(--signal-green)]"
       : tone === "warn"
-        ? "text-amber-700 dark:text-amber-300"
+        ? "text-[var(--signal-amber)]"
         : tone === "bad"
-          ? "text-[#C8102E] dark:text-[#F87171]"
+          ? "text-[var(--signal-crimson)]"
           : "text-[var(--text-primary)]";
+
+  const topRuleTone =
+    tone === "good"
+      ? "border-t-[var(--signal-green)]"
+      : tone === "warn"
+        ? "border-t-[var(--signal-amber)]"
+        : tone === "bad"
+          ? "border-t-[var(--signal-crimson)]"
+          : "border-t-[var(--border-strong)]";
 
   const barTone =
     tone === "good"
-      ? "bg-emerald-600 dark:bg-emerald-400"
+      ? "bg-[var(--signal-green)]"
       : tone === "warn"
-        ? "bg-amber-500"
+        ? "bg-[var(--signal-amber)]"
         : tone === "bad"
-          ? "bg-[#C8102E] dark:bg-[#F87171]"
-          : "bg-[#003875] dark:bg-[#60A5FA]";
+          ? "bg-[var(--signal-crimson)]"
+          : "bg-[var(--rail-blue)]";
 
   return (
-    <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 sm:p-5">
+    <div
+      className={`flex min-w-0 flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] border-t-2 bg-[var(--bg-surface)] p-3.5 sm:p-5 ${topRuleTone}`}
+    >
       <div>
-        <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] sm:text-xs">
+        <p className="editorial-kicker">
           {label}
         </p>
         <p
-          className={`mt-1.5 text-xl font-semibold tracking-tight tabular-nums sm:mt-2 sm:text-3xl ${valueTone}`}
+          className={`metric-figure mt-1.5 text-2xl font-semibold leading-tight sm:mt-2 sm:text-[2rem] ${valueTone}`}
         >
           {value}
         </p>
@@ -47,9 +58,9 @@ export function MetricCard({
         ) : null}
       </div>
       {barPct != null ? (
-        <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)] sm:mt-4">
+        <div className="mt-3 h-[3px] w-full overflow-hidden bg-[var(--bg-subtle)] sm:mt-4">
           <div
-            className={`h-full rounded-full ${barTone}`}
+            className={`h-full ${barTone}`}
             style={{ width: `${Math.max(0, Math.min(100, barPct))}%` }}
           />
         </div>

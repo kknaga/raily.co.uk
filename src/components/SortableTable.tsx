@@ -163,7 +163,7 @@ export function SortableTable<T>({
 
   if (rows.length === 0) {
     return (
-      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-10 text-center text-sm text-[var(--text-muted)]">
+      <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-10 text-center text-sm text-[var(--text-muted)]">
         {emptyMessage}
       </div>
     );
@@ -189,7 +189,7 @@ export function SortableTable<T>({
       {/* Mobile card list with progressive disclosure (zero horizontal scroll) */}
       <div className="space-y-3 md:hidden">
         {sortableColumns.length > 0 ? (
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <ArrowDownUp
                 className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
@@ -202,7 +202,7 @@ export function SortableTable<T>({
                 id={mobileSortId}
                 value={sortKey ?? sortableColumns[0]?.key ?? ""}
                 onChange={(e) => handleMobileSelectSort(e.target.value)}
-                className="min-h-10 w-full min-w-0 appearance-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-base font-medium text-[var(--text-primary)] focus:border-[#003875] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
+                className="min-h-10 w-full min-w-0 appearance-none rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-base font-medium text-[var(--text-primary)] focus:border-[var(--rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
               >
                 {sortableColumns.map((col) => (
                   <option key={col.key} value={col.key}>
@@ -215,7 +215,7 @@ export function SortableTable<T>({
               type="button"
               onClick={handleToggleDirection}
               aria-label={`Toggle sort direction (${directionLabel})`}
-              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
             >
               <ArrowUp
                 className={`h-3.5 w-3.5 transition-transform ${
@@ -232,7 +232,7 @@ export function SortableTable<T>({
           {sortedRows.map((row, idx) => (
             <li
               key={rowKey(row, idx)}
-              className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4"
+              className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">{titleCol.render(row)}</div>
@@ -250,11 +250,11 @@ export function SortableTable<T>({
                   {summaryCols.map((col) => (
                     <div
                       key={col.key}
-                      className={`min-w-0 rounded-xl bg-[var(--bg-page)] px-3 py-2 ${
+                      className={`min-w-0 rounded-[2px] border border-[var(--border-subtle)]/70 bg-[var(--bg-page)] px-3 py-2 ${
                         col.mobileFullWidth ? "col-span-2" : ""
                       }`}
                     >
-                      <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                         {col.mobileLabel ?? col.label}
                       </p>
                       <div className="mobile-card-cell mt-0.5 text-xs font-medium text-[var(--text-primary)] tabular-nums">
@@ -278,13 +278,13 @@ export function SortableTable<T>({
                     {detailCols.map((col) => (
                       <div
                         key={col.key}
-                        className={`min-w-0 rounded-xl bg-[var(--bg-subtle)]/55 px-3 py-2 ${
+                        className={`min-w-0 rounded-[2px] border border-[var(--border-subtle)]/70 bg-[var(--bg-subtle)]/55 px-3 py-2 ${
                           col.mobileFullWidth || col.type === "text"
                             ? "col-span-2"
                             : ""
                         }`}
                       >
-                        <dt className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                        <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                           {col.mobileLabel ?? col.label}
                         </dt>
                         <dd className="mobile-card-cell mt-0.5 text-xs text-[var(--text-primary)] tabular-nums">
@@ -301,7 +301,7 @@ export function SortableTable<T>({
       </div>
 
       {/* Desktop data table */}
-      <div className="hidden overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] md:block">
+      <div className="hidden overflow-hidden rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] md:block">
         <div
           tabIndex={0}
           role="region"
@@ -313,7 +313,7 @@ export function SortableTable<T>({
               {caption}
             </caption>
             <thead>
-              <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <tr className="border-b border-[var(--border-strong)]/25 bg-[var(--bg-subtle)]/80 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                 {columns.map((col) => {
                   const isSorted = sortKey === col.key;
                   const alignClass =
@@ -326,7 +326,7 @@ export function SortableTable<T>({
                       scope="col"
                       data-type={col.type}
                       aria-sort={isSorted ? direction : undefined}
-                      className={`border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] ${alignClass} ${
+                      className={`border-b border-[var(--border-strong)]/25 bg-[var(--bg-subtle)] ${alignClass} ${
                         canSort ? "p-0" : "px-4 py-3"
                       }`}
                     >
@@ -334,7 +334,7 @@ export function SortableTable<T>({
                         <button
                           type="button"
                           onClick={() => handleSort(col)}
-                          className={`inline-flex min-h-[38px] w-full items-center gap-1.5 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#003875] ${
+                          className={`inline-flex min-h-[38px] w-full items-center gap-1.5 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--rail-blue)] ${
                             col.align === "right"
                               ? "justify-end"
                               : "justify-start"

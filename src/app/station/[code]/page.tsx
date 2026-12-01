@@ -52,20 +52,17 @@ export default async function StationProfilePage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-            <span>UK Railway Station</span>
+            <span className="editorial-kicker">UK Railway Station</span>
             {station.crs ? (
-              <>
-                <span>·</span>
-                <span className="font-mono font-semibold text-[var(--text-primary)]">
-                  {station.crs}
-                </span>
-              </>
+              <span className="crs-plate">
+                {station.crs}
+              </span>
             ) : null}
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
             {station.name}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
@@ -107,7 +104,7 @@ export default async function StationProfilePage({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Direct Routes Serving {station.name}
         </h2>
         <RouteLeaderboardTable
@@ -120,7 +117,7 @@ export default async function StationProfilePage({
       <AdSlot id="station-mid" placement="mid" />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Recent Calling Trains
         </h2>
         <StationCallsTable calls={recentCalls} />

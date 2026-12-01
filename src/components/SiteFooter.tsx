@@ -3,14 +3,14 @@ import { RailyLogo } from "./RailyLogo";
 
 export function SiteFooter() {
   return (
-    <footer className="mt-12 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom,0px)] sm:mt-20">
+    <footer className="mt-12 border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom,0px)] sm:mt-20">
       <div className="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-6 sm:py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 text-sm text-[var(--text-primary)]">
             <Link
               href="/"
               aria-label="raily.co.uk — Home"
-              className="inline-flex shrink-0 items-center rounded-md transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
+              className="inline-flex shrink-0 items-center rounded-[2px] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
             >
               <RailyLogo variant="full" size="sm" decorative />
             </Link>
@@ -19,7 +19,7 @@ export function SiteFooter() {
               aria-hidden="true"
             />
             <span className="text-xs font-medium text-[var(--text-muted)]">
-              UK Rail Statistics
+              Independent UK Rail Performance Archive
             </span>
           </div>
           <nav
@@ -59,7 +59,7 @@ export function SiteFooter() {
           </nav>
         </div>
 
-        <div className="space-y-2 text-xs leading-relaxed text-[var(--text-muted)]">
+        <div className="max-w-3xl space-y-2 border-t border-[var(--border-subtle)] pt-4 text-xs leading-relaxed text-[var(--text-muted)]">
           <p>
             Contains Network Rail Passenger Train Allocation and Consist data
             licensed under the{" "}

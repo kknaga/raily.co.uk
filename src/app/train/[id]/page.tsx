@@ -97,11 +97,11 @@ export default async function TrainProfilePage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="space-y-3">
+      <div className="space-y-3 border-b border-[var(--border-subtle)] pb-6">
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
             href={`/operator/${operator.code}`}
-            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[#003875]/40 dark:hover:border-[#60A5FA]/40"
+            className="inline-flex items-center gap-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--rail-blue)]"
           >
             <OperatorLogo tocCode={operator.code} size="sm" priority />
             <span>{operator.name}</span>
@@ -112,14 +112,14 @@ export default async function TrainProfilePage({
           {latestRun.trainClass ? (
             <Link
               href={`/train-class/${trainClassToSlug(latestRun.trainClass)}`}
-              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-primary)] hover:border-[#003875]/40 dark:hover:border-[#60A5FA]/40"
+              className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--rail-blue)]"
             >
               {latestRun.trainClass}
             </Link>
           ) : null}
         </div>
 
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
+        <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
           {titlePrefix}
           {profile.originName} → {profile.destName}
         </h1>
@@ -157,7 +157,7 @@ export default async function TrainProfilePage({
               href={operator.claimUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-full bg-[#003875] px-3 py-0.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+              className="rounded-[3px] bg-[var(--rail-blue)] px-3 py-0.5 text-xs font-semibold text-[var(--on-rail-blue)] hover:opacity-90"
             >
               Claim Delay Repay →
             </a>
@@ -165,7 +165,7 @@ export default async function TrainProfilePage({
           {profile.routeSlug ? (
             <Link
               href={`/route/${profile.routeSlug}`}
-              className="text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="text-xs font-semibold text-[var(--rail-blue)] hover:underline"
             >
               View route stats →
             </Link>
@@ -179,7 +179,7 @@ export default async function TrainProfilePage({
           </p>
         ) : null}
         {latestRun.reasonText ? (
-          <p className="text-sm text-[#C8102E] dark:text-[#F87171]">
+          <p className="text-sm text-[var(--signal-crimson)]">
             Reported cause: {latestRun.reasonText}
           </p>
         ) : null}
@@ -238,10 +238,10 @@ export default async function TrainProfilePage({
       {latestRun.liveLoadingPct != null &&
       latestRun.status !== "completed" &&
       !latestRun.isCancelled ? (
-        <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <section className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold">
+              <h2 className="font-serif text-lg font-semibold">
                 Live Passenger Crowding
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
@@ -255,7 +255,7 @@ export default async function TrainProfilePage({
               {latestRun.liveLoadingCoaches.map((c) => (
                 <div
                   key={c.coachNumber}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 text-center"
+                  className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 text-center"
                 >
                   <p className="text-[11px] font-medium text-[var(--text-muted)]">
                     Coach {c.coachNumber}
@@ -272,7 +272,7 @@ export default async function TrainProfilePage({
 
       {/* Calling points */}
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Calling Points &amp; Timings ({latestRun.serviceDate})
         </h2>
         <TrainStopsTable stops={stops} />
@@ -282,10 +282,10 @@ export default async function TrainProfilePage({
 
       {/* Multi-day history */}
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Recent Run History for This Daily Service
         </h2>
-        <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)]">
           <ul className="divide-y divide-[var(--border-subtle)]">
             {history.map((h) => (
               <li
@@ -295,7 +295,7 @@ export default async function TrainProfilePage({
                 <div className="flex items-center gap-3">
                   <Link
                     href={`/train/${encodeURIComponent(h.rid)}`}
-                    className="font-mono text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                    className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline"
                   >
                     {h.serviceDate}
                   </Link>
@@ -386,7 +386,7 @@ export default async function TrainProfilePage({
               {consistDefects.slice(0, 30).map((d, idx) => (
                 <li
                   key={idx}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--bg-subtle)] px-4 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2.5"
                 >
                   <span>
                     {d.code ? (

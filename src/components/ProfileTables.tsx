@@ -30,7 +30,7 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
         <div>
           <Link
             href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-medium text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
           >
             {formatTimeHm(r.scheduledDeparture)} departure
           </Link>
@@ -156,12 +156,12 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
         <div>
           <Link
             href={`/station/${encodeURIComponent(s.crs ?? s.tiploc)}`}
-            className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+            className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
           >
             {s.stationName}
           </Link>
           {s.crs ? (
-            <span className="ml-2 font-mono text-xs text-[var(--text-muted)]">
+            <span className="crs-plate ml-2">
               {s.crs}
             </span>
           ) : null}
@@ -260,7 +260,7 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
         <div>
           <Link
             href={`/train/${encodeURIComponent(c.rid)}`}
-            className="font-medium text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
           >
             {formatTimeHm(c.scheduledTime)}
           </Link>
@@ -376,7 +376,7 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
         <div>
           <Link
             href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-medium text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
           >
             {r.serviceDate}
             {r.headcode ? ` · ${r.headcode}` : ""}
@@ -436,7 +436,7 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
       sortValue: (r) => r.defectCount,
       render: (r) =>
         r.defectCount > 0 ? (
-          <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+          <span className="text-xs font-semibold text-[var(--signal-amber)]">
             {r.defectCount} logged
           </span>
         ) : (

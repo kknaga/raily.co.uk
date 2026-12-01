@@ -60,21 +60,21 @@ export default async function TrainClassPage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             {uniqueOperators.map((op) => (
               <Link
                 key={op.code}
                 href={`/operator/${op.code}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[#003875]/40 dark:hover:border-[#60A5FA]/40"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--rail-blue)]"
               >
                 <OperatorLogo tocCode={op.code} size="xs" priority />
                 <span>{op.shortName}</span>
               </Link>
             ))}
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
             {trainClass}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
@@ -86,7 +86,7 @@ export default async function TrainClassPage({
       </div>
 
       {window === "24h" ? (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/8 px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
+        <div className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
           <strong className="text-[var(--text-primary)]">
             Today live snapshot:
           </strong>{" "}
@@ -94,14 +94,14 @@ export default async function TrainClassPage({
           can fluctuate on small samples. Compare with{" "}
           <Link
             href={`/train-class/${profile.slug}?window=7d`}
-            className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+            className="font-semibold text-[var(--rail-blue)] hover:underline"
           >
             7 days
           </Link>{" "}
           or{" "}
           <Link
             href={`/train-class/${profile.slug}?window=30d`}
-            className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+            className="font-semibold text-[var(--rail-blue)] hover:underline"
           >
             30 days
           </Link>{" "}
@@ -154,7 +154,7 @@ export default async function TrainClassPage({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Main Routes Operated by {trainClass}
         </h2>
         <RouteLeaderboardTable
@@ -165,7 +165,7 @@ export default async function TrainClassPage({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Recent Services
         </h2>
         <TrainClassRunsTable runs={recentRuns} />
@@ -215,7 +215,7 @@ export default async function TrainClassPage({
                 return (
                   <li
                     key={`${entry.serviceDate}-${entry.headcode}-${idx}`}
-                    className="rounded-xl bg-[var(--bg-subtle)] px-4 py-2.5"
+                    className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
                       <span>

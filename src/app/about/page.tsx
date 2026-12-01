@@ -19,20 +19,20 @@ export const metadata: Metadata = {
 export default function AboutPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="space-y-3">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+      <div className="space-y-3 border-b-2 border-[var(--border-strong)] pb-5">
+        <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
           Methodology &amp; Data Sources
         </h1>
-        <p className="text-base leading-relaxed text-[var(--text-muted)]">
+        <p className="max-w-[68ch] text-base leading-relaxed text-[var(--text-muted)]">
           raily.co.uk publishes public Great Britain rail performance statistics
           from official real-time industry feeds. Fares and ticket pricing are
           not included.
         </p>
       </div>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">1. Official Data Sources</h2>
-        <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[var(--text-muted)]">
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">1. Official Data Sources</h2>
+        <ul className="max-w-[68ch] list-disc space-y-2 pl-5 text-sm leading-relaxed text-[var(--text-muted)]">
           <li>
             <strong className="text-[var(--text-primary)]">
               National Rail Darwin Real Time Train Information:
@@ -52,11 +52,11 @@ export default function AboutPage() {
         </ul>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">
           2. Data Quality &amp; Record Validation
         </h2>
-        <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[var(--text-muted)]">
+        <ul className="max-w-[68ch] list-disc space-y-2 pl-5 text-sm leading-relaxed text-[var(--text-muted)]">
           <li>
             <strong className="text-[var(--text-primary)]">
               Passenger trains only:
@@ -117,11 +117,11 @@ export default function AboutPage() {
         </ul>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">
           3. Metric Definitions &amp; Comparison with ORR
         </h2>
-        <dl className="space-y-3.5 text-sm text-[var(--text-muted)]">
+        <dl className="max-w-[68ch] space-y-3.5 text-sm text-[var(--text-muted)]">
           <div>
             <dt className="font-semibold text-[var(--text-primary)]">
               Public Performance Measure (PPM)
@@ -233,9 +233,9 @@ export default function AboutPage() {
         </dl>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">4. Open Data Attribution</h2>
-        <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">4. Open Data Attribution</h2>
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
           Contains Network Rail Passenger Train Allocation and Consist data
           licensed under the{" "}
           <a

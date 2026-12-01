@@ -100,7 +100,7 @@ export function TableFilterBar({
   return (
     <search
       aria-label={searchLabel}
-      className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
+      className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
     >
       <div className="space-y-3.5">
         <div className="flex flex-col gap-3 md:flex-row md:items-end">
@@ -127,14 +127,14 @@ export function TableFilterBar({
                   autoCorrect="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] pl-10 pr-10 text-base text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:border-[#003875] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:text-sm dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
+                  className="min-h-11 w-full rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-10 pr-10 text-base text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:text-sm"
                 />
                 {searchValue ? (
                   <button
                     type="button"
                     onClick={() => onSearchChange("")}
                     aria-label={`Clear ${searchLabel}`}
-                    className="absolute right-1 inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#003875] sm:h-8 sm:w-8 dark:focus-visible:outline-[#60A5FA]"
+                    className="absolute right-1 inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--rail-blue)] sm:h-8 sm:w-8"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -147,16 +147,16 @@ export function TableFilterBar({
                   aria-expanded={mobileFiltersOpen}
                   aria-controls={panelId}
                   onClick={() => setMobileFiltersOpen((prev) => !prev)}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] md:hidden dark:focus-visible:outline-[#60A5FA] ${
+                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[3px] border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] md:hidden ${
                     mobileFiltersOpen || activeSecondaryCount > 0
-                      ? "border-[#003875]/35 bg-[#003875]/8 text-[#003875] dark:border-[#60A5FA]/40 dark:bg-[#60A5FA]/12 dark:text-[#60A5FA]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)] text-[var(--rail-blue)]"
+                      : "border-[var(--border-control)] bg-[var(--bg-page)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                   }`}
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Filters</span>
                   {activeSecondaryCount > 0 ? (
-                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#003875] px-1 font-mono text-[10px] font-bold text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]">
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-[2px] bg-[var(--rail-blue)] px-1 font-mono text-[10px] font-bold text-[var(--on-rail-blue)]">
                       {activeSecondaryCount}
                     </span>
                   ) : null}
@@ -182,7 +182,7 @@ export function TableFilterBar({
                   id={selectId}
                   value={selectValue ?? "ALL"}
                   onChange={(e) => onSelectChange?.(e.target.value)}
-                  className="min-h-11 w-full appearance-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] pl-3.5 pr-9 text-base text-[var(--text-primary)] transition-colors focus:border-[#003875] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:text-sm dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
+                  className="min-h-11 w-full appearance-none rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-3.5 pr-9 text-base text-[var(--text-primary)] transition-colors focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:text-sm"
                 >
                   {selectOptions?.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -208,7 +208,7 @@ export function TableFilterBar({
               {activeChips.map((chip) => (
                 <span
                   key={chip}
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
+                  className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
                 >
                   {chip}
                 </span>
@@ -249,8 +249,8 @@ export function TableFilterBar({
                             aria-pressed={active}
                             className={
                               active
-                                ? "inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#003875] px-3 py-1 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-8 dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
-                                : "inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-8 dark:hover:border-[#60A5FA]/40 dark:focus-visible:outline-[#60A5FA]"
+                                ? "inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--rail-blue)] bg-[var(--rail-blue)] px-3 py-1 text-xs font-semibold text-[var(--on-rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8"
+                                : "inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8"
                             }
                           >
                             <span>{opt.label}</span>
@@ -278,7 +278,7 @@ export function TableFilterBar({
                           type="checkbox"
                           checked={toggle.checked}
                           onChange={(e) => toggle.onChange(e.target.checked)}
-                          className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[#003875] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:accent-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
+                          className="h-4 w-4 rounded-[2px] border-[var(--border-control)] accent-[var(--rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
                         />
                         <span>{toggle.label}</span>
                       </label>
@@ -301,7 +301,7 @@ export function TableFilterBar({
               <button
                 type="button"
                 onClick={onReset}
-                className="inline-flex min-h-9 items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-7 sm:px-2.5 dark:focus-visible:outline-[#60A5FA]"
+                className="inline-flex min-h-9 items-center gap-1 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-7 sm:px-2.5"
               >
                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
                 <span>Reset</span>

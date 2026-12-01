@@ -157,20 +157,21 @@ export function SiteHeader() {
   }, [pathname]);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-15 sm:gap-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-5">
+    <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)]">
+      <div className="rail-stripe" aria-hidden="true" />
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-14 sm:gap-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-6">
           <Link
             href="/"
             aria-label="raily.co.uk — Home"
             aria-current={pathname === "/" ? "page" : undefined}
-            className="inline-flex shrink-0 items-center rounded-lg py-0.5 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
+            className="inline-flex shrink-0 items-center rounded-[2px] py-0.5 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
           >
             <RailyLogo
               variant="full"
               size="md"
               decorative
-              className="h-7 w-auto sm:h-8"
+              className="h-7 w-auto sm:h-7"
             />
           </Link>
 
@@ -185,12 +186,12 @@ export function SiteHeader() {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-4 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
                     active
-                      ? "bg-[#003875]/10 font-semibold text-[#003875] ring-1 ring-[#003875]/25 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA] dark:ring-[#60A5FA]/35"
+                      ? "border-[var(--signal-crimson)] font-semibold text-[var(--text-primary)]"
                       : item.isFun
-                        ? "font-medium text-[#003875] hover:bg-[#003875]/10 dark:text-[#60A5FA] dark:hover:bg-[#60A5FA]/12"
-                        : "font-medium text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                        ? "border-transparent font-medium text-[var(--rail-blue)] hover:border-[var(--rail-blue)]/40"
+                        : "border-transparent font-medium text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {item.isFun ? (
@@ -211,7 +212,7 @@ export function SiteHeader() {
             onClick={openDrawer}
             aria-expanded={drawerOpen}
             aria-controls="mobile-nav-drawer"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] lg:hidden"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] lg:hidden"
           >
             <Menu className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Menu</span>
@@ -249,7 +250,7 @@ export function SiteHeader() {
                 href="/"
                 onClick={() => dialogRef.current?.close()}
                 aria-label="raily.co.uk — Home"
-                className="inline-flex items-center rounded-lg py-0.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
+                className="inline-flex items-center rounded-[2px] py-0.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
               >
                 <RailyLogo variant="full" size="sm" decorative />
               </Link>
@@ -258,7 +259,7 @@ export function SiteHeader() {
                 autoFocus
                 onClick={closeDrawer}
                 aria-label="Close menu"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -271,7 +272,7 @@ export function SiteHeader() {
                 aria-current={
                   isRouteActive(pathname, "/journey") ? "page" : undefined
                 }
-                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#003875] px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[3px] bg-[var(--rail-blue)] px-4 text-sm font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
               >
                 <Route className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Check a Journey</span>
@@ -279,7 +280,7 @@ export function SiteHeader() {
 
               {DRAWER_GROUPS.map((group) => (
                 <div key={group.title} className="space-y-1">
-                  <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <p className="editorial-kicker px-2 pb-1">
                     {group.title}
                   </p>
                   <ul className="space-y-1">
@@ -291,11 +292,11 @@ export function SiteHeader() {
                             href={item.href}
                             onClick={() => dialogRef.current?.close()}
                             aria-current={active ? "page" : undefined}
-                            className={`flex min-h-11 items-center justify-between gap-3 rounded-xl px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                            className={`flex min-h-11 items-center justify-between gap-3 rounded-[3px] px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
                               active
-                                ? "border border-[#003875]/30 bg-[#003875]/10 font-semibold text-[#003875] dark:border-[#60A5FA]/35 dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]"
+                                ? "border-l-2 border-l-[var(--signal-crimson)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]"
                                 : item.isFun
-                                  ? "font-semibold text-[#003875] hover:bg-[#003875]/8 dark:text-[#60A5FA] dark:hover:bg-[#60A5FA]/12"
+                                  ? "font-semibold text-[var(--rail-blue)] hover:bg-[var(--rail-blue-tint)]"
                                   : "font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                             }`}
                           >
@@ -309,7 +310,7 @@ export function SiteHeader() {
                               <span>{item.label}</span>
                             </span>
                             {active ? (
-                              <span className="rounded-full bg-[#003875] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]">
+                              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                                 Current
                               </span>
                             ) : null}

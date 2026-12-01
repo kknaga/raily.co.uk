@@ -86,7 +86,7 @@ export function RouteLeaderboardTable({
         <div className="md:min-w-[200px]">
           <Link
             href={`/route/${r.slug}`}
-            className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+            className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
           >
             {r.originName} → {r.destName}
           </Link>
@@ -142,7 +142,7 @@ export function RouteLeaderboardTable({
       render: (r) =>
         r.evaluatedRuns > 0 ? (
           <div className="inline-flex flex-col items-end">
-            <span className="font-medium text-emerald-700 dark:text-emerald-300">
+            <span className="font-medium text-[var(--signal-green)]">
               {r.ppmPct.toFixed(1)}%
             </span>
             <span className="text-[11px] text-[var(--text-muted)]">
@@ -275,7 +275,7 @@ export function OperatorLeaderboardTable({
           <div className="min-w-0">
             <Link
               href={`/operator/${r.tocCode}`}
-              className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+              className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
             >
               {r.name}
             </Link>
@@ -300,7 +300,7 @@ export function OperatorLeaderboardTable({
         <div className="inline-flex flex-col items-end">
           <span>{(r.evaluatedRuns || r.totalRuns).toLocaleString()}</span>
           {r.isLowSample ? (
-            <span className="mt-0.5 rounded bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+            <span className="mt-0.5 rounded-[2px] border border-[var(--signal-amber)]/35 bg-[var(--signal-amber-tint)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--signal-amber)]">
               Low sample
             </span>
           ) : null}
@@ -316,7 +316,7 @@ export function OperatorLeaderboardTable({
       mobileRole: "summary",
       sortValue: (r) => r.ppmPct,
       render: (r) => (
-        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+        <span className="font-semibold text-[var(--signal-green)]">
           {r.ppmPct.toFixed(1)}%
         </span>
       ),
@@ -409,7 +409,7 @@ export function DelayedServicesTable({
         <div>
           <Link
             href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-medium text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
           >
             {formatTimeHm(r.scheduledDeparture)} departure
           </Link>
@@ -527,7 +527,7 @@ export function JourneyDurationTable({
         <div>
           <Link
             href={`/route/${r.slug}`}
-            className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+            className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
           >
             {r.originName} → {r.destName}
           </Link>
@@ -659,7 +659,7 @@ export function TrainSizeTable({
             <span>·</span>
             <Link
               href={`/train/${encodeURIComponent(r.rid)}`}
-              className="text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="text-[var(--rail-blue)] hover:underline"
             >
               {r.serviceDate}
               {r.scheduledDeparture
@@ -683,7 +683,7 @@ export function TrainSizeTable({
           {r.trainClass ? (
             <Link
               href={`/train-class/${trainClassToSlug(r.trainClass)}`}
-              className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+              className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
             >
               {r.trainClass}
             </Link>
@@ -773,7 +773,7 @@ export function FleetReliabilityTable({
           <div>
             <Link
               href={`/train-class/${trainClassToSlug(r.trainClass)}`}
-              className="font-semibold text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+              className="font-semibold text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
             >
               {r.trainClass}
             </Link>
@@ -798,7 +798,7 @@ export function FleetReliabilityTable({
                     );
                   })}
                   {extraCount > 0 ? (
-                    <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium">
+                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium">
                       +{extraCount}
                     </span>
                   ) : null}
@@ -833,7 +833,7 @@ export function FleetReliabilityTable({
             </span>
           ) : null}
           {r.isLowSample ? (
-            <span className="mt-0.5 rounded bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+            <span className="mt-0.5 rounded-[2px] border border-[var(--signal-amber)]/35 bg-[var(--signal-amber-tint)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--signal-amber)]">
               Low sample
             </span>
           ) : null}
@@ -851,7 +851,7 @@ export function FleetReliabilityTable({
       render: (r) =>
         r.evaluatedRuns > 0 ? (
           <div className="inline-flex flex-col items-end">
-            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+            <span className="font-semibold text-[var(--signal-green)]">
               {r.ppmPct.toFixed(1)}%
             </span>
             <span className="text-[11px] text-[var(--text-muted)]">
@@ -998,7 +998,7 @@ export function LiveLoadingTable({
             <span className="text-xs text-[var(--text-muted)]">·</span>
             <Link
               href={`/train/${encodeURIComponent(r.rid)}`}
-              className="text-xs font-semibold text-[#003875] hover:underline underline-offset-2 dark:text-[#60A5FA]"
+              className="text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
             >
               Service details
             </Link>
@@ -1115,11 +1115,11 @@ export function StationFrequencyTable({
         <div>
           <Link
             href={`/station/${encodeURIComponent(r.crs ?? r.tiploc)}`}
-            className="font-medium text-[var(--text-primary)] hover:text-[#003875] hover:underline underline-offset-2 dark:hover:text-[#60A5FA]"
+            className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
           >
             {r.stationName}
           </Link>
-          <span className="ml-2 font-mono text-xs text-[var(--text-muted)]">
+          <span className="crs-plate ml-2">
             {r.crs ?? r.tiploc}
           </span>
         </div>

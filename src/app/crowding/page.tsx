@@ -39,8 +39,8 @@ export default async function CrowdingPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="space-y-3">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+      <div className="space-y-3 border-b border-[var(--border-subtle)] pb-6">
+        <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
           Live Passenger Loading %
         </h1>
         <p className="max-w-3xl text-sm leading-relaxed text-[var(--text-muted)]">

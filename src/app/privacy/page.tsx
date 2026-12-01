@@ -20,8 +20,8 @@ export const metadata: Metadata = {
 export default function PrivacyPolicyPage() {
   return (
     <article className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:space-y-8 sm:px-6 sm:py-12">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+      <header className="space-y-2 border-b-2 border-[var(--border-strong)] pb-5">
+        <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
           Privacy Policy
         </h1>
         <p className="text-sm text-[var(--text-muted)]">
@@ -29,9 +29,9 @@ export default function PrivacyPolicyPage() {
         </p>
       </header>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">1. Overview</h2>
-        <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">1. Overview</h2>
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
           <strong className="text-[var(--text-primary)]">raily.co.uk</strong>{" "}
           publishes free, public Great Britain rail performance statistics
           sourced from official National Rail Darwin and Network Rail Consist
@@ -40,24 +40,24 @@ export default function PrivacyPolicyPage() {
         </p>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">
           2. Browser Storage &amp; Preferences
         </h2>
-        <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
           We use browser <code>localStorage</code> only to remember your manual
           light or dark theme preference (<code>color-scheme</code>).
         </p>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">3. Advertising &amp; Cookies</h2>
-        <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">3. Advertising &amp; Cookies</h2>
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
           We use <strong className="text-[var(--text-primary)]">Google AdSense</strong>{" "}
           (and authorized Google advertising partners) to serve advertisements
           on raily.co.uk.
         </p>
-        <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
           Third-party vendors, including Google, may use cookies or similar
           technologies to serve ads based on your prior visits to this website
           or other websites, measure ad performance, and gather aggregated
@@ -84,11 +84,11 @@ export default function PrivacyPolicyPage() {
         </p>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">
           4. Infrastructure &amp; Server Logs
         </h2>
-        <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
           Traffic to raily.co.uk passes through Cloudflare and our hosting
           infrastructure, which may temporarily process standard technical
           request metadata (such as IP addresses, user-agent headers, and
@@ -97,9 +97,9 @@ export default function PrivacyPolicyPage() {
         </p>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h2 className="text-lg font-semibold">5. Changes &amp; Contact</h2>
-        <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">5. Changes &amp; Contact</h2>
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
           We may update this Privacy Policy from time to time by updating the
           effective date at the top of this page. For privacy questions, contact{" "}
           <a

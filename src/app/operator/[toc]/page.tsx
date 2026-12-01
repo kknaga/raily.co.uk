@@ -60,7 +60,7 @@ export default async function OperatorProfilePage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
           <OperatorLogo tocCode={operator.code} size="lg" priority />
           <div className="min-w-0 space-y-2">
@@ -68,7 +68,7 @@ export default async function OperatorProfilePage({
               code={operator.code}
               label={`${operator.compensationScheme} ${operator.delayRepayMin}+ min`}
             />
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
+            <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
               {operator.name}
             </h1>
             <p className="text-sm text-[var(--text-muted)]">
@@ -77,7 +77,7 @@ export default async function OperatorProfilePage({
                 href={operator.claimUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+                className="font-medium text-[var(--rail-blue)] hover:underline"
               >
                 Official {operator.compensationScheme} portal →
               </a>
@@ -115,7 +115,7 @@ export default async function OperatorProfilePage({
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Most Delayed {operator.shortName} Routes
         </h2>
         <RouteLeaderboardTable
@@ -129,7 +129,7 @@ export default async function OperatorProfilePage({
       <AdSlot id="operator-mid" placement="mid" />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold tracking-tight">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
           Most Punctual {operator.shortName} Routes
         </h2>
         <RouteLeaderboardTable
@@ -141,8 +141,8 @@ export default async function OperatorProfilePage({
       </section>
 
       {reasons.length > 0 ? (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-          <h2 className="text-base font-semibold">
+        <section className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-6">
+          <h2 className="font-serif text-lg font-semibold">
             Top Delay &amp; Cancellation Causes
           </h2>
           <ul className="mt-4 divide-y divide-[var(--border-subtle)] text-sm">
@@ -153,12 +153,12 @@ export default async function OperatorProfilePage({
               >
                 <div className="min-w-0 flex-1 space-y-1">
                   <span className="block truncate">{r.description}</span>
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                  <div className="h-1 w-full overflow-hidden bg-[var(--bg-subtle)]">
                     <div
-                      className={`h-full rounded-full ${
+                      className={`h-full ${
                         r.kind === "cancel"
-                          ? "bg-[#C8102E] dark:bg-[#F87171]"
-                          : "bg-amber-500"
+                          ? "bg-[var(--signal-crimson)]"
+                          : "bg-[var(--signal-amber)]"
                       }`}
                       style={{ width: `${Math.min(100, r.sharePct)}%` }}
                     />

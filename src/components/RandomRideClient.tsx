@@ -796,20 +796,20 @@ export function RandomRideClient({
       {toastMessage ? (
         <div
           aria-hidden="true"
-          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom,0px))] left-4 right-4 z-40 rounded-xl border border-[var(--border-subtle)] bg-[#0B1320] px-4 py-2.5 text-center text-xs font-semibold text-white shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:text-left"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom,0px))] left-4 right-4 z-40 rounded-[3px] border border-[var(--border-subtle)] bg-[#0B1320] px-4 py-2.5 text-center text-xs font-semibold text-white shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:text-left"
         >
           {toastMessage}
         </div>
       ) : null}
 
       {/* Cohesive Control Panel */}
-      <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
+      <div className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-5">
         {/* Top Bar: Mode Switcher + Speed/Audio/Filters Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
             role="group"
             aria-label="Random ride mode"
-            className="grid w-full grid-cols-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1 sm:inline-flex sm:w-auto"
+            className="grid w-full grid-cols-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-0.5 sm:inline-flex sm:w-auto"
           >
             <button
               type="button"
@@ -826,9 +826,9 @@ export function RandomRideClient({
                   liveOnly,
                 );
               }}
-              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 sm:gap-2 sm:px-3.5 dark:focus-visible:outline-[#60A5FA] ${
+              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[2px] px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8 sm:gap-2 sm:px-3.5 ${
                 mode === "any"
-                  ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                  ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -850,9 +850,9 @@ export function RandomRideClient({
                   liveOnly,
                 );
               }}
-              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 sm:gap-2 sm:px-3.5 dark:focus-visible:outline-[#60A5FA] ${
+              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[2px] px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8 sm:gap-2 sm:px-3.5 ${
                 mode === "from"
-                  ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                  ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -871,7 +871,7 @@ export function RandomRideClient({
             <div
               role="group"
               aria-label="Elimination speed"
-              className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1"
+              className="inline-flex flex-wrap items-center gap-0.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-0.5"
             >
               {SPEED_OPTIONS.map((opt) => (
                 <button
@@ -880,7 +880,7 @@ export function RandomRideClient({
                   aria-pressed={speedId === opt.id}
                   title={`${opt.label} reveal speed`}
                   onClick={() => handleSelectSpeed(opt.id)}
-                  className="rail-toolbar-btn min-h-8 min-w-8 rounded-lg px-2.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  className="rail-toolbar-btn min-h-8 min-w-8 rounded-[2px] px-2.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
                   {opt.badge}
                 </button>
@@ -900,7 +900,7 @@ export function RandomRideClient({
                 aria-pressed={!isMuted}
                 title={isMuted ? "Unmute sound effects" : "Mute sound effects"}
                 onClick={handleToggleMute}
-                className="rail-toolbar-btn inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                className="rail-toolbar-btn inline-flex min-h-9 min-w-9 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 {isMuted ? (
                   <VolumeX className="h-4 w-4" aria-hidden="true" />
@@ -917,16 +917,16 @@ export function RandomRideClient({
                   railAudio.playClick();
                   setFiltersOpen((prev) => !prev);
                 }}
-                className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
                   filtersOpen || activeFilterCount > 0
-                    ? "border-[#003875]/35 bg-[#003875]/8 text-[#003875] dark:border-[#60A5FA]/40 dark:bg-[#60A5FA]/12 dark:text-[#60A5FA]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)] text-[var(--rail-blue)]"
+                    : "border-[var(--border-control)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Filters</span>
                 {activeFilterCount > 0 ? (
-                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#003875] px-1 font-mono text-[10px] font-bold text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]">
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-[2px] bg-[var(--rail-blue)] px-1 font-mono text-[10px] font-bold text-[var(--on-rail-blue)]">
                     {activeFilterCount}
                   </span>
                 ) : null}
@@ -987,10 +987,10 @@ export function RandomRideClient({
                         liveOnly,
                       );
                     }}
-                    className={`min-h-8 rounded-full border px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA] ${
+                    className={`min-h-8 rounded-[2px] border px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
                       isSelected
-                        ? "border-[#003875] bg-[#003875] text-white dark:border-[#60A5FA] dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        ? "border-[var(--rail-blue)] bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {st.crs ?? st.name}
@@ -1012,7 +1012,7 @@ export function RandomRideClient({
               {activeFilterBadges.map((b) => (
                 <span
                   key={b.key}
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
+                  className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
                 >
                   {b.label}
                 </span>
@@ -1021,7 +1021,7 @@ export function RandomRideClient({
             <button
               type="button"
               onClick={handleResetFilters}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--rail-blue)] hover:underline"
             >
               <X className="h-3 w-3" aria-hidden="true" />
               <span>Clear filters</span>
@@ -1038,10 +1038,10 @@ export function RandomRideClient({
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {/* 1. Connections */}
               <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <p className="editorial-kicker">
                   Connections
                 </p>
-                <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1">
+                <div className="inline-flex flex-wrap gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-0.5">
                   {CONNECTION_OPTIONS.map((opt) => {
                     const active = connections === opt.id;
                     return (
@@ -1061,9 +1061,9 @@ export function RandomRideClient({
                             liveOnly,
                           );
                         }}
-                        className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-7 dark:focus-visible:outline-[#60A5FA] ${
+                        className={`min-h-9 rounded-[2px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-7 ${
                           active
-                            ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                            ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
                             : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         }`}
                       >
@@ -1076,10 +1076,10 @@ export function RandomRideClient({
 
               {/* 2. Journey Length */}
               <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <p className="editorial-kicker">
                   Journey Length
                 </p>
-                <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1">
+                <div className="inline-flex flex-wrap gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-0.5">
                   {DURATION_OPTIONS.map((opt) => {
                     const active = duration === opt.id;
                     return (
@@ -1099,9 +1099,9 @@ export function RandomRideClient({
                             liveOnly,
                           );
                         }}
-                        className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-7 dark:focus-visible:outline-[#60A5FA] ${
+                        className={`min-h-9 rounded-[2px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-7 ${
                           active
-                            ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                            ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
                             : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         }`}
                       >
@@ -1114,10 +1114,10 @@ export function RandomRideClient({
 
               {/* 3. Rail Sector */}
               <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <p className="editorial-kicker">
                   Rail Sector
                 </p>
-                <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1">
+                <div className="inline-flex flex-wrap gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-0.5">
                   {SECTOR_OPTIONS.map((opt) => {
                     const active = sector === opt.id;
                     return (
@@ -1137,9 +1137,9 @@ export function RandomRideClient({
                             liveOnly,
                           );
                         }}
-                        className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-7 dark:focus-visible:outline-[#60A5FA] ${
+                        className={`min-h-9 rounded-[2px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-7 ${
                           active
-                            ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                            ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
                             : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         }`}
                       >
@@ -1152,7 +1152,7 @@ export function RandomRideClient({
 
               {/* 4. Source & Seed */}
               <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <p className="editorial-kicker">
                   Source &amp; Seed
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1172,17 +1172,17 @@ export function RandomRideClient({
                         nextLive,
                       );
                     }}
-                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-8 dark:focus-visible:outline-[#60A5FA] ${
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8 ${
                       liveOnly
-                        ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-[#0A0D12]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        ? "border-[var(--signal-green)] bg-[var(--signal-green)] text-[var(--on-rail-blue)]"
+                        : "border-[var(--border-control)] bg-[var(--bg-page)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <Radio className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Live routes only</span>
                   </button>
 
-                  <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)]">
+                  <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)]">
                     <label htmlFor="random-ride-seed" className="sr-only">
                       Randomiser seed
                     </label>
@@ -1228,8 +1228,8 @@ export function RandomRideClient({
                   aria-hidden="true"
                   className={`h-1.5 w-1.5 rounded-full ${
                     pool.liveCount > 0
-                      ? "bg-emerald-500"
-                      : "bg-[#003875] dark:bg-[#60A5FA]"
+                      ? "bg-[var(--signal-green)]"
+                      : "bg-[var(--rail-blue)]"
                   }`}
                 />
                 <span>{poolSummaryLabel}</span>
@@ -1239,7 +1239,7 @@ export function RandomRideClient({
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                  className="font-semibold text-[var(--rail-blue)] hover:underline"
                 >
                   Reset filters
                 </button>
@@ -1288,19 +1288,19 @@ export function RandomRideClient({
       {history.length > 0 ? (
         <section
           aria-label="Recent random rides"
-          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5"
+          className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-5"
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <History className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
                 Recent Random Rides
               </h2>
             </div>
             <button
               type="button"
               onClick={handleClearHistory}
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              className="inline-flex min-h-8 items-center gap-1 rounded-[2px] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Clear</span>
@@ -1330,13 +1330,13 @@ export function RandomRideClient({
                   <button
                     type="button"
                     onClick={() => handleReplaySeed(item.seed)}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    className="rounded-[2px] border border-[var(--border-control)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     Replay
                   </button>
                   <Link
                     href={`/journey?from=${encodeURIComponent(item.originCode)}&to=${encodeURIComponent(item.destCode)}`}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                    className="rounded-[2px] border border-[var(--border-control)] bg-[var(--bg-page)] px-2.5 py-1 font-semibold text-[var(--rail-blue)] hover:underline"
                   >
                     Check trains
                   </Link>

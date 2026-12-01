@@ -42,9 +42,9 @@ export default async function TrainsPage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
             Train Size, Rolling Stock &amp; Fleet Reliability
           </h1>
           <p className="max-w-2xl text-sm text-[var(--text-muted)]">
@@ -56,7 +56,7 @@ export default async function TrainsPage({
       </div>
 
       {window === "24h" ? (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/8 px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
+        <div className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
           <strong className="text-[var(--text-primary)]">
             Today live snapshot:
           </strong>{" "}
@@ -72,14 +72,14 @@ export default async function TrainsPage({
           —compare against{" "}
           <Link
             href="/trains?window=7d"
-            className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+            className="font-semibold text-[var(--rail-blue)] hover:underline"
           >
             7 days
           </Link>{" "}
           or{" "}
           <Link
             href="/trains?window=30d"
-            className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+            className="font-semibold text-[var(--rail-blue)] hover:underline"
           >
             30 days
           </Link>{" "}

@@ -72,7 +72,7 @@ export function AdSlot({
   return (
     <aside
       aria-label="Advertisement"
-      className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-3 ${className}`}
+      className={`rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-3 ${className}`}
     >
       <div id={`raily-ad-${id}`} data-ad-variant={variant}>
         <span className="mb-1.5 block text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">

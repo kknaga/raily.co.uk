@@ -15,7 +15,7 @@ export function DelayRepayBadge({
 }) {
   if (isFuture) {
     return (
-      <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+      <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums">
         {isCancelled ? "Pre-cancelled" : "Not yet run"}
       </span>
     );
@@ -23,7 +23,7 @@ export function DelayRepayBadge({
 
   if (isRunning && !eligible && !isCancelled) {
     return (
-      <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+      <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums">
         In progress
       </span>
     );
@@ -31,7 +31,7 @@ export function DelayRepayBadge({
 
   if (!eligible || tier === "none") {
     return (
-      <span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+      <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums">
         No DR{thresholdMin ? ` (${thresholdMin}m+)` : ""}
       </span>
     );
@@ -39,7 +39,7 @@ export function DelayRepayBadge({
 
   if (isCancelled || tier === "cancelled") {
     return (
-      <span className="inline-flex items-center rounded-full bg-[#C8102E]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]">
+      <span className="inline-flex items-center rounded-[2px] border border-[var(--signal-crimson)]/30 bg-[var(--signal-crimson-tint)] px-2 py-0.5 text-[11px] font-semibold tracking-tight text-[var(--signal-crimson)] tabular-nums">
         {isCancelled ? "DR (Cancelled)" : "Cancelled"}
       </span>
     );
@@ -56,12 +56,12 @@ export function DelayRepayBadge({
 
   const tone =
     tier === "60" || tier === "120"
-      ? "bg-[#C8102E]/10 text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]"
-      : "bg-amber-500/12 text-amber-700 dark:text-amber-300";
+      ? "border-[var(--signal-crimson)]/30 bg-[var(--signal-crimson-tint)] text-[var(--signal-crimson)]"
+      : "border-[var(--signal-amber)]/35 bg-[var(--signal-amber-tint)] text-[var(--signal-amber)]";
 
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${tone}`}
+      className={`inline-flex items-center rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold tracking-tight tabular-nums ${tone}`}
     >
       {label}
     </span>
@@ -83,14 +83,14 @@ export function StatusBadge({
 }) {
   if (isCancelled) {
     return (
-      <span className="inline-flex items-center rounded-full bg-[#C8102E]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]">
+      <span className="inline-flex items-center rounded-[2px] border border-[var(--signal-crimson)]/30 bg-[var(--signal-crimson-tint)] px-2 py-0.5 text-[11px] font-semibold tracking-tight text-[var(--signal-crimson)] tabular-nums">
         Cancelled
       </span>
     );
   }
   if (isPartCancelled) {
     return (
-      <span className="inline-flex items-center rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+      <span className="inline-flex items-center rounded-[2px] border border-[var(--signal-amber)]/35 bg-[var(--signal-amber-tint)] px-2 py-0.5 text-[11px] font-semibold tracking-tight text-[var(--signal-amber)] tabular-nums">
         Part-cancelled
       </span>
     );
@@ -100,44 +100,44 @@ export function StatusBadge({
       if (latestDelayMin != null && latestDelayMin > 2) {
         const tone =
           latestDelayMin >= 15
-            ? "bg-[#C8102E]/12 text-[#C8102E] dark:bg-[#F87171]/15 dark:text-[#F87171]"
-            : "bg-amber-500/12 text-amber-700 dark:text-amber-300";
+            ? "border-[var(--signal-crimson)]/30 bg-[var(--signal-crimson-tint)] text-[var(--signal-crimson)]"
+            : "border-[var(--signal-amber)]/35 bg-[var(--signal-amber-tint)] text-[var(--signal-amber)]";
         return (
           <span
-            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${tone}`}
+            className={`inline-flex items-center rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold tracking-tight tabular-nums ${tone}`}
           >
             Running (+{latestDelayMin}m)
           </span>
         );
       }
       return (
-        <span className="inline-flex items-center rounded-full bg-[#003875]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#003875] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
+        <span className="inline-flex items-center rounded-[2px] border border-[var(--rail-blue)]/30 bg-[var(--rail-blue-tint)] px-2 py-0.5 text-[11px] font-semibold tracking-tight text-[var(--rail-blue)] tabular-nums">
           In progress
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
+      <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums">
         Scheduled
       </span>
     );
   }
   if (delayMin <= 2) {
     return (
-      <span className="inline-flex items-center rounded-full bg-emerald-600/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums dark:bg-emerald-400/15 dark:text-emerald-300">
+      <span className="inline-flex items-center rounded-[2px] border border-[var(--signal-green)]/30 bg-[var(--signal-green-tint)] px-2 py-0.5 text-[11px] font-semibold tracking-tight text-[var(--signal-green)] tabular-nums">
         {delayMin <= 0 ? "On time" : `+${delayMin}m`}
       </span>
     );
   }
   if (delayMin < 15) {
     return (
-      <span className="inline-flex items-center rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 tabular-nums dark:text-amber-300">
+      <span className="inline-flex items-center rounded-[2px] border border-[var(--signal-amber)]/35 bg-[var(--signal-amber-tint)] px-2 py-0.5 text-[11px] font-semibold tracking-tight text-[var(--signal-amber)] tabular-nums">
         +{delayMin}m
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center rounded-full bg-[#C8102E]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#C8102E] tabular-nums dark:bg-[#F87171]/15 dark:text-[#F87171]">
+    <span className="inline-flex items-center rounded-[2px] border border-[var(--signal-crimson)]/30 bg-[var(--signal-crimson-tint)] px-2 py-0.5 text-[11px] font-semibold tracking-tight text-[var(--signal-crimson)] tabular-nums">
       +{delayMin}m
     </span>
   );
@@ -145,8 +145,8 @@ export function StatusBadge({
 
 export function TocBadge({ code, label }: { code: string; label?: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-primary)]">
-      <span className="font-mono text-[#003875] dark:text-[#60A5FA]">
+    <span className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-primary)]">
+      <span className="font-mono text-[var(--rail-blue)]">
         {code}
       </span>
       {label ? (
@@ -160,16 +160,16 @@ export function LoadingBar({ pct }: { pct: number }) {
   const clamped = Math.max(0, Math.min(100, pct));
   const color =
     pct >= 85
-      ? "bg-[#C8102E] dark:bg-[#F87171]"
+      ? "bg-[var(--signal-crimson)]"
       : pct >= 60
-        ? "bg-amber-500"
-        : "bg-emerald-600 dark:bg-emerald-400";
+        ? "bg-[var(--signal-amber)]"
+        : "bg-[var(--signal-green)]";
 
   return (
     <div className="flex items-center gap-2.5">
-      <div className="h-2 w-20 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+      <div className="h-1.5 w-20 overflow-hidden bg-[var(--bg-subtle)]">
         <div
-          className={`h-full rounded-full ${color}`}
+          className={`h-full ${color}`}
           style={{ width: `${clamped}%` }}
         />
       </div>

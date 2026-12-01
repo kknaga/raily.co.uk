@@ -140,9 +140,9 @@ export default async function JourneyPage({
       )}
 
       {!lookup || isSameStation ? (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-8">
+        <section className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-6 sm:p-8">
           <div className="max-w-2xl space-y-3">
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
               {isSameStation
                 ? "Select two different stations"
                 : "Find trains and check Delay Repay"}
@@ -163,7 +163,7 @@ export default async function JourneyPage({
                 <Link
                   key={`${ex.from}-${ex.to}`}
                   href={`/journey?from=${ex.from}&to=${ex.to}`}
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] dark:hover:border-[#60A5FA]/40"
+                  className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)]"
                 >
                   {ex.label}
                 </Link>
@@ -174,7 +174,7 @@ export default async function JourneyPage({
       ) : (
         <>
           {/* Header & Controls */}
-          <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
                 <Link href="/" className="hover:text-[var(--text-primary)]">
@@ -185,30 +185,30 @@ export default async function JourneyPage({
                 <span>/</span>
                 <Link
                   href={`/station/${encodeURIComponent(lookup.from.code)}`}
-                  className="font-mono hover:text-[var(--text-primary)]"
+                  className="crs-plate hover:border-[var(--rail-blue)]"
                 >
                   {lookup.from.crs ?? lookup.from.tiploc}
                 </Link>
                 <span>→</span>
                 <Link
                   href={`/station/${encodeURIComponent(lookup.to.code)}`}
-                  className="font-mono hover:text-[var(--text-primary)]"
+                  className="crs-plate hover:border-[var(--rail-blue)]"
                 >
                   {lookup.to.crs ?? lookup.to.tiploc}
                 </Link>
               </div>
 
-              <h1 className="text-2xl font-semibold tracking-tight sm:text-4xl">
+              <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-4xl">
                 <Link
                   href={`/station/${encodeURIComponent(lookup.from.code)}`}
-                  className="hover:text-[#003875] dark:hover:text-[#60A5FA]"
+                  className="hover:text-[var(--rail-blue)]"
                 >
                   {lookup.from.name}
                 </Link>{" "}
                 →{" "}
                 <Link
                   href={`/station/${encodeURIComponent(lookup.to.code)}`}
-                  className="hover:text-[#003875] dark:hover:text-[#60A5FA]"
+                  className="hover:text-[var(--rail-blue)]"
                 >
                   {lookup.to.name}
                 </Link>
@@ -233,7 +233,7 @@ export default async function JourneyPage({
                   window: lookup.date ? undefined : window,
                   dr: drOnly,
                 })}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
                 Reverse direction
@@ -242,7 +242,7 @@ export default async function JourneyPage({
               {lookup.exactRouteSlug ? (
                 <Link
                   href={`/route/${lookup.exactRouteSlug}?window=${window}`}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[#003875] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8 dark:text-[#60A5FA]"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--rail-blue)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
                 >
                   <span>Full route profile</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -257,14 +257,14 @@ export default async function JourneyPage({
                     window: "7d",
                     dr: drOnly,
                   })}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#003875] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 sm:min-h-8 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] bg-[var(--rail-blue)] px-3.5 py-1.5 text-xs font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 sm:min-h-8"
                 >
                   <span>Showing {lookup.date} · Show last 7 days</span>
                 </Link>
               ) : (
                 <nav
                   aria-label="Time window"
-                  className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+                  className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
                 >
                   {WINDOWS.map((w) => {
                     const active = w.id === window;
@@ -280,8 +280,8 @@ export default async function JourneyPage({
                         aria-current={active ? "page" : undefined}
                         className={
                           active
-                            ? "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full bg-[#003875] px-2.5 py-1.5 text-xs font-semibold text-white sm:min-h-8 sm:px-3.5 sm:py-1 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
-                            : "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] sm:min-h-8 sm:px-3.5 sm:py-1"
+                            ? "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] bg-[var(--rail-blue)] px-2.5 py-1.5 text-xs font-semibold text-[var(--on-rail-blue)] sm:min-h-7 sm:px-3 sm:py-1"
+                            : "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-7 sm:px-3 sm:py-1"
                         }
                       >
                         {w.label}
@@ -329,14 +329,14 @@ export default async function JourneyPage({
           {/* Operator Delay Repay Claim Strip */}
           {lookup.operators.length > 0 ? (
             <section className="space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <h2 className="editorial-kicker">
                 Delay Repay Claim Rules by Operator
               </h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 {lookup.operators.map((opSummary) => (
                   <div
                     key={opSummary.operator.code}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
+                    className="flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] p-4 sm:p-5"
                   >
                     <div className="flex min-w-0 items-center gap-3.5">
                       <OperatorLogo
@@ -361,7 +361,7 @@ export default async function JourneyPage({
                       href={opSummary.operator.claimUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex shrink-0 items-center rounded-full bg-[#003875] px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+                      className="inline-flex shrink-0 items-center rounded-[3px] bg-[var(--rail-blue)] px-4 py-2 text-xs font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
                     >
                       Claim with {opSummary.operator.shortName} →
                     </a>
@@ -376,7 +376,7 @@ export default async function JourneyPage({
           {/* Direct Services Table or Helpful Empty State */}
           {lookup.services.length > 0 ? (
             <section className="space-y-4">
-              <h2 className="text-lg font-semibold tracking-tight">
+              <h2 className="font-serif text-xl font-semibold tracking-tight">
                 Direct Services ({lookup.services.length})
               </h2>
               <JourneyServicesExplorer
@@ -387,8 +387,8 @@ export default async function JourneyPage({
               />
             </section>
           ) : (
-            <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm">
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            <section className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm">
+              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
                 No direct services found for this selection
               </h2>
               <p className="mt-1.5 text-[var(--text-muted)]">
@@ -396,14 +396,14 @@ export default async function JourneyPage({
                 90 days, or checking individual station departures at{" "}
                 <Link
                   href={`/station/${encodeURIComponent(lookup.from.code)}`}
-                  className="font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+                  className="font-medium text-[var(--rail-blue)] hover:underline"
                 >
                   {lookup.from.name}
                 </Link>{" "}
                 and{" "}
                 <Link
                   href={`/station/${encodeURIComponent(lookup.to.code)}`}
-                  className="font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+                  className="font-medium text-[var(--rail-blue)] hover:underline"
                 >
                   {lookup.to.name}
                 </Link>

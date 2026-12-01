@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-serif: var(--font-source-serif), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-ibm-plex-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @custom-variant dark {
   &:where(:root:has(> head > meta[name="color-scheme"][content="dark"]), :root:has(> head > meta[name="color-scheme"][content="dark"]) *) {
     @slot;
@@ -14,23 +20,42 @@
 :root {
   color-scheme: light dark;
 
-  /* Apple-esque high-whitespace neutrals + British Rail Blue & Signal Crimson */
-  --bg-page-light: #f8f9fb;
-  --bg-page-dark: #0a0d12;
+  /* Archival Paper & Heritage Rail Ink palette */
+  --bg-page-light: #f6f4ee;
+  --bg-page-dark: #111418;
   --bg-surface-light: #ffffff;
-  --bg-surface-dark: #121720;
-  --bg-subtle-light: #f1f4f8;
-  --bg-subtle-dark: #1a2230;
-  --text-primary-light: #0f172a;
-  --text-primary-dark: #f1f5f9;
-  --text-muted-light: #526072;
-  --text-muted-dark: #94a3b8;
-  --border-subtle-light: #e5e9f0;
-  --border-subtle-dark: #232d3f;
-  --rail-blue-light: #003875;
-  --rail-blue-dark: #60a5fa;
-  --signal-crimson-light: #c8102e;
-  --signal-crimson-dark: #f87171;
+  --bg-surface-dark: #171b21;
+  --bg-subtle-light: #edeae1;
+  --bg-subtle-dark: #20262e;
+  --text-primary-light: #161b22;
+  --text-primary-dark: #f2efe9;
+  --text-muted-light: #4d5560;
+  --text-muted-dark: #a2aab5;
+  --border-subtle-light: #dcd7cc;
+  --border-subtle-dark: #2b323d;
+  --border-control-light: #8e8779;
+  --border-control-dark: #545e6d;
+  --border-strong-light: #1d2733;
+  --border-strong-dark: #8c96a4;
+  --rail-blue-light: #0c3b66;
+  --rail-blue-dark: #82b6e8;
+  --on-rail-blue-light: #ffffff;
+  --on-rail-blue-dark: #0d131a;
+  --signal-crimson-light: #b4232a;
+  --signal-crimson-dark: #f08083;
+  --signal-amber-light: #945600;
+  --signal-amber-dark: #e8b55b;
+  --signal-green-light: #15633a;
+  --signal-green-dark: #6cc995;
+
+  --rail-blue-tint-light: #e8eff6;
+  --rail-blue-tint-dark: #192738;
+  --signal-crimson-tint-light: #faeaea;
+  --signal-crimson-tint-dark: #311c1f;
+  --signal-amber-tint-light: #fbf2e2;
+  --signal-amber-tint-dark: #2f2616;
+  --signal-green-tint-light: #e8f4ed;
+  --signal-green-tint-dark: #172c21;
 
   --bg-page: var(--bg-page-light);
   --bg-surface: var(--bg-surface-light);
@@ -38,10 +63,19 @@
   --text-primary: var(--text-primary-light);
   --text-muted: var(--text-muted-light);
   --border-subtle: var(--border-subtle-light);
+  --border-control: var(--border-control-light);
+  --border-strong: var(--border-strong-light);
   --rail-blue: var(--rail-blue-light);
+  --on-rail-blue: var(--on-rail-blue-light);
   --signal-crimson: var(--signal-crimson-light);
-  --scrollbar-track: #f1f4f8;
-  --scrollbar-thumb: #cbd5e1;
+  --signal-amber: var(--signal-amber-light);
+  --signal-green: var(--signal-green-light);
+  --rail-blue-tint: var(--rail-blue-tint-light);
+  --signal-crimson-tint: var(--signal-crimson-tint-light);
+  --signal-amber-tint: var(--signal-amber-tint-light);
+  --signal-green-tint: var(--signal-green-tint-light);
+  --scrollbar-track: #edeae1;
+  --scrollbar-thumb: #b9b2a4;
 
   @media (prefers-color-scheme: dark) {
     --bg-page: var(--bg-page-dark);
@@ -50,10 +84,19 @@
     --text-primary: var(--text-primary-dark);
     --text-muted: var(--text-muted-dark);
     --border-subtle: var(--border-subtle-dark);
+    --border-control: var(--border-control-dark);
+    --border-strong: var(--border-strong-dark);
     --rail-blue: var(--rail-blue-dark);
+    --on-rail-blue: var(--on-rail-blue-dark);
     --signal-crimson: var(--signal-crimson-dark);
-    --scrollbar-track: #121720;
-    --scrollbar-thumb: #334155;
+    --signal-amber: var(--signal-amber-dark);
+    --signal-green: var(--signal-green-dark);
+    --rail-blue-tint: var(--rail-blue-tint-dark);
+    --signal-crimson-tint: var(--signal-crimson-tint-dark);
+    --signal-amber-tint: var(--signal-amber-tint-dark);
+    --signal-green-tint: var(--signal-green-tint-dark);
+    --scrollbar-track: #171b21;
+    --scrollbar-thumb: #3c4553;
   }
 
   @supports (color: light-dark(white, black)) {
@@ -63,10 +106,19 @@
     --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
     --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
     --border-subtle: light-dark(var(--border-subtle-light), var(--border-subtle-dark));
+    --border-control: light-dark(var(--border-control-light), var(--border-control-dark));
+    --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
     --rail-blue: light-dark(var(--rail-blue-light), var(--rail-blue-dark));
+    --on-rail-blue: light-dark(var(--on-rail-blue-light), var(--on-rail-blue-dark));
     --signal-crimson: light-dark(var(--signal-crimson-light), var(--signal-crimson-dark));
-    --scrollbar-track: light-dark(#f1f4f8, #121720);
-    --scrollbar-thumb: light-dark(#cbd5e1, #334155);
+    --signal-amber: light-dark(var(--signal-amber-light), var(--signal-amber-dark));
+    --signal-green: light-dark(var(--signal-green-light), var(--signal-green-dark));
+    --rail-blue-tint: light-dark(var(--rail-blue-tint-light), var(--rail-blue-tint-dark));
+    --signal-crimson-tint: light-dark(var(--signal-crimson-tint-light), var(--signal-crimson-tint-dark));
+    --signal-amber-tint: light-dark(var(--signal-amber-tint-light), var(--signal-amber-tint-dark));
+    --signal-green-tint: light-dark(var(--signal-green-tint-light), var(--signal-green-tint-dark));
+    --scrollbar-track: light-dark(#edeae1, #171b21);
+    --scrollbar-thumb: light-dark(#b9b2a4, #3c4553);
   }
 
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
@@ -79,34 +131,87 @@
   }
 }
 
-html {
-  scroll-padding-top: calc(4.25rem + env(safe-area-inset-top, 0px));
+@layer base {
+  html {
+    scroll-padding-top: calc(4.25rem + env(safe-area-inset-top, 0px));
+  }
+
+  body {
+    background-color: var(--bg-page);
+    color: var(--text-primary);
+    overflow-wrap: break-word;
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-serif);
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
+  }
+
+  :where(a, code) {
+    overflow-wrap: anywhere;
+  }
 }
 
-body {
-  background-color: var(--bg-page);
-  color: var(--text-primary);
-  overflow-wrap: break-word;
-  font-family:
-    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text",
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
+@layer components {
+  .rail-stripe {
+    height: 3px;
+    width: 100%;
+    background: linear-gradient(
+      to right,
+      var(--signal-crimson) 0,
+      var(--signal-crimson) 4.5rem,
+      var(--rail-blue) 4.5rem,
+      var(--rail-blue) 100%
+    );
+  }
 
-h1,
-h2,
-h3 {
-  text-wrap: balance;
-}
+  @media (forced-colors: active) {
+    .rail-stripe {
+      border-top: 3px solid CanvasText;
+      background: none;
+    }
+  }
 
-p,
-li {
-  text-wrap: pretty;
-}
+  .editorial-kicker {
+    font-family: var(--font-sans);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
 
-:where(a, code) {
-  overflow-wrap: anywhere;
+  .metric-figure {
+    font-family: var(--font-serif);
+    font-variant-numeric: lining-nums tabular-nums;
+    letter-spacing: -0.02em;
+  }
+
+  .crs-plate {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 2px;
+    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-subtle);
+    padding: 0.125rem 0.375rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--rail-blue);
+  }
 }
 
 @property --drawer-backdrop {
@@ -149,7 +254,7 @@ li {
 }
 
 .raily-drawer::backdrop {
-  background: #0a0d12;
+  background: #0d1117;
   opacity: calc(var(--drawer-backdrop) * 0.58);
   overflow: hidden;
   overscroll-behavior: contain;
@@ -406,22 +511,8 @@ li {
 
 .rail-toolbar-btn[aria-pressed="true"] {
   background-color: var(--rail-blue);
-  color: #ffffff;
+  color: var(--on-rail-blue);
   border-color: var(--rail-blue);
-}
-
-@media (prefers-color-scheme: dark) {
-  .rail-toolbar-btn[aria-pressed="true"] {
-    color: #0a0d12;
-  }
-}
-
-:root:has(> head > meta[name="color-scheme"][content="dark"]) .rail-toolbar-btn[aria-pressed="true"] {
-  color: #0a0d12;
-}
-
-:root:has(> head > meta[name="color-scheme"][content="light"]) .rail-toolbar-btn[aria-pressed="true"] {
-  color: #ffffff;
 }
 
 @media (forced-colors: active) {

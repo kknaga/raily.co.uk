@@ -211,19 +211,19 @@ export function StationCombobox({
               }
             }
           }}
-          className={`${compact ? "min-h-11" : "min-h-12"} w-full rounded-xl border ${
+          className={`${compact ? "min-h-11" : "min-h-12"} w-full rounded-[3px] border ${
             error
-              ? "border-[#C8102E] dark:border-[#F87171]"
-              : "border-[var(--border-subtle)] focus:border-[#003875] dark:focus:border-[#60A5FA]"
+              ? "border-[var(--signal-crimson)]"
+              : "border-[var(--border-control)] focus:border-[var(--rail-blue)]"
           } bg-[var(--bg-page)] pl-10 ${
             value?.crs || query.length > 0 ? "pr-20" : "pr-3.5"
-          } text-base sm:text-sm text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:focus-visible:outline-[#60A5FA]`}
+          } text-base sm:text-sm text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]`}
         />
 
         {(value?.crs || query.length > 0) && (
           <div className="absolute right-2 flex items-center gap-1">
             {value?.crs ? (
-              <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#003875] dark:text-[#60A5FA]">
+              <span className="crs-plate">
                 {value.crs}
               </span>
             ) : null}
@@ -231,7 +231,7 @@ export function StationCombobox({
               type="button"
               onClick={handleClear}
               aria-label={`Clear ${label}`}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#003875] sm:h-8 sm:w-8 dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--rail-blue)] sm:h-8 sm:w-8"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -240,9 +240,9 @@ export function StationCombobox({
       </div>
 
       {showDropdown ? (
-        <div className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl">
+        <div className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--rail-blue)] bg-[var(--bg-surface)] shadow-lg">
           {isShowingPopular ? (
-            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="editorial-kicker border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 py-1.5">
               Popular stations
             </div>
           ) : null}
@@ -280,7 +280,7 @@ export function StationCombobox({
                     }`}
                   >
                     <span className="truncate font-medium">{st.name}</span>
-                    <span className="shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#003875] dark:text-[#60A5FA]">
+                    <span className="crs-plate shrink-0">
                       {st.crs ?? st.code}
                     </span>
                   </li>
@@ -295,7 +295,7 @@ export function StationCombobox({
         <p
           id={errorId}
           role="alert"
-          className="text-xs font-medium text-[#C8102E] dark:text-[#F87171]"
+          className="text-xs font-medium text-[var(--signal-crimson)]"
         >
           {error}
         </p>

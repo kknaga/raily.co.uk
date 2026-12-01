@@ -12,6 +12,7 @@ import {
   Route,
 } from "lucide-react";
 import { offsetUkDateStr } from "@/lib/rail/operators";
+import { RailTrackGlyph, StationBoardGlyph } from "./RailMotif";
 import { StationCombobox, type StationOption } from "./StationCombobox";
 
 export interface HomePopularJourney {
@@ -156,7 +157,7 @@ export function JourneyFinderForm({
   return (
     <section
       aria-labelledby={headingId}
-      className={`flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
+      className={`flex flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--rail-blue)] bg-[var(--bg-surface)] ${
         isCompact ? "p-5" : "p-5 sm:p-6"
       }`}
     >
@@ -164,16 +165,15 @@ export function JourneyFinderForm({
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#003875]/10 text-[#003875] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
-                <Route className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <h2
-                id={headingId}
-                className="text-base font-semibold tracking-tight text-[var(--text-primary)] sm:text-lg"
-              >
-                {heading}
-              </h2>
+              <RailTrackGlyph className="h-2.5 w-6 text-[var(--rail-blue)]" />
+              <span className="editorial-kicker">Journey &amp; Delay Repay</span>
             </div>
+            <h2
+              id={headingId}
+              className="font-serif text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl"
+            >
+              {heading}
+            </h2>
             {subtitle ? (
               <p className="text-xs leading-relaxed text-[var(--text-muted)]">
                 {subtitle}
@@ -221,7 +221,7 @@ export function JourneyFinderForm({
                 title="Swap stations"
                 className={`inline-flex ${
                   isCompact ? "min-h-11 sm:w-11" : "min-h-12 sm:w-12"
-                } w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:hover:border-[#60A5FA]/40 dark:focus-visible:outline-[#60A5FA]`}
+                } w-full items-center justify-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]`}
               >
                 <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
                 <span className="sm:sr-only">Swap stations</span>
@@ -257,7 +257,7 @@ export function JourneyFinderForm({
               aria-expanded={showOptions}
               aria-controls={optionsPanelId}
               onClick={() => setShowOptions((prev) => !prev)}
-              className="inline-flex min-h-10 w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:hidden dark:focus-visible:outline-[#60A5FA]"
+              className="inline-flex min-h-10 w-full items-center justify-between gap-2 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:hidden"
             >
               <span className="inline-flex items-center gap-2 truncate">
                 <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
@@ -302,7 +302,7 @@ export function JourneyFinderForm({
                       name="date"
                       value={date}
                       onChange={(e) => setDate(e.target.value)}
-                      className="min-h-11 w-full min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[#003875] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-10 sm:w-auto sm:text-xs dark:focus:border-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
+                      className="min-h-11 w-full min-w-0 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-10 sm:w-auto sm:text-xs"
                     />
                   </div>
                 </div>
@@ -311,14 +311,14 @@ export function JourneyFinderForm({
                   <button
                     type="button"
                     onClick={() => setDate(getLondonDateString(0))}
-                    className="min-h-10 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 dark:hover:border-[#60A5FA]/40 dark:focus-visible:outline-[#60A5FA]"
+                    className="min-h-10 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9"
                   >
                     Today
                   </button>
                   <button
                     type="button"
                     onClick={() => setDate(getLondonDateString(-1))}
-                    className="min-h-10 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 dark:hover:border-[#60A5FA]/40 dark:focus-visible:outline-[#60A5FA]"
+                    className="min-h-10 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9"
                   >
                     Yesterday
                   </button>
@@ -326,7 +326,7 @@ export function JourneyFinderForm({
                     <button
                       type="button"
                       onClick={() => setDate("")}
-                      className="min-h-10 rounded-full px-2.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] sm:min-h-9 dark:focus-visible:outline-[#60A5FA]"
+                      className="min-h-10 rounded-[2px] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9"
                     >
                       Any recent
                     </button>
@@ -345,7 +345,7 @@ export function JourneyFinderForm({
                   value="1"
                   checked={drOnly}
                   onChange={(e) => setDrOnly(e.target.checked)}
-                  className="h-4 w-4 rounded border-[var(--border-subtle)] accent-[#003875] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] dark:accent-[#60A5FA] dark:focus-visible:outline-[#60A5FA]"
+                  className="h-4 w-4 rounded-[2px] border-[var(--border-control)] accent-[var(--rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
                 />
                 <span>Delay Repay eligible only</span>
               </label>
@@ -355,7 +355,7 @@ export function JourneyFinderForm({
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#003875] px-5 text-sm font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] disabled:opacity-60 dark:bg-[#60A5FA] dark:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]"
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[3px] bg-[var(--rail-blue)] px-5 text-sm font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] disabled:opacity-60"
           >
             <span>{submitting ? "Checking journey..." : submitLabel}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -370,7 +370,7 @@ export function JourneyFinderForm({
             <Link
               key={`${j.fromCode}-${j.toCode}`}
               href={`/journey?from=${encodeURIComponent(j.fromCode)}&to=${encodeURIComponent(j.toCode)}`}
-              className="inline-flex min-h-9 max-w-full items-center truncate rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 sm:px-2.5 dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 max-w-full items-center truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-7"
             >
               {j.fromName} → {j.toName}
             </Link>
@@ -444,23 +444,22 @@ export function StationQuickJumpForm({
   return (
     <section
       aria-labelledby={headingId}
-      className={`flex flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
+      className={`flex flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] ${
         isCompact ? "p-5" : "p-5 sm:p-6"
       }`}
     >
       <div className="space-y-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#003875]/10 text-[#003875] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
-              <MapPin className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <h2
-              id={headingId}
-              className="text-base font-semibold tracking-tight text-[var(--text-primary)] sm:text-lg"
-            >
-              {heading}
-            </h2>
+            <StationBoardGlyph className="h-3.5 w-4 text-[var(--rail-blue)]" />
+            <span className="editorial-kicker">Station Index</span>
           </div>
+          <h2
+            id={headingId}
+            className="font-serif text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl"
+          >
+            {heading}
+          </h2>
           {subtitle ? (
             <p className="text-xs leading-relaxed text-[var(--text-muted)]">
               {subtitle}
@@ -509,7 +508,7 @@ export function StationQuickJumpForm({
             disabled={submitting}
             className={`inline-flex ${
               isCompact ? "min-h-11 sm:w-auto" : "min-h-12 w-full"
-            } items-center justify-center gap-2 rounded-xl border border-[#003875]/25 bg-[#003875]/8 px-5 text-sm font-semibold text-[#003875] transition-colors hover:bg-[#003875] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003875] disabled:opacity-60 dark:border-[#60A5FA]/30 dark:bg-[#60A5FA]/12 dark:text-[#60A5FA] dark:hover:bg-[#60A5FA] dark:hover:text-[#0A0D12] dark:focus-visible:outline-[#60A5FA]`}
+            } items-center justify-center gap-2 rounded-[3px] border border-[var(--rail-blue)] bg-[var(--rail-blue-tint)] px-5 text-sm font-semibold text-[var(--rail-blue)] transition-colors hover:bg-[var(--rail-blue)] hover:text-[var(--on-rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] disabled:opacity-60`}
           >
             <span>{submitting ? "Opening station..." : submitLabel}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -524,7 +523,7 @@ export function StationQuickJumpForm({
             <Link
               key={st.code}
               href={`/station/${encodeURIComponent(st.code)}`}
-              className="inline-flex min-h-9 max-w-full items-center truncate rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 sm:px-2.5 dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 max-w-full items-center truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-7"
             >
               {st.name}
               {st.crs ? ` (${st.crs})` : ""}
@@ -555,9 +554,9 @@ export function CollapsibleJourneyFinder({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 md:hidden">
+      <div className="flex items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 md:hidden">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#003875]/10 text-[#003875] dark:bg-[#60A5FA]/15 dark:text-[#60A5FA]">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--rail-blue)]">
             <Route className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -574,7 +573,7 @@ export function CollapsibleJourneyFinder({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((prev) => !prev)}
-          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+          className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
         >
           <span>{expanded ? "Hide" : "Change"}</span>
           <ChevronDown
@@ -618,15 +617,15 @@ export function HomeFinderHero({
       <div
         role="group"
         aria-label="Search mode"
-        className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 lg:hidden"
+        className="grid grid-cols-2 gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 lg:hidden"
       >
         <button
           type="button"
           aria-pressed={mobileTab === "journey"}
           onClick={() => setMobileTab("journey")}
-          className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors ${
+          className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] px-3 text-xs font-semibold transition-colors ${
             mobileTab === "journey"
-              ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+              ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
               : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -637,9 +636,9 @@ export function HomeFinderHero({
           type="button"
           aria-pressed={mobileTab === "station"}
           onClick={() => setMobileTab("station")}
-          className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors ${
+          className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] px-3 text-xs font-semibold transition-colors ${
             mobileTab === "station"
-              ? "bg-[#003875] text-white dark:bg-[#60A5FA] dark:text-[#0A0D12]"
+              ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
               : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >

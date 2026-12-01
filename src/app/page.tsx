@@ -8,6 +8,7 @@ import {
 } from "@/components/HomeFinderHero";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
+import { RailTrackGlyph } from "@/components/RailMotif";
 import { SearchBar } from "@/components/SearchBar";
 import type { StationOption } from "@/components/StationCombobox";
 import { WindowTabs } from "@/components/WindowTabs";
@@ -188,27 +189,34 @@ export default async function HomePage({
   }>;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-6 sm:space-y-14 sm:px-6 sm:py-14">
-      {/* Hero & Two-Box Finder */}
-      <section className="space-y-5 sm:space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--text-muted)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-            <span>UK National Rail</span>
+    <div className="mx-auto max-w-6xl space-y-10 px-4 py-6 sm:space-y-12 sm:px-6 sm:py-10">
+      {/* Masthead Dateline, Hero & Two-Box Finder */}
+      <section className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[var(--border-subtle)] py-2.5 sm:gap-4">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-muted)]">
+            <RailTrackGlyph className="h-2.5 w-6 text-[var(--rail-blue)]" />
+            <span className="editorial-kicker text-[var(--text-primary)]">
+              Great Britain Rail Performance
+            </span>
             {updatedLabel ? (
-              <span className="text-[var(--text-muted)]">
-                · Updated {updatedLabel}
-              </span>
+              <>
+                <span aria-hidden="true" className="text-[var(--border-control)]">
+                  |
+                </span>
+                <span className="font-mono text-[11px]">
+                  Updated {updatedLabel}
+                </span>
+              </>
             ) : null}
           </div>
           <WindowTabs basePath="/" current={window} />
         </div>
 
-        <div className="max-w-3xl space-y-2.5">
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+        <div className="max-w-3xl space-y-3">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-[2.65rem] sm:leading-[1.12]">
             UK rail delays, Delay Repay &amp; live station stats
           </h1>
-          <p className="text-sm leading-relaxed text-[var(--text-muted)] sm:text-base">
+          <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-muted)] sm:text-[15px]">
             Check any journey for direct train delays and Delay Repay
             eligibility, or inspect station reliability and rolling stock across
             Great Britain.
@@ -220,7 +228,7 @@ export default async function HomePage({
           popularStations={popularStations}
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 px-3.5 py-3 sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-3 sm:px-4">
           <SearchBar
             compact
             placeholder="Or search operators, train classes (e.g. Class 800), or headcodes..."
@@ -228,31 +236,31 @@ export default async function HomePage({
           <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto text-xs sm:flex-wrap sm:overflow-visible">
             <Link
               href={`/delay-repay?window=${window}`}
-              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-7"
             >
               Delay Repay
             </Link>
             <Link
               href={`/operators?window=${window}`}
-              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-7"
             >
               Operators
             </Link>
             <Link
               href="/crowding"
-              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-7"
             >
               Live Crowding
             </Link>
             <Link
               href={`/trains?window=${window}`}
-              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[#003875]/40 hover:text-[var(--text-primary)] sm:min-h-7 dark:hover:border-[#60A5FA]/40"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-7"
             >
               Rolling Stock
             </Link>
             <Link
               href="/random-ride"
-              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-full border border-[#003875]/25 bg-[#003875]/8 px-3 py-1 font-medium text-[#003875] transition-colors hover:border-[#003875]/50 sm:min-h-7 dark:border-[#60A5FA]/30 dark:bg-[#60A5FA]/12 dark:text-[#60A5FA]"
+              className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] border border-[var(--rail-blue)]/40 bg-[var(--rail-blue-tint)] px-2.5 py-1 font-medium text-[var(--rail-blue)] transition-colors hover:border-[var(--rail-blue)] sm:min-h-7"
             >
               Random Ride
             </Link>
@@ -296,22 +304,25 @@ export default async function HomePage({
       {/* Notable Records Strip */}
       {recordCards.length > 0 ? (
         <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Notable Records ({window})
+          <div className="flex items-baseline justify-between border-b border-[var(--border-subtle)] pb-2">
+            <h2 className="font-serif text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+              Notable Records
             </h2>
+            <span className="font-mono text-xs uppercase tracking-wider text-[var(--text-muted)]">
+              Window: {window}
+            </span>
           </div>
           <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
             {recordCards.map((rec) => (
               <Link
                 key={rec.label}
                 href={rec.href}
-                className="group w-[225px] shrink-0 snap-start rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[#003875]/40 sm:w-auto dark:hover:border-[#60A5FA]/40"
+                className="group w-[225px] shrink-0 snap-start rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-t-[var(--rail-blue)] sm:w-auto"
               >
-                <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                <p className="editorial-kicker">
                   {rec.label}
                 </p>
-                <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)] group-hover:text-[#003875] dark:group-hover:text-[#60A5FA]">
+                <p className="metric-figure mt-1.5 text-xl font-semibold text-[var(--text-primary)] group-hover:text-[var(--rail-blue)]">
                   {rec.value}
                 </p>
                 <p className="mt-1 truncate text-xs font-medium text-[var(--text-primary)]">
@@ -331,9 +342,9 @@ export default async function HomePage({
       {/* Latest Disruptions & Claimable Trains */}
       {latestDisruptions.length > 0 ? (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight">
+              <h2 className="font-serif text-xl font-semibold tracking-tight text-[var(--text-primary)]">
                 Recent Disruptions &amp; Delay Repay Alerts
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
@@ -342,13 +353,13 @@ export default async function HomePage({
             </div>
             <Link
               href={`/delays?window=${window}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rail-blue)] hover:underline"
             >
               All delayed trains <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)]">
             <ul className="divide-y divide-[var(--border-subtle)]">
               {latestDisruptions.map((d) => {
                 const isFuture = isFutureService(
@@ -367,7 +378,7 @@ export default async function HomePage({
                         <div className="flex flex-wrap items-center gap-2 text-sm">
                           <Link
                             href={`/train/${encodeURIComponent(d.rid)}`}
-                            className="font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+                            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline"
                           >
                             {formatTimeHm(d.scheduledDeparture)}
                           </Link>
@@ -415,7 +426,7 @@ export default async function HomePage({
                           href={d.claimUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-8 items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-0"
+                          className="inline-flex min-h-8 items-center rounded-[2px] border border-[var(--border-control)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--rail-blue)] hover:text-[var(--rail-blue)] sm:min-h-0"
                         >
                           Claim
                         </a>
@@ -432,10 +443,10 @@ export default async function HomePage({
       {/* Core 2x2 Leaderboards */}
       <section className="grid gap-6 lg:grid-cols-2">
         {/* Most Delayed Routes */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6">
+        <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight">
+              <h2 className="font-serif text-lg font-semibold tracking-tight">
                 Most Delayed Routes
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
@@ -444,7 +455,7 @@ export default async function HomePage({
             </div>
             <Link
               href={`/delays?window=${window}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rail-blue)] hover:underline"
             >
               View all <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -461,7 +472,7 @@ export default async function HomePage({
                   className="flex items-center justify-between gap-4 py-3"
                 >
                   <div className="flex min-w-0 items-baseline gap-3">
-                    <span className="w-4 shrink-0 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
+                    <span className="w-4 shrink-0 font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)]">
                       {idx + 1}
                     </span>
                     <div className="min-w-0">
@@ -481,7 +492,7 @@ export default async function HomePage({
                     </div>
                   </div>
                   <div className="shrink-0 text-right tabular-nums">
-                    <p className="text-sm font-semibold text-[#C8102E] dark:text-[#F87171]">
+                    <p className="text-sm font-semibold text-[var(--signal-crimson)]">
                       +{r.avgDelayMin.toFixed(1)}m avg
                     </p>
                     <p className="text-xs text-[var(--text-muted)]">
@@ -495,10 +506,10 @@ export default async function HomePage({
         </div>
 
         {/* Most Claimable Delay Repay Routes */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6">
+        <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight">
+              <h2 className="font-serif text-lg font-semibold tracking-tight">
                 Most Claimable Delay Repay Routes
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
@@ -507,7 +518,7 @@ export default async function HomePage({
             </div>
             <Link
               href={`/delay-repay?window=${window}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rail-blue)] hover:underline"
             >
               View all <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -529,7 +540,7 @@ export default async function HomePage({
                     className="flex items-center justify-between gap-4 py-3"
                   >
                     <div className="flex min-w-0 items-baseline gap-3">
-                      <span className="w-4 shrink-0 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
+                      <span className="w-4 shrink-0 font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)]">
                         {idx + 1}
                       </span>
                       <div className="min-w-0">
@@ -550,7 +561,7 @@ export default async function HomePage({
                       </div>
                     </div>
                     <div className="shrink-0 text-right tabular-nums">
-                      <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+                      <p className="text-sm font-semibold text-[var(--signal-amber)]">
                         {r.drEligibleRuns.toLocaleString()} eligible
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -565,10 +576,10 @@ export default async function HomePage({
         </div>
 
         {/* Highest Cancellation Rates */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6">
+        <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight">
+              <h2 className="font-serif text-lg font-semibold tracking-tight">
                 Highest Cancellation Rates
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
@@ -577,7 +588,7 @@ export default async function HomePage({
             </div>
             <Link
               href={`/cancellations?window=${window}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rail-blue)] hover:underline"
             >
               View all <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -594,7 +605,7 @@ export default async function HomePage({
                   className="flex items-center justify-between gap-4 py-3"
                 >
                   <div className="flex min-w-0 items-baseline gap-3">
-                    <span className="w-4 shrink-0 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
+                    <span className="w-4 shrink-0 font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)]">
                       {idx + 1}
                     </span>
                     <div className="min-w-0">
@@ -614,7 +625,7 @@ export default async function HomePage({
                       </p>
                     </div>
                   </div>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums text-[#C8102E] dark:text-[#F87171]">
+                  <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--signal-crimson)]">
                     {r.cancelRatePct.toFixed(1)}%
                   </span>
                 </div>
@@ -624,10 +635,10 @@ export default async function HomePage({
         </div>
 
         {/* Operator Punctuality Scorecard */}
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-6">
+        <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight">
+              <h2 className="font-serif text-lg font-semibold tracking-tight">
                 Operator Punctuality
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
@@ -636,7 +647,7 @@ export default async function HomePage({
             </div>
             <Link
               href={`/operators?window=${window}`}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rail-blue)] hover:underline"
             >
               All operators <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -653,7 +664,7 @@ export default async function HomePage({
                   className="flex items-center justify-between gap-4 py-3"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span className="w-4 shrink-0 text-xs font-semibold tabular-nums text-[var(--text-muted)]">
+                    <span className="w-4 shrink-0 font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)]">
                       {idx + 1}
                     </span>
                     <OperatorLogo tocCode={op.tocCode} size="xs" />
@@ -671,15 +682,15 @@ export default async function HomePage({
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
-                    <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-[var(--bg-subtle)] sm:block">
+                    <div className="hidden h-1.5 w-16 overflow-hidden bg-[var(--bg-subtle)] sm:block">
                       <div
-                        className="h-full rounded-full bg-emerald-600 dark:bg-emerald-400"
+                        className="h-full bg-[var(--signal-green)]"
                         style={{
                           width: `${Math.max(0, Math.min(100, op.ppmPct))}%`,
                         }}
                       />
                     </div>
-                    <span className="w-12 text-right text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                    <span className="w-12 text-right text-sm font-semibold tabular-nums text-[var(--signal-green)]">
                       {op.ppmPct.toFixed(1)}%
                     </span>
                   </div>
@@ -694,12 +705,12 @@ export default async function HomePage({
 
       {/* Explore More Grid (only renders populated sections cleanly) */}
       <section className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-5">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Longest Journeys</h3>
+            <h3 className="font-serif text-base font-semibold">Longest Journeys</h3>
             <Link
               href={`/journeys?window=${window}`}
-              className="text-xs font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="text-xs font-medium text-[var(--rail-blue)] hover:underline"
             >
               All
             </Link>
@@ -725,12 +736,12 @@ export default async function HomePage({
         </div>
 
         {fleetRows.length > 0 ? (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+          <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-5">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Rolling Stock</h3>
+              <h3 className="font-serif text-base font-semibold">Rolling Stock</h3>
               <Link
                 href={`/trains?window=${window}`}
-                className="text-xs font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+                className="text-xs font-medium text-[var(--rail-blue)] hover:underline"
               >
                 All
               </Link>
@@ -752,7 +763,7 @@ export default async function HomePage({
                     >
                       {f.trainClass}
                     </Link>
-                    <span className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-300">
+                    <span className="shrink-0 tabular-nums text-[var(--signal-green)]">
                       {f.evaluatedRuns > 0 ? `${f.ppmPct.toFixed(0)}% PPM` : "-"}
                     </span>
                   </li>
@@ -762,12 +773,12 @@ export default async function HomePage({
         ) : null}
 
         {liveLoading.length > 0 ? (
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+          <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-5">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Live Crowding</h3>
+              <h3 className="font-serif text-base font-semibold">Live Crowding</h3>
               <Link
                 href="/crowding"
-                className="text-xs font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+                className="text-xs font-medium text-[var(--rail-blue)] hover:underline"
               >
                 Live
               </Link>
@@ -788,12 +799,12 @@ export default async function HomePage({
           </div>
         ) : null}
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        <div className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-5">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Busiest Stations</h3>
+            <h3 className="font-serif text-base font-semibold">Busiest Stations</h3>
             <Link
               href={`/stations?window=${window}`}
-              className="text-xs font-medium text-[#003875] hover:underline dark:text-[#60A5FA]"
+              className="text-xs font-medium text-[var(--rail-blue)] hover:underline"
             >
               All
             </Link>
