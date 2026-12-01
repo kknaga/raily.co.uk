@@ -1,13 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
   <defs>
-    <linearGradient id="railyBadge" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#004B9C"/>
-      <stop offset="100%" stop-color="#002D62"/>
-    </linearGradient>
+    <clipPath id="railyPlateClip">
+      <rect width="48" height="48" rx="3"/>
+    </clipPath>
   </defs>
-  <rect width="48" height="48" rx="11.5" fill="url(#railyBadge)"/>
-  <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="10.75" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
-  <path d="M9.2 38.8V25.2A16 16 0 0 1 25.2 9.2H38.8L36.8 14H25.2A11.2 11.2 0 0 0 14 25.2V38.8Z" fill="#FFFFFF"/>
-  <path d="M17.4 38.8V25.2A7.8 7.8 0 0 1 25.2 17.4H35.4L33.4 22.2H25.2A3 3 0 0 0 22.2 25.2V38.8Z" fill="#FFFFFF"/>
-  <circle cx="33.2" cy="33.2" r="5" fill="#FF5E63"/>
+  <g clip-path="url(#railyPlateClip)">
+    <rect width="48" height="48" fill="#0C3B66"/>
+    <rect width="48" height="5" fill="#B4232A"/>
+    <path
+      fill-rule="evenodd"
+      d="M13.5 11.2H25.2C30.2 11.2 32.8 13.4 32.8 16.9C32.8 19.8 30.8 21.8 27.6 22.5L32.8 31.3C33.3 32.1 33.9 32.4 35.2 32.5V34H29.0L23.5 23.4H20.4V31.5C20.4 32.2 20.9 32.5 22.8 32.5V34H13.5V32.5C15.4 32.5 16.0 32.2 16.0 31.5V13.7C16.0 13.0 15.4 12.7 13.5 12.7ZM20.4 13.1V21.4H24.5C27.0 21.4 28.4 19.7 28.4 17.1C28.4 14.5 27.0 13.1 24.4 13.1Z"
+      fill="#F6F4EE"
+    />
+    <rect x="10" y="38.2" width="28" height="1.8" fill="#F6F4EE" fill-opacity="0.92"/>
+    <rect x="10" y="41.8" width="28" height="1.2" fill="#F6F4EE" fill-opacity="0.52"/>
+  </g>
+  <rect x="0.5" y="0.5" width="47" height="47" rx="2.5" stroke="#FFFFFF" stroke-opacity="0.14"/>
 </svg>

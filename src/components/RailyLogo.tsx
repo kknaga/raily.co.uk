@@ -10,35 +10,55 @@ const ICON_SIZE_CLASSES: Record<LogoSize, string> = {
   lg: "h-9 w-9",
 };
 
-const FULL_SIZE_CLASSES: Record<LogoSize, string> = {
-  sm: "h-6 w-auto",
-  md: "h-8 w-auto",
-  lg: "h-10 w-auto",
+const WORD_SIZE_CLASSES: Record<LogoSize, string> = {
+  sm: "text-[1.15rem]",
+  md: "text-[1.35rem]",
+  lg: "text-[1.65rem]",
 };
 
-function BadgeMark({ gradientId }: { gradientId: string }) {
+const TLD_SIZE_CLASSES: Record<LogoSize, string> = {
+  sm: "text-[0.6875rem]",
+  md: "text-[0.75rem]",
+  lg: "text-[0.875rem]",
+};
+
+function PlateEmblem({ clipId }: { clipId: string }) {
   return (
     <g style={{ forcedColorAdjust: "none" }}>
-      <rect width="48" height="48" rx="7" fill={`url(#${gradientId})`} />
+      <g clipPath={`url(#${clipId})`}>
+        <rect width="48" height="48" fill="#0C3B66" />
+        <rect width="48" height="5" fill="#B4232A" />
+        <path
+          fillRule="evenodd"
+          d="M13.5 11.2H25.2C30.2 11.2 32.8 13.4 32.8 16.9C32.8 19.8 30.8 21.8 27.6 22.5L32.8 31.3C33.3 32.1 33.9 32.4 35.2 32.5V34H29.0L23.5 23.4H20.4V31.5C20.4 32.2 20.9 32.5 22.8 32.5V34H13.5V32.5C15.4 32.5 16.0 32.2 16.0 31.5V13.7C16.0 13.0 15.4 12.7 13.5 12.7ZM20.4 13.1V21.4H24.5C27.0 21.4 28.4 19.7 28.4 17.1C28.4 14.5 27.0 13.1 24.4 13.1Z"
+          fill="#F6F4EE"
+        />
+        <rect
+          x="10"
+          y="38.2"
+          width="28"
+          height="1.8"
+          fill="#F6F4EE"
+          fillOpacity="0.92"
+        />
+        <rect
+          x="10"
+          y="41.8"
+          width="28"
+          height="1.2"
+          fill="#F6F4EE"
+          fillOpacity="0.52"
+        />
+      </g>
       <rect
-        x="0.75"
-        y="0.75"
-        width="46.5"
-        height="46.5"
-        rx="6.25"
+        x="0.5"
+        y="0.5"
+        width="47"
+        height="47"
+        rx="2.5"
         stroke="#FFFFFF"
-        strokeOpacity="0.16"
-        strokeWidth="1.5"
+        strokeOpacity="0.14"
       />
-      <path
-        d="M9.2 38.8V25.2A16 16 0 0 1 25.2 9.2H38.8L36.8 14H25.2A11.2 11.2 0 0 0 14 25.2V38.8Z"
-        fill="#FFFFFF"
-      />
-      <path
-        d="M17.4 38.8V25.2A7.8 7.8 0 0 1 25.2 17.4H35.4L33.4 22.2H25.2A3 3 0 0 0 22.2 25.2V38.8Z"
-        fill="#FFFFFF"
-      />
-      <circle cx="33.2" cy="33.2" r="5" fill="#FF5E63" />
     </g>
   );
 }
@@ -53,7 +73,7 @@ export function RailyIcon({
   className?: string;
 }) {
   const uid = useId().replace(/:/g, "");
-  const gradientId = `raily-icon-badge-${uid}`;
+  const clipId = `raily-plate-clip-${uid}`;
 
   return (
     <svg
@@ -66,19 +86,11 @@ export function RailyIcon({
       className={`shrink-0 ${ICON_SIZE_CLASSES[size]} ${className}`.trim()}
     >
       <defs>
-        <linearGradient
-          id={gradientId}
-          x1="0"
-          y1="0"
-          x2="48"
-          y2="48"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#0F467A" />
-          <stop offset="100%" stopColor="#092B4D" />
-        </linearGradient>
+        <clipPath id={clipId}>
+          <rect width="48" height="48" rx="3" />
+        </clipPath>
       </defs>
-      <BadgeMark gradientId={gradientId} />
+      <PlateEmblem clipId={clipId} />
     </svg>
   );
 }
@@ -94,9 +106,6 @@ export function RailyLogo({
   decorative?: boolean;
   className?: string;
 }) {
-  const uid = useId().replace(/:/g, "");
-  const gradientId = `raily-full-badge-${uid}`;
-
   if (variant === "icon") {
     return (
       <RailyIcon size={size} decorative={decorative} className={className} />
@@ -104,95 +113,25 @@ export function RailyLogo({
   }
 
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 172 36"
-      fill="none"
+    <span
       aria-hidden={decorative ? "true" : undefined}
       role={decorative ? undefined : "img"}
       aria-label={decorative ? undefined : "raily.co.uk"}
-      className={`shrink-0 ${FULL_SIZE_CLASSES[size]} ${className}`.trim()}
+      className={`inline-flex shrink-0 items-center gap-2.5 select-none ${className}`.trim()}
     >
-      <defs>
-        <linearGradient
-          id={gradientId}
-          x1="0"
-          y1="0"
-          x2="48"
-          y2="48"
-          gradientUnits="userSpaceOnUse"
+      <RailyIcon size={size} decorative />
+      <span className="inline-flex items-baseline leading-none">
+        <span
+          className={`font-serif font-semibold tracking-[-0.02em] text-[var(--text-primary)] ${WORD_SIZE_CLASSES[size]}`}
         >
-          <stop offset="0%" stopColor="#0F467A" />
-          <stop offset="100%" stopColor="#092B4D" />
-        </linearGradient>
-      </defs>
-
-      <g transform="scale(0.75)">
-        <BadgeMark gradientId={gradientId} />
-      </g>
-
-      {/* Bespoke geometric vector wordmark: raily */}
-      <g style={{ fill: "var(--text-primary)" }}>
-        <path d="M46.5 26.5V18.7A7.2 7.2 0 0 1 53.7 11.5H58.3L56.9 14.9H53.7A3.8 3.8 0 0 0 49.9 18.7V26.5Z" />
-        <path
-          fillRule="evenodd"
-          d="M74.0 11.5V26.5H70.6V25.28A7.5 7.5 0 1 1 70.6 12.72V11.5ZM66.5 14.9A4.1 4.1 0 1 0 66.5 23.1A4.1 4.1 0 1 0 66.5 14.9Z"
-        />
-        <circle cx="79.5" cy="7.3" r="1.95" />
-        <rect x="77.8" y="11.5" width="3.4" height="15" />
-        <rect x="84.8" y="5.5" width="3.4" height="21" />
-        <path d="M91.9 11.5H95.3V19A4.1 4.1 0 0 0 103.5 19V11.5H106.9V25.8A7.2 7.2 0 0 1 99.7 33H93.1L94.5 29.6H99.7A3.8 3.8 0 0 0 103.5 25.8V25.28A7.5 7.5 0 0 1 91.9 19Z" />
-      </g>
-
-      {/* UK Railway Destination Plate: [• CO.UK] */}
-      <rect
-        x="114"
-        y="10.8"
-        width="55"
-        height="16.4"
-        rx="2.5"
-        strokeWidth="1"
-        style={{
-          fill: "color-mix(in oklab, var(--rail-blue) 9%, transparent)",
-          stroke: "color-mix(in oklab, var(--rail-blue) 26%, transparent)",
-        }}
-      />
-      <circle
-        cx="120.2"
-        cy="21.5"
-        r="1.6"
-        style={{ fill: "var(--signal-crimson)" }}
-      />
-      <path
-        d="M131.0 16.86A3.2 3.2 0 1 0 131.0 21.14"
-        strokeWidth="1.8"
-        strokeLinecap="butt"
-        style={{ stroke: "var(--rail-blue)" }}
-      />
-      <circle
-        cx="137.3"
-        cy="19"
-        r="3.2"
-        strokeWidth="1.8"
-        style={{ stroke: "var(--rail-blue)" }}
-      />
-      <circle
-        cx="143.8"
-        cy="22.1"
-        r="1.05"
-        style={{ fill: "var(--rail-blue)" }}
-      />
-      <path
-        d="M147.2 14.9V19.3A2.9 2.9 0 0 0 153.0 19.3V14.9"
-        strokeWidth="1.8"
-        strokeLinecap="butt"
-        style={{ stroke: "var(--rail-blue)" }}
-      />
-      <g style={{ fill: "var(--rail-blue)" }}>
-        <rect x="155.8" y="14.9" width="1.8" height="8.2" />
-        <path d="M161.1 14.9H163.7L157.6 20.1V17.9Z" />
-        <path d="M158.8 18.8L163.8 23.1H161.2L157.6 19.7Z" />
-      </g>
-    </svg>
+          raily
+        </span>
+        <span
+          className={`font-mono font-medium tracking-[0.02em] text-[var(--text-muted)] ${TLD_SIZE_CLASSES[size]}`}
+        >
+          .co.uk
+        </span>
+      </span>
+    </span>
   );
 }

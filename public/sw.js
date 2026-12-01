@@ -1,4 +1,4 @@
-const CACHE_NAME = "raily-static-v2";
+const CACHE_NAME = "raily-static-v3";
 const STATIC_ASSETS = [
   "/offline.html",
   "/logo.svg",
