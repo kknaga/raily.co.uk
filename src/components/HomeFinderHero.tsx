@@ -51,8 +51,8 @@ export function JourneyFinderForm({
   popularJourneys = [],
   popularStations = [],
   heading = "Check a Journey & Delay Repay",
-  subtitle = "Compare direct services, arrival delays, and Delay Repay eligibility between any two stations.",
-  submitLabel = "Check journey & Delay Repay",
+  subtitle = "Check live departures, route cadence, arrival delays, and Delay Repay eligibility between any two stations.",
+  submitLabel = "Check journey & timetable",
   variant = "hero",
 }: {
   initialFrom?: StationOption | null;
@@ -322,13 +322,20 @@ export function JourneyFinderForm({
                   >
                     Yesterday
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setDate(getLondonDateString(1))}
+                    className="min-h-10 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9"
+                  >
+                    Tomorrow
+                  </button>
                   {date ? (
                     <button
                       type="button"
                       onClick={() => setDate("")}
                       className="min-h-10 rounded-[2px] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9"
                     >
-                      Any recent
+                      Today (live)
                     </button>
                   ) : null}
                 </div>

@@ -18,6 +18,7 @@ import {
   trainClassToSlug,
 } from "@/lib/format";
 import { getTrainProfile } from "@/lib/queries/profiles";
+import { formatMinutesUntil, formatUkDateShort } from "@/lib/rail/cadence";
 import { isFutureService } from "@/lib/rail/operators";
 import { buildSocialMetadata } from "@/lib/seo";
 
@@ -54,8 +55,22 @@ export default async function TrainProfilePage({
   const profile = await getTrainProfile(id);
   if (!profile) notFound();
 
-  const { latestRun, operator, stops, consistDefects, history, historySummary } =
-    profile;
+  const {
+    latestRun,
+    operator,
+    stops,
+    consistDefects,
+    history,
+    historySummary,
+    routeTimetable,
+  } = profile;
+
+  const fullRouteTimetableHref = profile.routeSlug
+    ? `/route/${profile.routeSlug}?date=${encodeURIComponent(latestRun.serviceDate)}`
+    : `/journey?from=${encodeURIComponent(profile.originCrs ?? profile.originTiploc)}&to=${encodeURIComponent(profile.destCrs ?? profile.destTiploc)}&date=${encodeURIComponent(latestRun.serviceDate)}`;
+  const todayRouteTimetableHref = profile.routeSlug
+    ? `/route/${profile.routeSlug}?date=${encodeURIComponent(routeTimetable?.todayUk ?? latestRun.serviceDate)}`
+    : `/journey?from=${encodeURIComponent(profile.originCrs ?? profile.originTiploc)}&to=${encodeURIComponent(profile.destCrs ?? profile.destTiploc)}&date=${encodeURIComponent(routeTimetable?.todayUk ?? latestRun.serviceDate)}`;
 
   const depTime = formatTimeHm(latestRun.scheduledDeparture);
   const titlePrefix = depTime !== "-" ? `${depTime} ` : "";
@@ -184,6 +199,154 @@ export default async function TrainProfilePage({
           </p>
         ) : null}
       </div>
+
+      {/* Route Cadence & Peer Departures */}
+      {routeTimetable ? (
+        <section
+          aria-label="Other trips and cadence on this route"
+          className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--rail-blue)] bg-[var(--bg-surface)] p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="editorial-kicker">
+                Route Timetable &amp; Cadence ({formatUkDateShort(routeTimetable.date, routeTimetable.todayUk)})
+              </p>
+              <h2 className="mt-0.5 font-serif text-lg font-semibold text-[var(--text-primary)]">
+                {profile.originName} → {profile.destName}:{" "}
+                {routeTimetable.cadence.cadenceLabel}
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                {routeTimetable.totalOnDay} direct{" "}
+                {routeTimetable.totalOnDay === 1 ? "service" : "services"} on{" "}
+                {routeTimetable.date}
+                {routeTimetable.cadence.spanLabel
+                  ? ` · First – Last ${routeTimetable.cadence.spanLabel}`
+                  : ""}
+                {routeTimetable.cadence.trainsPerHour != null
+                  ? ` · ~${routeTimetable.cadence.trainsPerHour}/hr`
+                  : ""}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!routeTimetable.isToday ? (
+                <Link
+                  href={todayRouteTimetableHref}
+                  className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--rail-blue)]"
+                >
+                  Today&apos;s departures →
+                </Link>
+              ) : null}
+              <Link
+                href={fullRouteTimetableHref}
+                className="inline-flex min-h-9 items-center rounded-[3px] bg-[var(--rail-blue)] px-3.5 py-1.5 text-xs font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
+              >
+                All trips &amp; change date →
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {routeTimetable.upcoming.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  {routeTimetable.isToday ? "Upcoming from now" : "Scheduled departures"}
+                </p>
+                <ul className="divide-y divide-[var(--border-subtle)] rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)]">
+                  {routeTimetable.upcoming.map((p) => {
+                    const isCurrent = p.rid === routeTimetable.currentRid;
+                    const until = routeTimetable.isToday
+                      ? formatMinutesUntil(
+                          p.scheduledDeparture,
+                          new Date(routeTimetable.nowIso),
+                        )
+                      : null;
+                    return (
+                      <li
+                        key={p.rid}
+                        className={`flex items-center justify-between gap-3 px-3 py-2 text-xs ${
+                          isCurrent ? "bg-[var(--rail-blue-tint)]" : ""
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Link
+                            href={`/train/${encodeURIComponent(p.rid)}`}
+                            className="font-mono font-semibold text-[var(--rail-blue)] hover:underline"
+                          >
+                            {formatTimeHm(p.scheduledDeparture)}
+                          </Link>
+                          <span className="truncate text-[var(--text-muted)]">
+                            {p.operatorShortName}
+                            {p.headcode ? ` · ${p.headcode}` : ""}
+                            {until ? ` · ${until}` : ""}
+                          </span>
+                          {isCurrent ? (
+                            <span className="rounded-[2px] border border-[var(--rail-blue)]/40 bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--rail-blue)]">
+                              This train
+                            </span>
+                          ) : null}
+                        </div>
+                        <StatusBadge
+                          delayMin={p.delayMin}
+                          isCancelled={p.isCancelled}
+                          isPartCancelled={p.isPartCancelled}
+                          status={p.status}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+
+            {routeTimetable.previous.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  {routeTimetable.isToday
+                    ? "Earlier today"
+                    : `Services on ${routeTimetable.date}`}
+                </p>
+                <ul className="divide-y divide-[var(--border-subtle)] rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)]">
+                  {routeTimetable.previous.map((p) => {
+                    const isCurrent = p.rid === routeTimetable.currentRid;
+                    return (
+                      <li
+                        key={p.rid}
+                        className={`flex items-center justify-between gap-3 px-3 py-2 text-xs ${
+                          isCurrent ? "bg-[var(--rail-blue-tint)]" : ""
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Link
+                            href={`/train/${encodeURIComponent(p.rid)}`}
+                            className="font-mono font-semibold text-[var(--rail-blue)] hover:underline"
+                          >
+                            {formatTimeHm(p.scheduledDeparture)}
+                          </Link>
+                          <span className="truncate text-[var(--text-muted)]">
+                            {p.operatorShortName}
+                            {p.headcode ? ` · ${p.headcode}` : ""}
+                          </span>
+                          {isCurrent ? (
+                            <span className="rounded-[2px] border border-[var(--rail-blue)]/40 bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--rail-blue)]">
+                              This train
+                            </span>
+                          ) : null}
+                        </div>
+                        <StatusBadge
+                          delayMin={p.delayMin}
+                          isCancelled={p.isCancelled}
+                          isPartCancelled={p.isPartCancelled}
+                          status={p.status}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       {/* Summary KPIs */}
       <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

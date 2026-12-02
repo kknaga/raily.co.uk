@@ -3,6 +3,10 @@ import fs from "node:fs";
 import readline from "node:readline";
 import { Kafka, logLevel, type Consumer } from "kafkajs";
 import { closeDb } from "@/db";
+import {
+  createLandingZoneClient,
+  resolveLandingZoneConfigFromEnv,
+} from "@/lib/gcs/landing-zone";
 import { parseConsistMessage } from "@/lib/feeds/consist-parser";
 import { parseDarwinMessage } from "@/lib/feeds/darwin-parser";
 import {
@@ -17,6 +21,7 @@ import {
   updateHeartbeat,
 } from "./flusher";
 import { TrainStateStore } from "./state-store";
+import { TimetableLandingPoller } from "./timetable-poller";
 
 const FLUSH_INTERVAL_MS = Number.parseInt(
   process.env.WORKER_FLUSH_INTERVAL_MS ?? "15000",
@@ -313,6 +318,28 @@ async function run(): Promise<void> {
   setTimeout(() => void doAggregate(), 20_000);
   setTimeout(() => void doPrune(), 30_000);
 
+  let timetablePoller: TimetableLandingPoller | null = null;
+  const gcsConfig = resolveLandingZoneConfigFromEnv();
+  if (gcsConfig) {
+    const rawPollMs = Number.parseInt(
+      process.env.GCS_POLL_INTERVAL_MS ?? "",
+      10,
+    );
+    const client = createLandingZoneClient(gcsConfig);
+    timetablePoller = new TimetableLandingPoller({
+      client,
+      intervalMs: Number.isFinite(rawPollMs) ? rawPollMs : undefined,
+    });
+    timetablePoller.start();
+    console.log(
+      `[worker:gcs] Timetable landing poller enabled for gs://${gcsConfig.bucket}/${gcsConfig.prefix} (interval=${Math.round(timetablePoller.intervalMs / 60_000)}m).`,
+    );
+  } else {
+    console.log(
+      "[worker:gcs] GCS_TIMETABLE_BUCKET not set; timetable landing poller disabled.",
+    );
+  }
+
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -321,6 +348,7 @@ async function run(): Promise<void> {
     clearInterval(flushTimer);
     clearInterval(aggregateTimer);
     clearInterval(pruneTimer);
+    timetablePoller?.stop();
 
     await Promise.allSettled([
       darwinConsumer.disconnect(),

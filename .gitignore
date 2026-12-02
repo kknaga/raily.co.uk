@@ -25,6 +25,11 @@ yarn-error.log*
 .env.*
 !.env.example
 
+# GCP / service account credentials (never commit)
+dns-hole-*.json
+*.key.json
+secrets/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

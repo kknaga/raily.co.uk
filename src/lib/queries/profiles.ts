@@ -14,6 +14,12 @@ import {
   type RailOperator,
 } from "@/lib/rail/operators";
 import {
+  computeDayCadence,
+  parseDateParam,
+  partitionTripsByNow,
+  type DayCadenceSummary,
+} from "@/lib/rail/cadence";
+import {
   isPlausibleFormation,
   isPlausibleSeatCount,
 } from "@/lib/rail/consist-validation";
@@ -97,6 +103,10 @@ export interface RouteProfileData {
   };
   reverseRouteSlug: string | null;
   primaryOperator: RailOperator;
+  scheduleDate: string;
+  todayUk: string;
+  nowIso: string;
+  cadence: DayCadenceSummary;
   summary: {
     totalRuns: number;
     evaluatedRuns: number;
@@ -151,6 +161,7 @@ export interface RouteProfileData {
 export async function getRouteProfile(
   slug: string,
   window: TimeWindow,
+  rawDate?: string | null,
 ): Promise<RouteProfileData | null> {
   try {
     let routeRows = await db
@@ -171,7 +182,9 @@ export async function getRouteProfile(
     if (!route) return null;
 
     const cutoff = getCutoffDateStr(window);
-    const today = getTodayUkDateStr();
+    const now = new Date();
+    const today = getTodayUkDateStr(now);
+    const selectedDate = parseDateParam(rawDate) ?? today;
     const excludedTocs = sqlExcludedTocs();
 
     const origTiplocs = getTiplocsForStationCode(route.originTiploc);
@@ -245,13 +258,11 @@ export async function getRouteProfile(
         .where(
           and(
             eq(serviceRuns.routeId, route.id),
-            sql`${serviceRuns.serviceDate} >= ${cutoff}`,
-            sql`${serviceRuns.serviceDate} <= ${today}`,
+            eq(serviceRuns.serviceDate, selectedDate),
             sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
           ),
         )
-        .orderBy(desc(serviceRuns.serviceDate), desc(serviceRuns.scheduledDeparture))
-        .limit(60),
+        .orderBy(serviceRuns.scheduledDeparture),
       db
         .select({
           slug: routes.slug,
@@ -363,6 +374,50 @@ export async function getRouteProfile(
     const isCircular =
       route.isCircular || route.originTiploc === route.destTiploc;
 
+    const mappedRuns = runsRes.map((run) => {
+      const op = resolveOperator(run.tocCode);
+      const schedDepIso = run.scheduledDeparture?.toISOString() ?? null;
+      const effectiveStatus = resolveDisplayRunStatus(run, today);
+      const seatsValid = isPlausibleSeatCount({
+        carriageCount: run.carriageCount,
+        totalSeats: run.totalSeats,
+        tocCode: run.tocCode,
+        trainClass: run.trainClass,
+      });
+      return {
+        rid: run.rid,
+        uid: run.uid,
+        headcode: run.headcode,
+        serviceDate: run.serviceDate,
+        tocCode: run.tocCode,
+        operatorShortName: op.shortName,
+        scheduledDeparture: schedDepIso,
+        scheduledArrival: run.scheduledArrival?.toISOString() ?? null,
+        actualArrival: run.actualArrival?.toISOString() ?? null,
+        scheduledDurationMin: run.scheduledDurationMin,
+        actualDurationMin: run.actualDurationMin,
+        delayMin: run.delayMin,
+        isCancelled: run.isCancelled,
+        isPartCancelled: run.isPartCancelled,
+        reasonText: resolveReason(
+          run.isCancelled || run.isPartCancelled
+            ? run.cancelReasonCode ?? run.lateReasonCode
+            : run.lateReasonCode,
+          run.isCancelled || run.isPartCancelled ? "cancel" : "late",
+        ),
+        delayRepayTier: run.delayRepayTier,
+        delayRepayEligible: run.delayRepayEligible,
+        carriageCount: run.carriageCount,
+        totalSeats: seatsValid ? run.totalSeats : null,
+        trainClass: run.trainClass,
+        liveLoadingPct: run.liveLoadingPct,
+        status: effectiveStatus,
+        isFuture: isFutureService(run.serviceDate, schedDepIso, now),
+      };
+    });
+
+    const cadence = computeDayCadence(mappedRuns);
+
     return {
       route: {
         id: route.id,
@@ -380,6 +435,10 @@ export async function getRouteProfile(
           ? reverseRouteSlug
           : null,
       primaryOperator: resolveOperator(tocCode),
+      scheduleDate: selectedDate,
+      todayUk: today,
+      nowIso: now.toISOString(),
+      cadence,
       summary: {
         totalRuns,
         evaluatedRuns,
@@ -417,47 +476,7 @@ export async function getRouteProfile(
         occurrences: r.occurrences,
         sharePct: Number(((r.occurrences / reasonTotal) * 100).toFixed(1)),
       })),
-      recentRuns: runsRes.map((run) => {
-        const op = resolveOperator(run.tocCode);
-        const schedDepIso = run.scheduledDeparture?.toISOString() ?? null;
-        const effectiveStatus = resolveDisplayRunStatus(run, today);
-        const seatsValid = isPlausibleSeatCount({
-          carriageCount: run.carriageCount,
-          totalSeats: run.totalSeats,
-          tocCode: run.tocCode,
-          trainClass: run.trainClass,
-        });
-        return {
-          rid: run.rid,
-          uid: run.uid,
-          headcode: run.headcode,
-          serviceDate: run.serviceDate,
-          tocCode: run.tocCode,
-          operatorShortName: op.shortName,
-          scheduledDeparture: schedDepIso,
-          scheduledArrival: run.scheduledArrival?.toISOString() ?? null,
-          actualArrival: run.actualArrival?.toISOString() ?? null,
-          scheduledDurationMin: run.scheduledDurationMin,
-          actualDurationMin: run.actualDurationMin,
-          delayMin: run.delayMin,
-          isCancelled: run.isCancelled,
-          isPartCancelled: run.isPartCancelled,
-          reasonText: resolveReason(
-            run.isCancelled || run.isPartCancelled
-              ? run.cancelReasonCode ?? run.lateReasonCode
-              : run.lateReasonCode,
-            run.isCancelled || run.isPartCancelled ? "cancel" : "late",
-          ),
-          delayRepayTier: run.delayRepayTier,
-          delayRepayEligible: run.delayRepayEligible,
-          carriageCount: run.carriageCount,
-          totalSeats: seatsValid ? run.totalSeats : null,
-          trainClass: run.trainClass,
-          liveLoadingPct: run.liveLoadingPct,
-          status: effectiveStatus,
-          isFuture: isFutureService(run.serviceDate, schedDepIso),
-        };
-      }),
+      recentRuns: mappedRuns,
     };
   } catch {
     return null;
@@ -551,6 +570,32 @@ export interface TrainProfileData {
     cancelledRuns: number;
     partCancelledRuns: number;
   };
+  routeTimetable: {
+    date: string;
+    todayUk: string;
+    nowIso: string;
+    isToday: boolean;
+    cadence: DayCadenceSummary;
+    totalOnDay: number;
+    currentRid: string;
+    upcoming: RoutePeerRun[];
+    previous: RoutePeerRun[];
+  } | null;
+}
+
+export interface RoutePeerRun {
+  rid: string;
+  headcode: string | null;
+  serviceDate: string;
+  tocCode: string;
+  operatorShortName: string;
+  scheduledDeparture: string | null;
+  scheduledArrival: string | null;
+  actualArrival: string | null;
+  delayMin: number | null;
+  isCancelled: boolean;
+  isPartCancelled: boolean;
+  status: string;
 }
 
 export async function getTrainProfile(
@@ -559,7 +604,8 @@ export async function getTrainProfile(
   try {
     const cleanId = decodeURIComponent(id).trim();
     const excludedTocs = sqlExcludedTocs();
-    const today = getTodayUkDateStr();
+    const now = new Date();
+    const today = getTodayUkDateStr(now);
     const byRid = await db
       .select()
       .from(serviceRuns)
@@ -593,44 +639,70 @@ export async function getTrainProfile(
 
     if (!targetRun) return null;
 
-    const [routeRows, stopRows, consistRows, historyRows] = await Promise.all([
-      targetRun.routeId
-        ? db
-            .select()
-            .from(routes)
-            .where(eq(routes.id, targetRun.routeId))
-            .limit(1)
-        : Promise.resolve([]),
-      db
-        .select()
-        .from(serviceStops)
-        .where(eq(serviceStops.rid, targetRun.rid))
-        .orderBy(serviceStops.stopSeq),
-      db
-        .select()
-        .from(consistAllocations)
-        .where(
-          targetRun.trainClass != null
-            ? and(
-                eq(consistAllocations.rid, targetRun.rid),
-                sql`(${consistAllocations.trainClass} IS NULL OR ${consistAllocations.trainClass} = ${targetRun.trainClass})`,
+    const [routeRows, stopRows, consistRows, historyRows, peerRows] =
+      await Promise.all([
+        targetRun.routeId
+          ? db
+              .select()
+              .from(routes)
+              .where(eq(routes.id, targetRun.routeId))
+              .limit(1)
+          : Promise.resolve([]),
+        db
+          .select()
+          .from(serviceStops)
+          .where(eq(serviceStops.rid, targetRun.rid))
+          .orderBy(serviceStops.stopSeq),
+        db
+          .select()
+          .from(consistAllocations)
+          .where(
+            targetRun.trainClass != null
+              ? and(
+                  eq(consistAllocations.rid, targetRun.rid),
+                  sql`(${consistAllocations.trainClass} IS NULL OR ${consistAllocations.trainClass} = ${targetRun.trainClass})`,
+                )
+              : eq(consistAllocations.rid, targetRun.rid),
+          )
+          .limit(1),
+        db
+          .select()
+          .from(serviceRuns)
+          .where(
+            and(
+              eq(serviceRuns.uid, targetRun.uid),
+              sql`${serviceRuns.serviceDate} <= ${today}`,
+              sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
+            ),
+          )
+          .orderBy(desc(serviceRuns.serviceDate))
+          .limit(30),
+        targetRun.routeId
+          ? db
+              .select({
+                rid: serviceRuns.rid,
+                headcode: serviceRuns.headcode,
+                serviceDate: serviceRuns.serviceDate,
+                tocCode: serviceRuns.tocCode,
+                scheduledDeparture: serviceRuns.scheduledDeparture,
+                scheduledArrival: serviceRuns.scheduledArrival,
+                actualArrival: serviceRuns.actualArrival,
+                delayMin: serviceRuns.delayMin,
+                isCancelled: serviceRuns.isCancelled,
+                isPartCancelled: serviceRuns.isPartCancelled,
+                status: serviceRuns.status,
+              })
+              .from(serviceRuns)
+              .where(
+                and(
+                  eq(serviceRuns.routeId, targetRun.routeId),
+                  eq(serviceRuns.serviceDate, targetRun.serviceDate),
+                  sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
+                ),
               )
-            : eq(consistAllocations.rid, targetRun.rid),
-        )
-        .limit(1),
-      db
-        .select()
-        .from(serviceRuns)
-        .where(
-          and(
-            eq(serviceRuns.uid, targetRun.uid),
-            sql`${serviceRuns.serviceDate} <= ${today}`,
-            sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
-          ),
-        )
-        .orderBy(desc(serviceRuns.serviceDate))
-        .limit(30),
-    ]);
+              .orderBy(serviceRuns.scheduledDeparture)
+          : Promise.resolve([]),
+      ]);
 
     const route = routeRows[0];
     const origin = resolveStation(targetRun.originTiploc);
@@ -798,6 +870,42 @@ export async function getTrainProfile(
         cancelledRuns: cancelledCount,
         partCancelledRuns: partCancelledCount,
       },
+      routeTimetable:
+        peerRows.length > 0
+          ? (() => {
+              const mappedPeers: RoutePeerRun[] = peerRows.map((p) => ({
+                rid: p.rid,
+                headcode: p.headcode,
+                serviceDate: p.serviceDate,
+                tocCode: p.tocCode,
+                operatorShortName: resolveOperator(p.tocCode).shortName,
+                scheduledDeparture: p.scheduledDeparture?.toISOString() ?? null,
+                scheduledArrival: p.scheduledArrival?.toISOString() ?? null,
+                actualArrival: p.actualArrival?.toISOString() ?? null,
+                delayMin: p.delayMin,
+                isCancelled: p.isCancelled,
+                isPartCancelled: p.isPartCancelled,
+                status: resolveDisplayRunStatus(p, today),
+              }));
+              const cadence = computeDayCadence(mappedPeers);
+              const partition = partitionTripsByNow(
+                mappedPeers,
+                targetRun.serviceDate,
+                now,
+              );
+              return {
+                date: targetRun.serviceDate,
+                todayUk: today,
+                nowIso: now.toISOString(),
+                isToday: partition.isToday,
+                cadence,
+                totalOnDay: mappedPeers.length,
+                currentRid: targetRun.rid,
+                upcoming: partition.upcoming.slice(0, 6),
+                previous: partition.previous.slice(0, 4),
+              };
+            })()
+          : null,
     };
   } catch {
     return null;

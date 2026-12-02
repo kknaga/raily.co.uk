@@ -4,25 +4,63 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { JourneyServiceRow } from "@/lib/queries/journey";
 import { formatDuration, formatTimeHm, trainClassToSlug } from "@/lib/format";
+import {
+  partitionTripsByNow,
+  type DayCadenceSummary,
+} from "@/lib/rail/cadence";
 import { DelayRepayBadge, StatusBadge } from "./Badges";
+import { CadenceStrip } from "./CadenceStrip";
 import { OperatorLogo } from "./OperatorLogo";
 import { SortableTable, type SortableColumn } from "./SortableTable";
 
-type JourneyFilter = "all" | "claimable" | "delayed15" | "cancelled";
+type JourneyFilter =
+  | "upcoming"
+  | "previous"
+  | "all"
+  | "claimable"
+  | "delayed15"
+  | "cancelled";
 
 export function JourneyServicesExplorer({
   services,
   fromName,
   toName,
   initialFilter = "all",
+  mode = "day",
+  selectedDate,
+  todayUk,
+  nowIso,
+  cadence,
 }: {
   services: JourneyServiceRow[];
   fromName: string;
   toName: string;
-  initialFilter?: JourneyFilter;
+  initialFilter?: "all" | "claimable";
+  mode?: "day" | "window";
+  selectedDate?: string | null;
+  todayUk?: string;
+  nowIso?: string;
+  cadence?: DayCadenceSummary | null;
 }) {
-  const [filter, setFilter] = useState<JourneyFilter>(initialFilter);
+  const isDayMode = mode === "day" && Boolean(selectedDate && todayUk && nowIso);
+  const partition = useMemo(() => {
+    if (!isDayMode || !selectedDate || !nowIso) {
+      return null;
+    }
+    return partitionTripsByNow(services, selectedDate, new Date(nowIso));
+  }, [isDayMode, services, selectedDate, nowIso]);
+
+  const [filter, setFilter] = useState<JourneyFilter>(() => {
+    if (initialFilter === "claimable") return "claimable";
+    if (partition?.isToday && partition.upcoming.length > 0) return "upcoming";
+    return "all";
+  });
   const [operatorFilter, setOperatorFilter] = useState<string>("ALL");
+
+  const activeFilter: JourneyFilter =
+    !partition?.isToday && (filter === "upcoming" || filter === "previous")
+      ? "all"
+      : filter;
 
   const operatorOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -38,37 +76,60 @@ export function JourneyServicesExplorer({
     let claimable = 0;
     let delayed15 = 0;
     let cancelled = 0;
+    let all = 0;
     for (const s of services) {
       if (operatorFilter !== "ALL" && s.tocCode !== operatorFilter) continue;
+      all += 1;
       if (!s.isFuture && s.delayRepayEligible) claimable += 1;
       if (!s.isCancelled && (s.arrivalDelayMin ?? 0) >= 15) delayed15 += 1;
       if (s.isCancelled || s.isPartCancelled) cancelled += 1;
     }
-    const baseTotal =
-      operatorFilter === "ALL"
-        ? services.length
-        : services.filter((s) => s.tocCode === operatorFilter).length;
-    return { all: baseTotal, claimable, delayed15, cancelled };
-  }, [services, operatorFilter]);
+    const upcoming =
+      partition?.upcoming.filter(
+        (s) => operatorFilter === "ALL" || s.tocCode === operatorFilter,
+      ).length ?? 0;
+    const previous =
+      partition?.previous.filter(
+        (s) => operatorFilter === "ALL" || s.tocCode === operatorFilter,
+      ).length ?? 0;
+    return { upcoming, previous, all, claimable, delayed15, cancelled };
+  }, [services, operatorFilter, partition]);
 
   const filtered = useMemo(() => {
+    const matchesOp = (s: JourneyServiceRow) =>
+      operatorFilter === "ALL" || s.tocCode === operatorFilter;
+
+    if (partition && activeFilter === "upcoming") {
+      return partition.upcoming.filter(matchesOp);
+    }
+    if (partition && activeFilter === "previous") {
+      return partition.previous.filter(matchesOp);
+    }
+    if (activeFilter === "all" && partition?.isToday) {
+      return [...partition.upcoming, ...partition.previous].filter(matchesOp);
+    }
+
     return services.filter((s) => {
-      if (operatorFilter !== "ALL" && s.tocCode !== operatorFilter) {
-        return false;
-      }
-      if (filter === "claimable") return !s.isFuture && s.delayRepayEligible;
-      if (filter === "delayed15") {
+      if (!matchesOp(s)) return false;
+      if (activeFilter === "claimable") return !s.isFuture && s.delayRepayEligible;
+      if (activeFilter === "delayed15") {
         return !s.isCancelled && (s.arrivalDelayMin ?? 0) >= 15;
       }
-      if (filter === "cancelled") {
+      if (activeFilter === "cancelled") {
         return s.isCancelled || s.isPartCancelled;
       }
       return true;
     });
-  }, [services, filter, operatorFilter]);
+  }, [services, partition, activeFilter, operatorFilter]);
 
   const tabs: Array<{ id: JourneyFilter; label: string; count: number }> = [
-    { id: "all", label: "All trains", count: counts.all },
+    ...(partition?.isToday
+      ? [
+          { id: "upcoming" as const, label: "Upcoming", count: counts.upcoming },
+          { id: "previous" as const, label: "Earlier today", count: counts.previous },
+          { id: "all" as const, label: "All today", count: counts.all },
+        ]
+      : [{ id: "all" as const, label: "All trains", count: counts.all }]),
     { id: "claimable", label: "Delay Repay eligible", count: counts.claimable },
     { id: "delayed15", label: "Delayed 15m+", count: counts.delayed15 },
     { id: "cancelled", label: "Cancelled", count: counts.cancelled },
@@ -226,12 +287,36 @@ export function JourneyServicesExplorer({
     },
   ];
 
+  const nextTrain = partition?.upcoming[0] ?? null;
+
   return (
     <div className="space-y-4">
+      {isDayMode && cadence && selectedDate && todayUk ? (
+        <CadenceStrip
+          cadence={cadence}
+          selectedDate={selectedDate}
+          todayUk={todayUk}
+          nowIso={nowIso}
+          upcomingCount={partition?.upcoming.length ?? 0}
+          previousCount={partition?.previous.length ?? 0}
+          nextTrain={
+            nextTrain
+              ? {
+                  rid: nextTrain.rid,
+                  scheduledDeparture: nextTrain.scheduledDeparture,
+                  isCancelled: nextTrain.isCancelled,
+                  status: nextTrain.status,
+                  depPlatform: nextTrain.depPlatform,
+                }
+              : null
+          }
+        />
+      ) : null}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {tabs.map((tab) => {
-            const active = tab.id === filter;
+            const active = tab.id === activeFilter;
             return (
               <button
                 key={tab.id}
@@ -281,7 +366,11 @@ export function JourneyServicesExplorer({
         rows={filtered}
         columns={columns}
         rowKey={(r) => r.rid}
-        emptyMessage="No direct trains matched this filter."
+        emptyMessage={
+          activeFilter === "upcoming"
+            ? "No more direct departures remaining today."
+            : "No direct trains matched this filter."
+        }
         mobileDetailsLabel="Train & duration"
       />
     </div>

@@ -9,9 +9,40 @@ import {
 } from "@/lib/rail/operators";
 import {
   displayStationName,
+  getTiplocsForStationCode,
   resolveStation,
+  resolveStationFromQuery,
   searchStations,
+  type ResolvedStation,
 } from "@/lib/rail/stations";
+
+const PAIR_SPLIT_RE = /\s+(?:to|->|→|-)\s+|(?:\s*(?:->|→)\s*)/i;
+
+/**
+ * Parses an "Origin to Dest" / "PAD -> RDG" / "Paddington → Reading" /
+ * "London Euston - Manchester" query using pure in-memory station lookups.
+ * Uses spaced hyphens (` - `) or explicit arrows/`to` so hyphenated station
+ * names (e.g. Stratford-upon-Avon) remain intact.
+ */
+export function parseStationPairQuery(
+  rawQuery: string,
+): { from: ResolvedStation; to: ResolvedStation } | null {
+  const trimmed = rawQuery.trim();
+  if (trimmed.length < 5) return null;
+  const parts = trimmed.split(PAIR_SPLIT_RE).map((p) => p.trim());
+  if (parts.length !== 2) return null;
+  if (parts[0].length < 2 || parts[1].length < 2) return null;
+
+  const from = resolveStationFromQuery(parts[0]);
+  const to = resolveStationFromQuery(parts[1]);
+  if (!from?.known || !to?.known) return null;
+
+  const fromCode = (from.crs ?? from.tiploc).toUpperCase();
+  const toCode = (to.crs ?? to.tiploc).toUpperCase();
+  if (from.tiploc === to.tiploc || fromCode === toCode) return null;
+
+  return { from, to };
+}
 
 export interface SearchResultItem {
   kind: "route" | "operator" | "train" | "station" | "fleet";
@@ -41,6 +72,7 @@ async function loadSearchRailEntities(
   today: string,
 ): Promise<SearchResultItem[]> {
   const results: SearchResultItem[] = [];
+  const stationPair = parseStationPairQuery(q);
 
   // 1. Operators (in-memory, instant)
   for (const op of getCanonicalOperators()) {
@@ -65,9 +97,27 @@ async function loadSearchRailEntities(
     EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
     sql`, `,
   );
+  let exactPairRouteSlug: string | null = null;
   try {
     const pattern = `%${q}%`;
-    const [routeRes, trainRes, classRes] = await Promise.all([
+    const pairFromTiplocs = stationPair
+      ? getTiplocsForStationCode(stationPair.from.crs ?? stationPair.from.tiploc)
+      : [];
+    const pairToTiplocs = stationPair
+      ? getTiplocsForStationCode(stationPair.to.crs ?? stationPair.to.tiploc)
+      : [];
+
+    const [pairRouteRes, routeRes, trainRes, classRes] = await Promise.all([
+      stationPair && pairFromTiplocs.length > 0 && pairToTiplocs.length > 0
+        ? db.execute(sql`
+            SELECT slug
+            FROM routes
+            WHERE origin_tiploc IN (${sql.join(pairFromTiplocs.map((t) => sql`${t}`), sql`, `)})
+              AND dest_tiploc IN (${sql.join(pairToTiplocs.map((t) => sql`${t}`), sql`, `)})
+            ORDER BY id ASC
+            LIMIT 1
+          `)
+        : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
       db.execute(sql`
         SELECT slug, origin_tiploc, dest_tiploc, origin_name, dest_name, origin_crs, dest_crs
         FROM routes
@@ -107,6 +157,9 @@ async function loadSearchRailEntities(
       `),
     ]);
 
+    exactPairRouteSlug =
+      (pairRouteRes.rows[0] as { slug?: string } | undefined)?.slug ?? null;
+
     for (const row of routeRes.rows as Array<Record<string, unknown>>) {
       const originTiploc = String(row.origin_tiploc ?? "");
       const destTiploc = String(row.dest_tiploc ?? "");
@@ -127,7 +180,7 @@ async function loadSearchRailEntities(
       results.push({
         kind: "route",
         title: `${originName} to ${destName}`,
-        subtitle: `Route · ${codePair}`,
+        subtitle: `Route timetable & cadence · ${codePair}`,
         href: `/route/${row.slug}`,
       });
     }
@@ -147,7 +200,7 @@ async function loadSearchRailEntities(
         title: row.headcode
           ? `Service ${row.headcode}`
           : `Service ${row.uid}`,
-        subtitle: `Train history · Latest ${row.service_date}`,
+        subtitle: `Single service · Latest ${row.service_date}`,
         href: `/train/${encodeURIComponent(String(row.uid))}`,
         tocCode: row.toc_code ? String(row.toc_code) : undefined,
       });
@@ -166,6 +219,32 @@ async function loadSearchRailEntities(
       subtitle: "Station timetable & reliability",
       href: `/station/${encodeURIComponent(code)}`,
     });
+  }
+
+  if (stationPair) {
+    const fromCode = stationPair.from.crs ?? stationPair.from.tiploc;
+    const toCode = stationPair.to.crs ?? stationPair.to.tiploc;
+    const pairItems: SearchResultItem[] = [];
+    if (exactPairRouteSlug) {
+      pairItems.push({
+        kind: "route",
+        title: `${stationPair.from.name} to ${stationPair.to.name}`,
+        subtitle: "Route timetable, cadence & live departures",
+        href: `/route/${exactPairRouteSlug}`,
+      });
+    }
+    pairItems.push({
+      kind: "route",
+      title: `${stationPair.from.name} → ${stationPair.to.name} (All direct trains)`,
+      subtitle: `Upcoming trips, cadence & dates · ${fromCode} to ${toCode}`,
+      href: `/journey?from=${encodeURIComponent(fromCode)}&to=${encodeURIComponent(toCode)}`,
+    });
+
+    const seenHrefs = new Set(pairItems.map((item) => item.href));
+    return [
+      ...pairItems,
+      ...results.filter((item) => !seenHrefs.has(item.href)),
+    ].slice(0, 12);
   }
 
   return results.slice(0, 12);

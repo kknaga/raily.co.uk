@@ -7,10 +7,12 @@ import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { RouteRunsExplorer } from "@/components/RouteRunsExplorer";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
+import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { WindowTabs } from "@/components/WindowTabs";
 import { formatDuration, trainClassToSlug } from "@/lib/format";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
+import { formatUkDateShort } from "@/lib/rail/cadence";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -43,15 +45,15 @@ export default async function RouteProfilePage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ window?: string }>;
+  searchParams: Promise<{ window?: string; date?: string }>;
 }) {
-  const [{ slug }, { window: rawWindow }] = await Promise.all([
+  const [{ slug }, { window: rawWindow, date: rawDate }] = await Promise.all([
     params,
     searchParams,
   ]);
   const window = parseTimeWindow(rawWindow);
   const [profile, archiveCoverage] = await Promise.all([
-    getRouteProfile(slug, window),
+    getRouteProfile(slug, window, rawDate),
     getArchiveCoverage(),
   ]);
   if (!profile) notFound();
@@ -60,6 +62,10 @@ export default async function RouteProfilePage({
     route,
     reverseRouteSlug,
     primaryOperator,
+    scheduleDate,
+    todayUk,
+    nowIso,
+    cadence,
     summary,
     topReasons,
     recentRuns,
@@ -180,7 +186,7 @@ export default async function RouteProfilePage({
         <div className="flex flex-wrap items-center gap-2.5">
           {reverseRouteSlug ? (
             <Link
-              href={`/route/${reverseRouteSlug}?window=${window}`}
+              href={`/route/${reverseRouteSlug}?window=${window}${rawDate ? `&date=${encodeURIComponent(scheduleDate)}` : ""}`}
               className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -234,6 +240,35 @@ export default async function RouteProfilePage({
         />
       </section>
 
+      {/* Timetable, cadence & date switcher */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-serif text-xl font-semibold tracking-tight">
+            {formatUkDateShort(scheduleDate, todayUk)} Timetable &amp; Departures
+          </h2>
+          <span className="font-mono text-xs text-[var(--text-muted)]">
+            {scheduleDate === todayUk
+              ? "Sorted next-up first, then earlier trips"
+              : `All recorded departures on ${scheduleDate}`}
+          </span>
+        </div>
+        <TimetableDateBar
+          basePath={`/route/${route.slug}`}
+          selectedDate={scheduleDate}
+          todayUk={todayUk}
+          preservedParams={{ window }}
+          modeLabel="Single-day timetable"
+        />
+        <RouteRunsExplorer
+          key={scheduleDate}
+          runs={recentRuns}
+          selectedDate={scheduleDate}
+          todayUk={todayUk}
+          nowIso={nowIso}
+          cadence={cadence}
+        />
+      </section>
+
       {/* Delay Repay Action Card */}
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] p-5">
         <div className="flex items-center gap-4">
@@ -263,14 +298,6 @@ export default async function RouteProfilePage({
         >
           Claim with {primaryOperator.shortName} →
         </a>
-      </section>
-
-      {/* Recent runs with interactive filter */}
-      <section className="space-y-4">
-        <h2 className="font-serif text-xl font-semibold tracking-tight">
-          Recent Services &amp; Delays (Latest First)
-        </h2>
-        <RouteRunsExplorer runs={recentRuns} />
       </section>
 
       <AdSlot id="route-mid" placement="mid" />

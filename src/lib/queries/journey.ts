@@ -19,6 +19,11 @@ import {
   resolveStation,
   resolveStationFromQuery,
 } from "@/lib/rail/stations";
+import {
+  computeDayCadence,
+  parseDateParam,
+  type DayCadenceSummary,
+} from "@/lib/rail/cadence";
 import { getCutoffDateStr, sqlExcludedTocs, type TimeWindow } from "./leaderboards";
 import { resolveDisplayRunStatus } from "./profiles";
 
@@ -96,8 +101,12 @@ export interface JourneyLookupResult {
   from: JourneyStationRef;
   to: JourneyStationRef;
   date: string | null;
+  mode: "day" | "window";
+  todayUk: string;
+  nowIso: string;
   window: TimeWindow;
   exactRouteSlug: string | null;
+  cadence: DayCadenceSummary | null;
   services: JourneyServiceRow[];
   summary: JourneyLookupSummary;
   operators: JourneyOperatorSummary[];
@@ -285,11 +294,13 @@ export async function getJourneyLookup({
   toQuery,
   date,
   window,
+  mode,
 }: {
   fromQuery: string;
   toQuery: string;
   date?: string;
-  window: TimeWindow;
+  window?: TimeWindow;
+  mode?: "day" | "window";
 }): Promise<JourneyLookupResult | null> {
   const fromResolved = resolveStationFromQuery(fromQuery);
   const toResolved = resolveStationFromQuery(toQuery);
@@ -297,12 +308,28 @@ export async function getJourneyLookup({
 
   const fromCode = fromResolved.crs ?? fromResolved.tiploc;
   const toCode = toResolved.crs ?? toResolved.tiploc;
-  const validDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : null;
-  const today = getTodayUkDateStr();
+  const validDate = parseDateParam(date);
+  const effectiveMode: "day" | "window" =
+    validDate || mode === "day" || (!mode && !window) ? "day" : "window";
+  const effectiveWindow: TimeWindow = window ?? "7d";
+  const now = new Date();
+  const today = getTodayUkDateStr(now);
+  const effectiveDate = effectiveMode === "day" ? (validDate ?? today) : null;
 
   return cachedQuery(
-    `journey:${fromCode.toUpperCase()}:${toCode.toUpperCase()}:${validDate ?? window}:${today}`,
-    () => loadJourneyLookup(fromResolved, toResolved, fromCode, toCode, validDate, window, today),
+    `journey:${fromCode.toUpperCase()}:${toCode.toUpperCase()}:${effectiveMode}:${effectiveDate ?? effectiveWindow}:${today}`,
+    () =>
+      loadJourneyLookup(
+        fromResolved,
+        toResolved,
+        fromCode,
+        toCode,
+        effectiveDate,
+        effectiveMode,
+        effectiveWindow,
+        today,
+        now,
+      ),
     { ttlSec: 60, swrSec: 180 },
   );
 }
@@ -312,9 +339,11 @@ async function loadJourneyLookup(
   toResolved: NonNullable<ReturnType<typeof resolveStationFromQuery>>,
   fromCode: string,
   toCode: string,
-  validDate: string | null,
+  effectiveDate: string | null,
+  effectiveMode: "day" | "window",
   window: TimeWindow,
   today: string,
+  now: Date,
 ): Promise<JourneyLookupResult | null> {
   const cutoff = getCutoffDateStr(window);
 
@@ -332,9 +361,14 @@ async function loadJourneyLookup(
     sql`, `,
   );
 
-  const dateFilterSql = validDate
-    ? sql`s1.service_date = ${validDate}`
-    : sql`s1.service_date >= ${cutoff} AND s1.service_date <= ${today}`;
+  const dateFilterSql =
+    effectiveMode === "day" && effectiveDate
+      ? sql`s1.service_date = ${effectiveDate}`
+      : sql`s1.service_date >= ${cutoff} AND s1.service_date <= ${today}`;
+  const orderLimitSql =
+    effectiveMode === "day"
+      ? sql`ORDER BY dep_scheduled ASC NULLS LAST LIMIT 500`
+      : sql`ORDER BY service_date DESC, dep_scheduled DESC NULLS LAST LIMIT 200`;
 
   const fromRef: JourneyStationRef = {
     code: fromCode,
@@ -417,8 +451,7 @@ async function loadJourneyLookup(
         )
         SELECT *
         FROM matched
-        ORDER BY service_date DESC, dep_scheduled DESC NULLS LAST
-        LIMIT 200
+        ${orderLimitSql}
       `),
       db.execute(sql`
         WITH matched AS (
@@ -756,7 +789,7 @@ async function loadJourneyLookup(
         carriageCount,
         totalSeats: seatsValid ? rawSeats : null,
         status: displayStatus,
-        isFuture: isFutureService(serviceDateStr, scheduledDeparture),
+        isFuture: isFutureService(serviceDateStr, scheduledDeparture, now),
       });
     }
   } catch {
@@ -765,13 +798,19 @@ async function loadJourneyLookup(
 
   const { summary, operators } =
     summaryFromAll ?? summarizeJourneyServices(services);
+  const cadence =
+    effectiveMode === "day" ? computeDayCadence(services) : null;
 
   return {
     from: fromRef,
     to: toRef,
-    date: validDate,
+    date: effectiveDate,
+    mode: effectiveMode,
+    todayUk: today,
+    nowIso: now.toISOString(),
     window,
     exactRouteSlug,
+    cadence,
     services,
     summary,
     operators,

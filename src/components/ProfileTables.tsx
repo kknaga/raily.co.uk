@@ -17,7 +17,17 @@ type TrainStop = TrainProfileData["stops"][number];
 type StationCall = StationProfileData["recentCalls"][number];
 type ClassRun = TrainClassProfileData["recentRuns"][number];
 
-export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
+export function RouteRunsTable({
+  runs,
+  initialSortKey,
+  initialDirection = "descending",
+  emptyMessage = "No matching services in this view.",
+}: {
+  runs: RouteRun[];
+  initialSortKey?: string;
+  initialDirection?: "ascending" | "descending";
+  emptyMessage?: string;
+}) {
   const columns: SortableColumn<RouteRun>[] = [
     {
       key: "date",
@@ -131,13 +141,13 @@ export function RouteRunsTable({ runs }: { runs: RouteRun[] }) {
 
   return (
     <SortableTable
-      caption="Recent services and delays on this route"
+      caption="Services and delays on this route"
       rows={runs}
       columns={columns}
       rowKey={(r) => r.rid}
-      initialSortKey="date"
-      initialDirection="descending"
-      emptyMessage="No matching services in this view."
+      initialSortKey={initialSortKey}
+      initialDirection={initialDirection}
+      emptyMessage={emptyMessage}
       mobileDetailsLabel="Train & duration"
     />
   );
