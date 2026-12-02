@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { consistAllocations, routes, serviceRuns, serviceStops } from "@/db/schema";
-import { cachedQuery } from "@/lib/cache";
 import {
   canonicalizeTocCode,
   getTodayUkDateStr,
@@ -152,19 +151,6 @@ export async function getRouteProfile(
   slug: string,
   window: TimeWindow,
 ): Promise<RouteProfileData | null> {
-  const today = getTodayUkDateStr();
-  return cachedQuery(
-    `profile:route:${slug.toLowerCase()}:${window}:${today}`,
-    () => loadRouteProfile(slug, window, today),
-    { ttlSec: 60, swrSec: 180 },
-  );
-}
-
-async function loadRouteProfile(
-  slug: string,
-  window: TimeWindow,
-  today: string,
-): Promise<RouteProfileData | null> {
   try {
     let routeRows = await db
       .select()
@@ -184,6 +170,7 @@ async function loadRouteProfile(
     if (!route) return null;
 
     const cutoff = getCutoffDateStr(window);
+    const today = getTodayUkDateStr();
     const excludedTocs = sqlExcludedTocs();
 
     const origTiplocs = getTiplocsForStationCode(route.originTiploc);
@@ -568,21 +555,10 @@ export interface TrainProfileData {
 export async function getTrainProfile(
   id: string,
 ): Promise<TrainProfileData | null> {
-  const cleanId = decodeURIComponent(id).trim();
-  const today = getTodayUkDateStr();
-  return cachedQuery(
-    `profile:train:${cleanId}:${today}`,
-    () => loadTrainProfile(cleanId, today),
-    { ttlSec: 60, swrSec: 180 },
-  );
-}
-
-async function loadTrainProfile(
-  cleanId: string,
-  today: string,
-): Promise<TrainProfileData | null> {
   try {
+    const cleanId = decodeURIComponent(id).trim();
     const excludedTocs = sqlExcludedTocs();
+    const today = getTodayUkDateStr();
     const byRid = await db
       .select()
       .from(serviceRuns)
@@ -851,19 +827,6 @@ export async function getOperatorProfile(
 ): Promise<OperatorProfileData | null> {
   const code = canonicalizeTocCode(toc);
   if (isExcludedToc(code)) return null;
-  const today = getTodayUkDateStr();
-  return cachedQuery(
-    `profile:operator:${code}:${window}:${today}`,
-    () => loadOperatorProfile(code, window, today),
-    { ttlSec: 60, swrSec: 180 },
-  );
-}
-
-async function loadOperatorProfile(
-  code: string,
-  window: TimeWindow,
-  today: string,
-): Promise<OperatorProfileData | null> {
   const operator = resolveOperator(code);
   const tocCodes = getTocCodesForCanonical(code);
   const tocCodesSql = sql.join(
@@ -871,6 +834,7 @@ async function loadOperatorProfile(
     sql`, `,
   );
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
 
   try {
     const [aggRes, delayedRes, punctualRes, reasonsRes] = await Promise.all([
@@ -1160,23 +1124,9 @@ export async function getStationProfile(
   const resolved = resolveStationByCode(rawCode);
   if (!resolved) return null;
 
-  const today = getTodayUkDateStr();
-  const cacheKey = (resolved.crs ?? resolved.tiploc).toUpperCase();
-  return cachedQuery(
-    `profile:station:${cacheKey}:${window}:${today}`,
-    () => loadStationProfile(rawCode, resolved, window, today),
-    { ttlSec: 60, swrSec: 180 },
-  );
-}
-
-async function loadStationProfile(
-  rawCode: string,
-  resolved: NonNullable<ReturnType<typeof resolveStationByCode>>,
-  window: TimeWindow,
-  today: string,
-): Promise<StationProfileData | null> {
   const tiplocs = getTiplocsForStationCode(rawCode);
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
   const excludedTocs = sqlExcludedTocs();
 
   try {
@@ -1228,7 +1178,7 @@ async function loadStationProfile(
           AND stat_date <= ${today}
       `),
       db.execute(sql`
-        WITH base_route_toc AS (
+        WITH route_totals AS (
           SELECT
             r.id AS route_id,
             r.slug,
@@ -1241,7 +1191,6 @@ async function loadStationProfile(
             COALESCE(${effectiveOriginCrs}, r.origin_tiploc) AS canon_origin,
             COALESCE(${effectiveDestCrs}, r.dest_tiploc) AS canon_dest,
             r.is_circular,
-            d.toc_code,
             SUM(d.total_runs)::int AS total_runs,
             SUM(d.evaluated_runs)::int AS evaluated_runs,
             SUM(d.completed_runs)::int AS completed_runs,
@@ -1278,50 +1227,7 @@ async function loadStationProfile(
             AND d.stat_date >= ${cutoff}
             AND d.stat_date <= ${today}
             AND d.toc_code NOT IN (${excludedTocs})
-          GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular, d.toc_code
-        ),
-        route_totals AS (
-          SELECT
-            route_id,
-            slug,
-            origin_tiploc,
-            dest_tiploc,
-            origin_name,
-            dest_name,
-            origin_crs,
-            dest_crs,
-            canon_origin,
-            canon_dest,
-            is_circular,
-            SUM(total_runs)::int AS total_runs,
-            SUM(evaluated_runs)::int AS evaluated_runs,
-            SUM(completed_runs)::int AS completed_runs,
-            SUM(delayed_runs)::int AS delayed_runs,
-            SUM(total_delay_min)::int AS total_delay_min,
-            MAX(max_delay_min)::int AS max_delay_min,
-            SUM(cancelled_runs)::int AS cancelled_runs,
-            SUM(part_cancelled_runs)::int AS part_cancelled_runs,
-            SUM(on_time_1m_runs)::int AS on_time_1m_runs,
-            SUM(on_time_3m_runs)::int AS on_time_3m_runs,
-            SUM(on_time_5m_runs)::int AS on_time_5m_runs,
-            SUM(ppm_runs)::int AS ppm_runs,
-            SUM(dr15_runs)::int AS dr15_runs,
-            SUM(dr30_runs)::int AS dr30_runs,
-            SUM(dr60_runs)::int AS dr60_runs,
-            SUM(dr_eligible_runs)::int AS dr_eligible_runs,
-            SUM(total_duration_min)::bigint AS total_duration_min,
-            SUM(duration_runs)::bigint AS duration_runs,
-            SUM(sum_sched_duration_min)::bigint AS sum_sched_duration_min,
-            SUM(sched_duration_runs)::bigint AS sched_duration_runs,
-            AVG(fallback_sched_dur) AS fallback_sched_dur,
-            SUM(sum_carriages)::bigint AS sum_carriages,
-            SUM(carriages_runs)::bigint AS carriages_runs,
-            AVG(fallback_carriages) AS fallback_carriages,
-            SUM(sum_seats)::bigint AS sum_seats,
-            SUM(seats_runs)::bigint AS seats_runs,
-            AVG(fallback_seats) AS fallback_seats
-          FROM base_route_toc
-          GROUP BY route_id, slug, origin_tiploc, dest_tiploc, origin_name, dest_name, origin_crs, dest_crs, canon_origin, canon_dest, is_circular
+          GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
         ),
         route_primary_toc AS (
           SELECT DISTINCT ON (canon_origin, canon_dest, is_circular)
@@ -1331,13 +1237,21 @@ async function loadStationProfile(
             toc_code
           FROM (
             SELECT
-              canon_origin,
-              canon_dest,
-              is_circular,
-              toc_code,
-              SUM(total_runs)::int AS toc_runs
-            FROM base_route_toc
-            GROUP BY canon_origin, canon_dest, is_circular, toc_code
+              COALESCE(${effectiveOriginCrs}, r.origin_tiploc) AS canon_origin,
+              COALESCE(${effectiveDestCrs}, r.dest_tiploc) AS canon_dest,
+              r.is_circular,
+              d.toc_code,
+              SUM(d.total_runs)::int AS toc_runs
+            FROM daily_route_stats d
+            INNER JOIN routes r ON r.id = d.route_id
+            WHERE (
+              r.origin_tiploc IN (${tiplocsSql})
+              OR r.dest_tiploc IN (${tiplocsSql})
+            )
+              AND d.stat_date >= ${cutoff}
+              AND d.stat_date <= ${today}
+              AND d.toc_code NOT IN (${excludedTocs})
+            GROUP BY 1, 2, 3, d.toc_code
           ) d2
           ORDER BY canon_origin, canon_dest, is_circular, toc_runs DESC, toc_code ASC
         )
@@ -1581,20 +1495,8 @@ export async function getTrainClassProfile(
   window: TimeWindow,
 ): Promise<TrainClassProfileData | null> {
   const cleanSlug = decodeURIComponent(slug).trim().toLowerCase();
-  const today = getTodayUkDateStr();
-  return cachedQuery(
-    `profile:train-class:${cleanSlug}:${window}:${today}`,
-    () => loadTrainClassProfile(cleanSlug, window, today),
-    { ttlSec: 120, swrSec: 300 },
-  );
-}
-
-async function loadTrainClassProfile(
-  cleanSlug: string,
-  window: TimeWindow,
-  today: string,
-): Promise<TrainClassProfileData | null> {
   const cutoff = getCutoffDateStr(window);
+  const today = getTodayUkDateStr();
   const excludedTocs = sqlExcludedTocs();
 
   try {

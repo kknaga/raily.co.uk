@@ -24,7 +24,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const profile = await getTrainClassProfile(slug, "7d");
+  const profile = await getTrainClassProfile(slug, "30d");
   if (!profile) return { title: "Rolling Stock Not Found" };
 
   const title = `${profile.trainClass} Reliability, Seating & Routes`;
