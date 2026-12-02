@@ -327,9 +327,10 @@ async function runApply() {
     WHERE defect_count > 0
       AND train_class IS NOT NULL
       AND train_class NOT IN ('Class 57', 'Class 67', 'Class 68', 'Class 91')
+      AND jsonb_typeof(unit_numbers) = 'array'
       AND EXISTS (
         SELECT 1
-        FROM unnest(COALESCE(unit_numbers, ARRAY[]::text[])) u
+        FROM jsonb_array_elements_text(unit_numbers) u
         WHERE u ~ '^(67[0-9]{3}|HD[0-9]{2}|NL[0-9]{2}|BN[0-9]{2})$'
       )
   `);
