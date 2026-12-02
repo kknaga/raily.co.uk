@@ -19,7 +19,7 @@ import {
 } from "@/lib/format";
 import { getTrainProfile } from "@/lib/queries/profiles";
 import { formatMinutesUntil, formatUkDateShort } from "@/lib/rail/cadence";
-import { isFutureService } from "@/lib/rail/operators";
+import { getTodayUkDateStr, isFutureService } from "@/lib/rail/operators";
 import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +41,7 @@ export async function generateMetadata({
   return {
     title,
     description,
+    robots: { index: false, follow: true },
     alternates: { canonical },
     ...buildSocialMetadata({ title, description, url: canonical, type: "article" }),
   };
@@ -65,12 +66,15 @@ export default async function TrainProfilePage({
     routeTimetable,
   } = profile;
 
+  const todayUk = routeTimetable?.todayUk ?? getTodayUkDateStr();
+  const isPastRun = latestRun.serviceDate < todayUk;
+
   const fullRouteTimetableHref = profile.routeSlug
     ? `/route/${profile.routeSlug}?date=${encodeURIComponent(latestRun.serviceDate)}`
     : `/journey?from=${encodeURIComponent(profile.originCrs ?? profile.originTiploc)}&to=${encodeURIComponent(profile.destCrs ?? profile.destTiploc)}&date=${encodeURIComponent(latestRun.serviceDate)}`;
   const todayRouteTimetableHref = profile.routeSlug
-    ? `/route/${profile.routeSlug}?date=${encodeURIComponent(routeTimetable?.todayUk ?? latestRun.serviceDate)}`
-    : `/journey?from=${encodeURIComponent(profile.originCrs ?? profile.originTiploc)}&to=${encodeURIComponent(profile.destCrs ?? profile.destTiploc)}&date=${encodeURIComponent(routeTimetable?.todayUk ?? latestRun.serviceDate)}`;
+    ? `/route/${profile.routeSlug}?date=${encodeURIComponent(todayUk)}`
+    : `/journey?from=${encodeURIComponent(profile.originCrs ?? profile.originTiploc)}&to=${encodeURIComponent(profile.destCrs ?? profile.destTiploc)}&date=${encodeURIComponent(todayUk)}`;
 
   const depTime = formatTimeHm(latestRun.scheduledDeparture);
   const titlePrefix = depTime !== "-" ? `${depTime} ` : "";
@@ -112,6 +116,22 @@ export default async function TrainProfilePage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
+      {isPastRun ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--signal-amber)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
+          <p className="text-[var(--text-primary)]">
+            Showing a single past run from{" "}
+            <strong>{formatUkDateShort(latestRun.serviceDate, todayUk)}</strong>{" "}
+            ({latestRun.serviceDate}).
+          </p>
+          <Link
+            href={todayRouteTimetableHref}
+            className="inline-flex min-h-8 items-center rounded-[3px] bg-[var(--rail-blue)] px-3 py-1 font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
+          >
+            See today&apos;s upcoming trains &amp; route timetable →
+          </Link>
+        </div>
+      ) : null}
+
       <div className="space-y-3 border-b border-[var(--border-subtle)] pb-6">
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
