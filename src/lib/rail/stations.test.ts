@@ -11,7 +11,11 @@ import {
   isFutureService,
   resolveOperator,
 } from "./operators";
-import { isPlausibleFormation, isPlausibleSeatCount } from "./consist-validation";
+import {
+  isPlausibleCarriageCount,
+  isPlausibleFormation,
+  isPlausibleSeatCount,
+} from "./consist-validation";
 import {
   computeAdaptiveFleetMinRuns,
   computeAdaptiveOperatorMinRuns,
@@ -448,4 +452,6 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
     }),
     true,
   );
+  assert.equal(isPlausibleCarriageCount(1, "AW", "Class 67"), false);
+  assert.equal(isPlausibleCarriageCount(5, "AW", "Class 67"), true);
 });

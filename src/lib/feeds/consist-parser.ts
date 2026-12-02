@@ -255,6 +255,10 @@ interface VehicleStats {
   isLocomotive: boolean;
 }
 
+interface TaggedConsistDefect extends ConsistDefectEntry {
+  rgClass: string | null;
+}
+
 interface AllocationSlice {
   startMs: number | null;
   endMs: number | null;
@@ -263,7 +267,7 @@ interface AllocationSlice {
   specificTypes: string[];
   vehiclesById: Map<string, VehicleStats>;
   anonVehicles: VehicleStats[];
-  defects: ConsistDefectEntry[];
+  defects: TaggedConsistDefect[];
   seenDefects: Set<string>;
 }
 
@@ -273,7 +277,7 @@ interface CombinedFormation {
   specificTypes: string[];
   vehiclesById: Map<string, VehicleStats>;
   anonVehicles: VehicleStats[];
-  defects: ConsistDefectEntry[];
+  defects: TaggedConsistDefect[];
 }
 
 function combineSlices(slices: AllocationSlice[]): CombinedFormation {
@@ -282,7 +286,7 @@ function combineSlices(slices: AllocationSlice[]): CombinedFormation {
   const specificTypes: string[] = [];
   const vehiclesById = new Map<string, VehicleStats>();
   const anonVehicles: VehicleStats[] = [];
-  const defects: ConsistDefectEntry[] = [];
+  const defects: TaggedConsistDefect[] = [];
   const seenDefects = new Set<string>();
   const seenResourceGroups = new Set<string>();
 
@@ -310,7 +314,7 @@ function combineSlices(slices: AllocationSlice[]): CombinedFormation {
       anonVehicles.push(...slice.anonVehicles);
     }
     for (const d of slice.defects) {
-      const key = `${d.code ?? ""}|${d.description ?? ""}|${d.status ?? ""}`;
+      const key = `${d.rgClass ?? ""}|${d.code ?? ""}|${d.description ?? ""}|${d.status ?? ""}`;
       if (!seenDefects.has(key)) {
         seenDefects.add(key);
         defects.push(d);
@@ -540,18 +544,23 @@ export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage 
       if (fleetId && !slice.fleetIds.includes(fleetId)) {
         slice.fleetIds.push(fleetId);
       }
+      const rgClass = normalizeTrainClass(
+        fleetId ?? null,
+        unitId ? [unitId] : [],
+        [],
+      );
 
       if (!isDuplicateRg) {
         // Vehicles may live inside ResourceGroup or directly on Allocation
         const rgVehicles = asArray<unknown>(rg.Vehicle);
         for (const v of rgVehicles) {
-          ingestVehicle(v, slice);
+          ingestVehicle(v, slice, rgClass);
         }
       }
     }
 
     for (const v of asArray<unknown>(alloc.Vehicle)) {
-      ingestVehicle(v, slice);
+      ingestVehicle(v, slice, null);
     }
 
     group.slices.push(slice);
@@ -603,6 +612,17 @@ export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage 
         allowExtendedUnjoined: true,
       });
 
+    const filteredDefects: ConsistDefectEntry[] = combined.defects
+      .filter(
+        (d) =>
+          d.rgClass == null || trainClass == null || d.rgClass === trainClass,
+      )
+      .map(({ code, description, status }) => ({
+        code,
+        description,
+        status,
+      }));
+
     results.push({
       allocationKey,
       serviceDate: group.serviceDate,
@@ -621,8 +641,8 @@ export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage 
       totalLengthMm: plausible ? rawTotalLengthMm : 0,
       totalWeightTonnes: plausible ? rawTotalWeightTonnes : 0,
       maxSpeedMph,
-      defectCount: combined.defects.length,
-      defects: combined.defects,
+      defectCount: filteredDefects.length,
+      defects: filteredDefects,
     });
   }
 
@@ -643,9 +663,10 @@ function ingestVehicle(
     specificTypes: string[];
     vehiclesById: Map<string, VehicleStats>;
     anonVehicles: VehicleStats[];
-    defects: ConsistDefectEntry[];
+    defects: TaggedConsistDefect[];
     seenDefects: Set<string>;
   },
+  rgClass: string | null = null,
 ): void {
   const v = asObject(rawVehicle);
   if (!v) return;
@@ -710,10 +731,10 @@ function ingestVehicle(
     if (status && CLOSED_DEFECT_STATUSES.has(status.toUpperCase())) {
       continue;
     }
-    const dedupeKey = `${vehicleId ?? ""}|${code ?? ""}|${description ?? ""}`;
+    const dedupeKey = `${rgClass ?? ""}|${vehicleId ?? ""}|${code ?? ""}|${description ?? ""}`;
     if (!group.seenDefects.has(dedupeKey)) {
       group.seenDefects.add(dedupeKey);
-      group.defects.push({ code, description, status });
+      group.defects.push({ code, description, status, rgClass });
     }
   }
 }

@@ -22,6 +22,24 @@ function formatShortUkDate(dateStr: string): string {
   }).format(dt);
 }
 
+export function formatArchiveCoverageNote(
+  current: TimeWindow,
+  archiveCoverage?: ArchiveCoverage | null,
+): string | null {
+  const currentDays = WINDOWS.find((w) => w.id === current)?.days ?? 7;
+  if (
+    !archiveCoverage ||
+    !archiveCoverage.earliestDate ||
+    !archiveCoverage.latestDate ||
+    archiveCoverage.activeDays <= 0 ||
+    currentDays <= archiveCoverage.activeDays
+  ) {
+    return null;
+  }
+  const dayWord = archiveCoverage.activeDays === 1 ? "day" : "days";
+  return `Archive covers ${formatShortUkDate(archiveCoverage.earliestDate)} – ${formatShortUkDate(archiveCoverage.latestDate)} (${archiveCoverage.activeDays} ${dayWord} live)`;
+}
+
 export function WindowTabs({
   basePath,
   current,
@@ -31,14 +49,7 @@ export function WindowTabs({
   current: TimeWindow;
   archiveCoverage?: ArchiveCoverage | null;
 }) {
-  const currentDays = WINDOWS.find((w) => w.id === current)?.days ?? 7;
-  const showCoverageNote = Boolean(
-    archiveCoverage &&
-      archiveCoverage.earliestDate &&
-      archiveCoverage.latestDate &&
-      archiveCoverage.activeDays > 0 &&
-      currentDays > archiveCoverage.activeDays,
-  );
+  const coverageNote = formatArchiveCoverageNote(current, archiveCoverage);
 
   return (
     <div className="flex w-full flex-col items-start gap-1.5 sm:w-auto sm:items-end">
@@ -64,12 +75,9 @@ export function WindowTabs({
           );
         })}
       </nav>
-      {showCoverageNote && archiveCoverage?.earliestDate && archiveCoverage?.latestDate ? (
+      {coverageNote ? (
         <p className="font-mono text-[11px] text-[var(--text-muted)]">
-          Archive covers {formatShortUkDate(archiveCoverage.earliestDate)} –{" "}
-          {formatShortUkDate(archiveCoverage.latestDate)} (
-          {archiveCoverage.activeDays}{" "}
-          {archiveCoverage.activeDays === 1 ? "day" : "days"} live)
+          {coverageNote}
         </p>
       ) : null}
     </div>

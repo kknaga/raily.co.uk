@@ -37,6 +37,10 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
     WHEN sr.train_class = 'Class 390' THEN 11
     ELSE 12
   END`;
+  const minCarriagesSql = sql`CASE
+    WHEN sr.train_class IN ('Class 57', 'Class 67', 'Class 68', 'Class 91') THEN 2
+    ELSE 1
+  END`;
   const maxSeatsSql = sql`CASE
     WHEN sr.toc_code IN ('ES', 'CS') OR sr.train_class IN ('Class 373', 'Class 374') THEN 1400
     ELSE 1250
@@ -248,45 +252,45 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
               AND sr.actual_duration_min > 0
           )::int,
           COUNT(*) FILTER (
-            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+            WHERE sr.carriage_count BETWEEN (${minCarriagesSql}) AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
               AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
           )::int,
           COALESCE(
             SUM(sr.carriage_count) FILTER (
-              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+              WHERE sr.carriage_count BETWEEN (${minCarriagesSql}) AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
                 AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
             ),
             0
           )::int,
           ROUND(
             AVG(sr.carriage_count) FILTER (
-              WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+              WHERE sr.carriage_count BETWEEN (${minCarriagesSql}) AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
                 AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
             )
           )::int,
           MAX(sr.carriage_count) FILTER (
-            WHERE sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
+            WHERE sr.carriage_count BETWEEN (${minCarriagesSql}) AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
               AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
           )::int,
           COUNT(*) FILTER (
-            WHERE sr.carriage_count BETWEEN 1 AND (${maxCarriagesSql})
+            WHERE sr.carriage_count BETWEEN (${minCarriagesSql}) AND (${maxCarriagesSql})
               AND (${plausibleSeatsSql})
           )::int,
           COALESCE(
             SUM(sr.total_seats) FILTER (
-              WHERE sr.carriage_count BETWEEN 1 AND (${maxCarriagesSql})
+              WHERE sr.carriage_count BETWEEN (${minCarriagesSql}) AND (${maxCarriagesSql})
                 AND (${plausibleSeatsSql})
             ),
             0
           )::int,
           ROUND(
             AVG(sr.total_seats) FILTER (
-              WHERE sr.carriage_count BETWEEN 1 AND (${maxCarriagesSql})
+              WHERE sr.carriage_count BETWEEN (${minCarriagesSql}) AND (${maxCarriagesSql})
                 AND (${plausibleSeatsSql})
             )
           )::int,
           MAX(sr.total_seats) FILTER (
-            WHERE sr.carriage_count BETWEEN 1 AND (${maxCarriagesSql})
+            WHERE sr.carriage_count BETWEEN (${minCarriagesSql}) AND (${maxCarriagesSql})
               AND (${plausibleSeatsSql})
           )::int,
           NOW()
@@ -605,7 +609,7 @@ export async function refreshDailyRollups(dates: string[]): Promise<void> {
           WHERE sr.service_date = ${statDate}
             AND sr.train_class IS NOT NULL
             AND sr.toc_code NOT IN (${excludedTocsSql})
-            AND sr.carriage_count BETWEEN 1 AND (${maxCarriagesSql})
+            AND sr.carriage_count BETWEEN (${minCarriagesSql}) AND (${maxCarriagesSql})
             AND COALESCE(sr.total_seats, 0) <= (${maxSeatsSql})
             AND COALESCE(sr.total_seats, 0) <= sr.carriage_count * 125
         ),

@@ -104,4 +104,20 @@ test("summarizeObservedFormations suppresses inverted seats on longer formations
   ]);
   assert.equal(inverted.primaryCarriages, 10);
   assert.equal(inverted.primarySeats, null);
+
+  // Coupled 2x5-car Class 800/0 (536 seats) alongside 9-car 800/3 (647 seats) is valid
+  const gwrIet = summarizeObservedFormations([
+    {
+      "5": { runs: 48, seatRuns: 48, sumSeats: 48 * 268, modeSeats: 268 },
+      "9": { runs: 41, seatRuns: 41, sumSeats: 41 * 647, modeSeats: 647 },
+      "10": { runs: 11, seatRuns: 11, sumSeats: 11 * 536, modeSeats: 536 },
+    },
+  ]);
+  assert.deepEqual(gwrIet.formations, [
+    { carriages: 5, seats: 268, runs: 48, sharePct: 48 },
+    { carriages: 9, seats: 647, runs: 41, sharePct: 41 },
+    { carriages: 10, seats: 536, runs: 11, sharePct: 11 },
+  ]);
+  assert.equal(formatFormationHeadline(gwrIet.formations), "5, 9 or 10 carriages");
+  assert.equal(formatFormationSeats(gwrIet.formations), "268–647 seats");
 });

@@ -9,9 +9,14 @@ import {
 import { JourneyServicesExplorer } from "@/components/JourneyServicesExplorer";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
+import { formatArchiveCoverageNote } from "@/components/WindowTabs";
 import { formatDuration } from "@/lib/format";
 import { getJourneyLookup } from "@/lib/queries/journey";
-import { parseTimeWindow, type TimeWindow } from "@/lib/queries/leaderboards";
+import {
+  getArchiveCoverage,
+  parseTimeWindow,
+  type TimeWindow,
+} from "@/lib/queries/leaderboards";
 import { buildSocialMetadata } from "@/lib/seo";
 import { resolveStationFromQuery } from "@/lib/rail/stations";
 
@@ -95,15 +100,19 @@ export default async function JourneyPage({
   const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
   const toPre = rawTo.trim() ? resolveStationFromQuery(rawTo) : null;
 
-  const lookup =
+  const [lookup, archiveCoverage] =
     rawFrom.trim() && rawTo.trim()
-      ? await getJourneyLookup({
-          fromQuery: rawFrom,
-          toQuery: rawTo,
-          date: rawDate,
-          window,
-        })
-      : null;
+      ? await Promise.all([
+          getJourneyLookup({
+            fromQuery: rawFrom,
+            toQuery: rawTo,
+            date: rawDate,
+            window,
+          }),
+          getArchiveCoverage(),
+        ])
+      : [null, null];
+  const archiveCoverageNote = formatArchiveCoverageNote(window, archiveCoverage);
 
   const isSameStation =
     lookup != null &&
@@ -262,33 +271,40 @@ export default async function JourneyPage({
                   <span>Showing {lookup.date} · Show last 7 days</span>
                 </Link>
               ) : (
-                <nav
-                  aria-label="Time window"
-                  className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
-                >
-                  {WINDOWS.map((w) => {
-                    const active = w.id === window;
-                    return (
-                      <Link
-                        key={w.id}
-                        href={buildJourneyHref({
-                          from: lookup.from.code,
-                          to: lookup.to.code,
-                          window: w.id,
-                          dr: drOnly,
-                        })}
-                        aria-current={active ? "page" : undefined}
-                        className={
-                          active
-                            ? "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] bg-[var(--rail-blue)] px-2.5 py-1.5 text-xs font-semibold text-[var(--on-rail-blue)] sm:min-h-7 sm:px-3 sm:py-1"
-                            : "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-7 sm:px-3 sm:py-1"
-                        }
-                      >
-                        {w.label}
-                      </Link>
-                    );
-                  })}
-                </nav>
+                <div className="flex flex-col items-start gap-1.5 sm:items-end">
+                  <nav
+                    aria-label="Time window"
+                    className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+                  >
+                    {WINDOWS.map((w) => {
+                      const active = w.id === window;
+                      return (
+                        <Link
+                          key={w.id}
+                          href={buildJourneyHref({
+                            from: lookup.from.code,
+                            to: lookup.to.code,
+                            window: w.id,
+                            dr: drOnly,
+                          })}
+                          aria-current={active ? "page" : undefined}
+                          className={
+                            active
+                              ? "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] bg-[var(--rail-blue)] px-2.5 py-1.5 text-xs font-semibold text-[var(--on-rail-blue)] sm:min-h-7 sm:px-3 sm:py-1"
+                              : "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-7 sm:px-3 sm:py-1"
+                          }
+                        >
+                          {w.label}
+                        </Link>
+                      );
+                    })}
+                  </nav>
+                  {archiveCoverageNote ? (
+                    <p className="font-mono text-[11px] text-[var(--text-muted)]">
+                      {archiveCoverageNote}
+                    </p>
+                  ) : null}
+                </div>
               )}
             </div>
           </div>

@@ -709,7 +709,8 @@ export function TrainSizeTable({
       sortValue: (r) => r.carriageCount,
       render: (r) => (
         <span className="font-semibold text-[var(--text-primary)]">
-          {r.carriageCount} carriages
+          {r.carriageCount}{" "}
+          {r.carriageCount === 1 ? "carriage" : "carriages"}
         </span>
       ),
     },

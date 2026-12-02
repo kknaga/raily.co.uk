@@ -317,6 +317,23 @@ async function runApply() {
       AND ca.train_class <> sr.train_class
   `);
 
+  // Clear historical loco/coaching defects leaked into mixed DMU+loco allocations (e.g. 197 + 67 + HD04)
+  await db.execute(sql`
+    UPDATE consist_allocations
+    SET
+      defects_json = '[]'::jsonb,
+      defect_count = 0,
+      updated_at = NOW()
+    WHERE defect_count > 0
+      AND train_class IS NOT NULL
+      AND train_class NOT IN ('Class 57', 'Class 67', 'Class 68', 'Class 91')
+      AND EXISTS (
+        SELECT 1
+        FROM unnest(COALESCE(unit_numbers, ARRAY[]::text[])) u
+        WHERE u ~ '^(67[0-9]{3}|HD[0-9]{2}|NL[0-9]{2}|BN[0-9]{2})$'
+      )
+  `);
+
   // Recompute service_runs.defect_count from class-compatible consist_allocations
   const recomputedDefects = await db.execute(sql`
     UPDATE service_runs sr

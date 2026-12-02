@@ -821,9 +821,10 @@ export function TrainsExplorer({
             Live Darwin concluded services and observed Network Rail Consist
             formations. Multi-length fleets list their actual carriage
             configurations rather than an averaged length; low-sample classes
-            are pinned below. Seat counts reflect upstream RAVERS / WebGemini
-            consist allocations (some fleets publish a nominal 40 seats per
-            coach), and open fault counts reflect unclosed WebGemini defect logs.
+            are pinned below. Seat counts reflect full-train RAVERS / WebGemini
+            consist allocations (partial records below physical class minimums
+            are suppressed), and WebGemini log entries reflect unclosed
+            operator defect backlogs.
           </p>
         </div>
         <FleetReliabilityTable

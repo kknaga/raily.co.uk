@@ -25,6 +25,13 @@ const CLASS_VALID_CARRIAGE_COUNTS: Record<string, ReadonlySet<number>> = {
   "Class 323": new Set([3, 6]),
 };
 
+const CLASS_MIN_CARRIAGES: Record<string, number> = {
+  "Class 57": 2,
+  "Class 67": 2,
+  "Class 68": 2,
+  "Class 91": 2,
+};
+
 const CLASS_MIN_SEATS_PER_CAR: Record<string, number> = {
   "Class 166": 60,
   "Class 170": 48,
@@ -85,14 +92,15 @@ export function isPlausibleCarriageCount(
   tocCode?: string | null,
   trainClass?: string | null,
 ): boolean {
+  const cls = (trainClass ?? "").trim();
+  const minCars = cls ? (CLASS_MIN_CARRIAGES[cls] ?? 1) : 1;
   if (
     carriageCount == null ||
     !Number.isInteger(carriageCount) ||
-    carriageCount < 1
+    carriageCount < minCars
   ) {
     return false;
   }
-  const cls = (trainClass ?? "").trim();
   const validSet = cls ? CLASS_VALID_CARRIAGE_COUNTS[cls] : undefined;
   if (validSet && !validSet.has(carriageCount)) {
     return false;
@@ -123,11 +131,12 @@ export function isPlausibleFormation(input: {
   const maxCars = useExtendedUnjoined
     ? 20
     : getMaxPlausibleCarriages(input.tocCode, input.trainClass);
+  const minCars = cls ? (CLASS_MIN_CARRIAGES[cls] ?? 1) : 1;
 
   if (
     input.carriageCount == null ||
     !Number.isInteger(input.carriageCount) ||
-    input.carriageCount < 1 ||
+    input.carriageCount < minCars ||
     input.carriageCount > maxCars
   ) {
     return false;

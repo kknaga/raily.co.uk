@@ -315,6 +315,7 @@ test("parseConsistMessage handles scientific-notation headcodes, leading-zero RI
           <Defect><DefectCode>D2</DefectCode><DefectDescription>Active</DefectDescription><DefectStatus>OPEN</DefectStatus></Defect>
         </Vehicle>
         <Vehicle><VehicleId>12001</VehicleId><NumberOfSeats>72</NumberOfSeats><MaximumSpeed>125</MaximumSpeed></Vehicle>
+        <Vehicle><VehicleId>12002</VehicleId><NumberOfSeats>72</NumberOfSeats><MaximumSpeed>125</MaximumSpeed></Vehicle>
       </ResourceGroup>
     </Allocation>
   </PassengerTrainConsistMessage>`;
@@ -326,8 +327,8 @@ test("parseConsistMessage handles scientific-notation headcodes, leading-zero RI
   assert.equal(r1.allocations[0].maxSpeedMph, 100);
   assert.equal(r1.allocations[0].defectCount, 1);
   assert.equal(r1.allocations[0].defects[0]?.code, "D2");
-  // Loco excluded from coach count (1 passenger coach), or verified present
-  assert.equal(r1.allocations[0].carriageCount, 1);
+  // Loco excluded from coach count (2 passenger coaches), or verified present
+  assert.equal(r1.allocations[0].carriageCount, 2);
 
   for (const [hc, rics, fleet, expectedClass] of [
     ["1E00", "0019", "91", "Class 91"],
@@ -582,4 +583,66 @@ test("parseConsistXml retains Class 450 carriage count when partial GEMINI seats
   assert.equal(res[0].trainClass, "Class 450");
   assert.equal(res[0].carriageCount, 4);
   assert.equal(res[0].totalSeats, 0);
+});
+
+test("parseConsistXml excludes loco/Mk4 ResourceGroup defects when combined with a DMU ResourceGroup", () => {
+  const mixedXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-12-02</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1W63</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>AW</ResponsibleRU>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>CRDFCEN</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>HLYHD</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>197011</ResourceGroupId>
+        <FleetId>197/0</FleetId>
+        <Vehicle><VehicleId>197011</VehicleId><NumberOfSeats>102</NumberOfSeats><Length>46000</Length></Vehicle>
+      </ResourceGroup>
+      <ResourceGroup>
+        <ResourceGroupId>HD04</ResourceGroupId>
+        <FleetId>LHC/S</FleetId>
+        <Vehicle>
+          <VehicleId>12219</VehicleId>
+          <NumberOfSeats>60</NumberOfSeats>
+          <Length>23000</Length>
+          <Defect><DefectCode>UW</DefectCode><DefectDescription>DISC 75MM CRACK</DefectDescription><DefectStatus>O</DefectStatus></Defect>
+        </Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const mixed = parseConsistXml(mixedXml);
+  assert.equal(mixed.length, 1);
+  assert.equal(mixed[0].trainClass, "Class 197");
+  assert.equal(mixed[0].defectCount, 0);
+
+  const pureLocoXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-12-02</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>1V91</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>AW</ResponsibleRU>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>HLYHD</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>CRDFCEN</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>67008</ResourceGroupId>
+        <FleetId>67</FleetId>
+        <Vehicle><VehicleId>67008</VehicleId><TypeOfVehicle>L</TypeOfVehicle></Vehicle>
+      </ResourceGroup>
+      <ResourceGroup>
+        <ResourceGroupId>HD04</ResourceGroupId>
+        <FleetId>LHC/S</FleetId>
+        <Vehicle>
+          <VehicleId>12219</VehicleId>
+          <NumberOfSeats>60</NumberOfSeats>
+          <Length>23000</Length>
+          <Defect><DefectCode>UW</DefectCode><DefectDescription>DISC 75MM CRACK</DefectDescription><DefectStatus>O</DefectStatus></Defect>
+        </Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const pureLoco = parseConsistXml(pureLocoXml);
+  assert.equal(pureLoco.length, 1);
+  assert.equal(pureLoco[0].trainClass, "Class 67");
+  assert.equal(pureLoco[0].defectCount, 1);
 });

@@ -44,6 +44,15 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/api/health",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-store, no-cache, must-revalidate, max-age=0",
+          },
+        ],
+      },
       { source: "/", headers: shortCache },
       { source: "/crowding", headers: shortCache },
       { source: "/journey", headers: shortCache },

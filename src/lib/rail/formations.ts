@@ -187,9 +187,9 @@ export function summarizeObservedFormations(
   let maxConfirmedSeats = 0;
   for (const f of formations) {
     if (f.seats != null && f.seats > 0) {
-      // Allow slight configuration variance (e.g. 9-car 800/1 611 seats vs
-      // 2x5-car 800/0 604 seats), suppressing only genuine partial-unit inversions.
-      if (f.seats < Math.round(maxConfirmedSeats * 0.9)) {
+      // Allow legitimate 2x5-car coupled IETs (536 seats) alongside 9-car units
+      // (627-647 seats) while suppressing genuine partial-unit inversions.
+      if (f.seats < Math.round(maxConfirmedSeats * 0.75)) {
         f.seats = null;
       } else {
         maxConfirmedSeats = Math.max(maxConfirmedSeats, f.seats);

@@ -732,6 +732,10 @@ export async function backfillConsistAllocations(
     WHEN ${effectiveClassExpr} = 'Class 390' THEN 11
     ELSE 12
   END`;
+  const minCarriagesExpr = sql`CASE
+    WHEN ${effectiveClassExpr} IN ('Class 57', 'Class 67', 'Class 68', 'Class 91') THEN 2
+    ELSE 1
+  END`;
   const maxSeatsExpr = sql`CASE
     WHEN sr.toc_code IN ('ES', 'CS') OR ${effectiveClassExpr} IN ('Class 373', 'Class 374') THEN 1400
     ELSE 1250
@@ -741,7 +745,7 @@ export async function backfillConsistAllocations(
     ELSE 300000
   END`;
   const plausibleConsistCond = sql`
-    ca.carriage_count BETWEEN 1 AND (${maxCarriagesExpr})
+    ca.carriage_count BETWEEN (${minCarriagesExpr}) AND (${maxCarriagesExpr})
     AND COALESCE(ca.total_seats, 0) <= (${maxSeatsExpr})
     AND COALESCE(ca.total_seats, 0) <= ca.carriage_count * 125
     AND COALESCE(ca.total_length_mm, 0) <= (${maxLengthExpr})
