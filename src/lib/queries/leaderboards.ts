@@ -2,7 +2,10 @@ import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { workerHeartbeats } from "@/db/schema";
 import { cachedQuery } from "@/lib/cache";
-import { isPlausibleFormation } from "@/lib/rail/consist-validation";
+import {
+  isPlausibleFormation,
+  isPlausibleSeatCount,
+} from "@/lib/rail/consist-validation";
 import {
   summarizeObservedFormations,
   type DailyFormationCountsMap,
@@ -17,6 +20,7 @@ import {
 import { resolveReason } from "@/lib/rail/reasons";
 import {
   displayStationName,
+  isClosedStationCrs,
   isNationalRailCrs,
   resolveStation,
   resolveStationByCode,
@@ -1361,6 +1365,18 @@ export async function getTrainSizeLeaderboard(
             const op = resolveOperator(tocCode);
             const originTiploc = String(row.origin_tiploc ?? "");
             const destTiploc = String(row.dest_tiploc ?? "");
+            const carriageCount = Number(row.carriage_count);
+            const rawSeats =
+              row.total_seats != null ? Number(row.total_seats) : null;
+            const trainClass = row.train_class ? String(row.train_class) : null;
+            const seatsValid =
+              rawSeats != null &&
+              isPlausibleSeatCount({
+                carriageCount,
+                totalSeats: rawSeats,
+                tocCode,
+                trainClass,
+              });
             return {
               rid: String(row.rid),
               uid: String(row.uid),
@@ -1374,11 +1390,11 @@ export async function getTrainSizeLeaderboard(
               routeSlug: row.route_slug ? String(row.route_slug) : null,
               originName: displayStationName(originTiploc, row.origin_name),
               destName: displayStationName(destTiploc, row.dest_name),
-              carriageCount: Number(row.carriage_count),
-              totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
+              carriageCount,
+              totalSeats: seatsValid ? rawSeats : null,
               totalLengthMm:
                 row.total_length_mm != null ? Number(row.total_length_mm) : null,
-              trainClass: row.train_class ? String(row.train_class) : null,
+              trainClass,
               unitNumbers: Array.isArray(row.unit_numbers)
                 ? (row.unit_numbers as string[])
                 : [],
@@ -1720,6 +1736,9 @@ export async function getStationFrequencyLeaderboard(
             const canonical = crs ? resolveStationByCode(crs) : null;
             const resolvedCrs = canonical?.crs ?? crs;
             if (!isNationalRailCrs(resolvedCrs)) return null;
+            if (direction === "quietest" && isClosedStationCrs(resolvedCrs)) {
+              return null;
+            }
             const tiploc = canonical?.known ? canonical.tiploc : rawTiploc;
             const totalCalls = Number(row.total_calls ?? 0);
             const observedCalls = Number(row.observed_calls ?? 0);
@@ -2014,6 +2033,48 @@ export async function getLastDataUpdatedAt(): Promise<string | null> {
       }
     },
     { ttlSec: 30, swrSec: 60 },
+  );
+}
+
+export interface ArchiveCoverage {
+  earliestDate: string | null;
+  latestDate: string | null;
+  activeDays: number;
+}
+
+export async function getArchiveCoverage(): Promise<ArchiveCoverage> {
+  const today = getTodayUkDateStr();
+  return cachedQuery(
+    `archive:coverage:${today}`,
+    async () => {
+      try {
+        const res = await db.execute(sql`
+          SELECT
+            MIN(stat_date) AS earliest_date,
+            MAX(stat_date) AS latest_date,
+            COUNT(DISTINCT stat_date)::int AS active_days
+          FROM daily_operator_stats
+          WHERE stat_date <= ${today}
+        `);
+        const row = res.rows[0] as
+          | {
+              earliest_date?: unknown;
+              latest_date?: unknown;
+              active_days?: unknown;
+            }
+          | undefined;
+        return {
+          earliestDate:
+            typeof row?.earliest_date === "string" ? row.earliest_date : null,
+          latestDate:
+            typeof row?.latest_date === "string" ? row.latest_date : null,
+          activeDays: Number(row?.active_days ?? 0),
+        };
+      } catch {
+        return { earliestDate: null, latestDate: null, activeDays: 0 };
+      }
+    },
+    { ttlSec: 300, swrSec: 600 },
   );
 }
 

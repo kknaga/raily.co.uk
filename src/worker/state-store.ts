@@ -14,6 +14,7 @@ import { canonicalizeTocCode, computeDelayRepay } from "@/lib/rail/operators";
 import {
   isPlausibleCarriageCount,
   isPlausibleFormation,
+  isPlausibleSeatCount,
 } from "@/lib/rail/consist-validation";
 
 export interface ActiveStopState {
@@ -409,8 +410,13 @@ export class TrainStateStore {
 
     for (const form of events.formations) {
       const svc = this.services.get(form.rid);
-      const hasAuthoritativeConsist =
-        svc?.totalSeats != null && svc.totalSeats > 0;
+      const hasAuthoritativeConsist = Boolean(
+        svc &&
+          svc.carriageCount != null &&
+          svc.carriageCount > 0 &&
+          (svc.trainClass != null ||
+            (svc.totalSeats != null && svc.totalSeats > 0)),
+      );
       if (
         svc &&
         !hasAuthoritativeConsist &&
@@ -665,13 +671,19 @@ export class TrainStateStore {
       tocCode: svc.tocCode,
       trainClass: effectiveClass,
     });
+    const seatsPlausible =
+      plausible &&
+      isPlausibleSeatCount({
+        carriageCount: alloc.carriageCount,
+        totalSeats: alloc.totalSeats,
+        tocCode: svc.tocCode,
+        trainClass: effectiveClass,
+      });
     if (plausible) {
       if (alloc.carriageCount > 0) {
         svc.carriageCount = alloc.carriageCount;
       }
-      if (alloc.totalSeats > 0) {
-        svc.totalSeats = alloc.totalSeats;
-      }
+      svc.totalSeats = seatsPlausible ? alloc.totalSeats : null;
       if (alloc.totalLengthMm > 0) {
         svc.totalLengthMm = alloc.totalLengthMm;
       }
@@ -964,8 +976,11 @@ export class TrainStateStore {
     if (ts.cancelReasonCode != null) {
       svc.cancelReasonCode = ts.cancelReasonCode;
     }
-    const hasAuthoritativeConsist =
-      svc.totalSeats != null && svc.totalSeats > 0;
+    const hasAuthoritativeConsist = Boolean(
+      svc.carriageCount != null &&
+        svc.carriageCount > 0 &&
+        (svc.trainClass != null || (svc.totalSeats != null && svc.totalSeats > 0)),
+    );
     if (
       !hasAuthoritativeConsist &&
       ts.maxLength != null &&

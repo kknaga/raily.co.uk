@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { OperatorsExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
+  getArchiveCoverage,
   getOperatorLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
@@ -32,9 +34,12 @@ export default async function OperatorsPage({
 }) {
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
-  const operators = await getOperatorLeaderboard(window, "punctual", {
-    includeLowSample: true,
-  });
+  const [operators, archiveCoverage] = await Promise.all([
+    getOperatorLeaderboard(window, "punctual", {
+      includeLowSample: true,
+    }),
+    getArchiveCoverage(),
+  ]);
   const directory = getCanonicalOperators();
 
   return (
@@ -49,8 +54,29 @@ export default async function OperatorsPage({
             Delay Repay eligibility across UK passenger operators.
           </p>
         </div>
-        <WindowTabs basePath="/operators" current={window} />
+        <WindowTabs
+          basePath="/operators"
+          current={window}
+          archiveCoverage={archiveCoverage}
+        />
       </div>
+
+      <p className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
+        <strong className="text-[var(--text-primary)]">
+          Methodology vs. ORR:
+        </strong>{" "}
+        &ldquo;Within 3m&rdquo; is measured at each service&apos;s final
+        destination (whereas ORR Time to 3 measures every recorded intermediate
+        stop). Multi-sector operators (GWR, EMR) are evaluated at the &lt;10m
+        Long Distance PPM threshold across all routes, and Greater Thameslink
+        Railway and Island Line are shown separately by passenger brand.{" "}
+        <Link
+          href="/about#methodology"
+          className="font-medium text-[var(--rail-blue)] hover:underline"
+        >
+          Read full methodology →
+        </Link>
+      </p>
 
       <OperatorsExplorer operators={operators} directory={directory} />
     </div>

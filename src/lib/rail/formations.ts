@@ -184,10 +184,27 @@ export function summarizeObservedFormations(
     sharePct: Math.round((b.runs / totalFormationRuns) * 100),
   }));
 
+  let maxConfirmedSeats = 0;
+  for (const f of formations) {
+    if (f.seats != null && f.seats > 0) {
+      // Allow slight configuration variance (e.g. 9-car 800/1 611 seats vs
+      // 2x5-car 800/0 604 seats), suppressing only genuine partial-unit inversions.
+      if (f.seats < Math.round(maxConfirmedSeats * 0.9)) {
+        f.seats = null;
+      } else {
+        maxConfirmedSeats = Math.max(maxConfirmedSeats, f.seats);
+      }
+    }
+  }
+
+  const primarySeats =
+    formations.find((f) => f.carriages === primaryBucket.carriages)?.seats ??
+    null;
+
   return {
     formations,
     primaryCarriages: primaryBucket.carriages,
-    primarySeats: pickRepresentativeSeats(primaryBucket),
+    primarySeats,
     minCarriages: formations[0]?.carriages ?? null,
     maxCarriages: formations[formations.length - 1]?.carriages ?? null,
     totalFormationRuns,

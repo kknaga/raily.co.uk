@@ -5,6 +5,7 @@ import { AdSlot } from "@/components/AdSlot";
 import { DelaysExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
+  getArchiveCoverage,
   getMostDelayedServices,
   getRouteLeaderboard,
   parseTimeWindow,
@@ -36,9 +37,10 @@ export default async function DelaysPage({
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
 
-  const [routes, services] = await Promise.all([
+  const [routes, services, archiveCoverage] = await Promise.all([
     getRouteLeaderboard(window, "delayed_count", 50),
     getMostDelayedServices(window, 30),
+    getArchiveCoverage(),
   ]);
 
   return (
@@ -61,7 +63,11 @@ export default async function DelaysPage({
             <span>Check a specific journey</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
-          <WindowTabs basePath="/delays" current={window} />
+          <WindowTabs
+            basePath="/delays"
+            current={window}
+            archiveCoverage={archiveCoverage}
+          />
         </div>
       </div>
 

@@ -89,3 +89,19 @@ test("summarizeObservedFormations falls back gracefully when formation_counts is
   assert.equal(formatFormationHeadline(empty.formations), "-");
   assert.equal(formatFormationSeats(empty.formations), null);
 });
+
+test("summarizeObservedFormations suppresses inverted seats on longer formations", () => {
+  const inverted = summarizeObservedFormations([
+    {
+      "5": { runs: 20, seatRuns: 20, sumSeats: 20 * 280, modeSeats: 280 },
+      "10": { runs: 50, seatRuns: 50, sumSeats: 50 * 200, modeSeats: 200 },
+    },
+  ]);
+
+  assert.deepEqual(inverted.formations, [
+    { carriages: 5, seats: 280, runs: 20, sharePct: 29 },
+    { carriages: 10, seats: null, runs: 50, sharePct: 71 },
+  ]);
+  assert.equal(inverted.primaryCarriages, 10);
+  assert.equal(inverted.primarySeats, null);
+});

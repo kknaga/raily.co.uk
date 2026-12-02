@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { CancellationsExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
+  getArchiveCoverage,
   getOperatorLeaderboard,
   getReasonBreakdown,
   getRouteLeaderboard,
@@ -34,12 +35,14 @@ export default async function CancellationsPage({
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
 
-  const [routes, operators, cancelReasons, lateReasons] = await Promise.all([
-    getRouteLeaderboard(window, "cancelled", 40),
-    getOperatorLeaderboard(window, "cancelled"),
-    getReasonBreakdown(window, "cancel", 10),
-    getReasonBreakdown(window, "late", 10),
-  ]);
+  const [routes, operators, cancelReasons, lateReasons, archiveCoverage] =
+    await Promise.all([
+      getRouteLeaderboard(window, "cancelled", 40),
+      getOperatorLeaderboard(window, "cancelled"),
+      getReasonBreakdown(window, "cancel", 10),
+      getReasonBreakdown(window, "late", 10),
+      getArchiveCoverage(),
+    ]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
@@ -53,7 +56,11 @@ export default async function CancellationsPage({
             alongside the main reported disruption causes.
           </p>
         </div>
-        <WindowTabs basePath="/cancellations" current={window} />
+        <WindowTabs
+          basePath="/cancellations"
+          current={window}
+          archiveCoverage={archiveCoverage}
+        />
       </div>
 
       <CancellationsExplorer operators={operators} routes={routes} />

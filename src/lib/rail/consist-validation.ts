@@ -25,6 +25,27 @@ const CLASS_VALID_CARRIAGE_COUNTS: Record<string, ReadonlySet<number>> = {
   "Class 323": new Set([3, 6]),
 };
 
+const CLASS_MIN_SEATS_PER_CAR: Record<string, number> = {
+  "Class 166": 60,
+  "Class 170": 48,
+  "Class 450": 55,
+  "Class 458": 48,
+};
+
+const LOW_SEAT_DENSITY_EXEMPT_CLASSES = new Set([
+  "class 139",
+  "class 755",
+  "class 756",
+  "class 231",
+  "class 57",
+  "class 66",
+  "class 67",
+  "class 73",
+  "class 92",
+  "mark 5",
+  "mk5",
+]);
+
 const SLEEPER_OR_LOCO_CLASSES = new Set([
   "class 66",
   "class 67",
@@ -134,4 +155,50 @@ export function isPlausibleFormation(input: {
   }
 
   return true;
+}
+
+/**
+ * Checks that reported seats reflect the full train rather than partial
+ * first-class-only or single-unit seating records in GEMINI/Consist.
+ */
+export function isPlausibleSeatCount(input: {
+  carriageCount: number | null | undefined;
+  totalSeats: number | null | undefined;
+  tocCode?: string | null;
+  trainClass?: string | null;
+  allowExtendedUnjoined?: boolean;
+}): boolean {
+  if (
+    input.totalSeats == null ||
+    !Number.isFinite(input.totalSeats) ||
+    input.totalSeats <= 0
+  ) {
+    return false;
+  }
+  if (
+    !isPlausibleFormation({
+      carriageCount: input.carriageCount,
+      totalSeats: input.totalSeats,
+      tocCode: input.tocCode,
+      trainClass: input.trainClass,
+      allowExtendedUnjoined: input.allowExtendedUnjoined,
+    })
+  ) {
+    return false;
+  }
+
+  const toc = (input.tocCode ?? "").trim().toUpperCase();
+  const cls = (input.trainClass ?? "").trim();
+  if (toc === "CS" || LOW_SEAT_DENSITY_EXEMPT_CLASSES.has(cls.toLowerCase())) {
+    return true;
+  }
+
+  const cars = input.carriageCount!;
+  const minPerCar =
+    cls && CLASS_MIN_SEATS_PER_CAR[cls] != null
+      ? CLASS_MIN_SEATS_PER_CAR[cls]
+      : cars >= 2
+        ? 35
+        : 15;
+  return input.totalSeats >= cars * minPerCar;
 }

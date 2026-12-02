@@ -557,3 +557,29 @@ test("parseConsistXml maps LNER G91/M (NL/BN) to Class 91, TfW LHC/S (HD) to Cla
   const customRes = parseConsistXml(unknownFleetXml);
   assert.equal(customRes[0].trainClass, "OTHER");
 });
+
+test("parseConsistXml retains Class 450 carriage count when partial GEMINI seats fail plausibility", () => {
+  const partial450Xml = `<?xml version="1.0" encoding="UTF-8"?>
+  <PassengerTrainConsistMessage>
+    <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-12-01</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+    <OperationalTrainNumberIdentifier><OperationalTrainNumber>2P20</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+    <ResponsibleRU>SW</ResponsibleRU>
+    <Allocation>
+      <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>WATRLOO</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+      <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>PRTSMTH</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+      <ResourceGroup>
+        <ResourceGroupId>450012</ResourceGroupId>
+        <FleetId>450</FleetId>
+        <Vehicle><VehicleId>63201</VehicleId><NumberOfSeats>40</NumberOfSeats><Length>20000</Length></Vehicle>
+        <Vehicle><VehicleId>64201</VehicleId><NumberOfSeats>40</NumberOfSeats><Length>20000</Length></Vehicle>
+        <Vehicle><VehicleId>68201</VehicleId><NumberOfSeats>40</NumberOfSeats><Length>20000</Length></Vehicle>
+        <Vehicle><VehicleId>63251</VehicleId><NumberOfSeats>40</NumberOfSeats><Length>20000</Length></Vehicle>
+      </ResourceGroup>
+    </Allocation>
+  </PassengerTrainConsistMessage>`;
+  const res = parseConsistXml(partial450Xml);
+  assert.equal(res.length, 1);
+  assert.equal(res[0].trainClass, "Class 450");
+  assert.equal(res[0].carriageCount, 4);
+  assert.equal(res[0].totalSeats, 0);
+});

@@ -57,6 +57,14 @@ export const TIPLOC_OVERRIDES: Record<string, StationEntry> = {
   NRHFILT: { name: "North Filton", crs: null, nr: true },
   UPMNSP6: { name: "Upminster", crs: "UPM", nr: true },
   BCKNMJC: { name: "Beckenham Junction", crs: "BKJ", nr: true },
+  WLSDJHL: { name: "Willesden Junction", crs: "WIJ", nr: true },
+  WLSDNJL: { name: "Willesden Junction", crs: "WIJ", nr: true },
+  HIGHBYA: { name: "Highbury & Islington", crs: "HHY", nr: true },
+  HIGHBYE: { name: "Highbury & Islington", crs: "HHY", nr: true },
+  WEYBDGB: { name: "Weybridge", crs: "WYB", nr: true },
+  HTRWAPT: { name: "Heathrow Terminals 2 & 3", crs: "HXX", nr: true },
+  HTRWTM4: { name: "Heathrow Terminal 4", crs: "HAF", nr: true },
+  HTRWTM5: { name: "Heathrow Terminal 5", crs: "HWV", nr: true },
 };
 
 const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
@@ -83,6 +91,9 @@ const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
   WMB: "WMBY",
   UPM: "UPMNSTR",
   BKJ: "BCKNHMJ",
+  WIJ: "WLSD",
+  HHY: "HGHI",
+  WYB: "WEYBDGE",
 };
 
 const CRS_ALIASES: Record<string, string> = {
@@ -96,6 +107,10 @@ const CRS_ALIASES: Record<string, string> = {
   GCL: "GLC",
   GQL: "GLQ",
   RDZ: "RDG",
+  WJH: "WIJ",
+  WJL: "WIJ",
+  HII: "HHY",
+  XHZ: "HHY",
 };
 
 const STATION_MAP: Record<string, StationEntry> = {
@@ -132,8 +147,24 @@ const NON_RAIL_TIPLOCS = new Set([
 const NON_RAIL_NAME_RE =
   /\b(bus|busway|ferry|hoverport|pier\s*\(engops\)|airport\s*\(bus\))\b/i;
 
+const OPERATIONAL_NON_STATION_TIPLOCS = new Set([
+  "NTNB",
+  "MADELEY",
+  "SHRWBAF",
+]);
+
+const TEMPORARILY_CLOSED_CRS = new Set(["RVN"]);
+
+export function isClosedStationCrs(crs: string | null | undefined): boolean {
+  if (!crs) return false;
+  return TEMPORARILY_CLOSED_CRS.has(crs.trim().toUpperCase());
+}
+
 export function isOperationalNonStation(tiploc: string): boolean {
-  const entry = STATION_MAP[tiploc.trim().toUpperCase()];
+  const clean = tiploc.trim().toUpperCase();
+  if (!clean) return false;
+  if (OPERATIONAL_NON_STATION_TIPLOCS.has(clean)) return true;
+  const entry = STATION_MAP[clean];
   if (!entry || entry.nr) return false;
   return OPERATIONAL_NON_STATION_RE.test(entry.name);
 }

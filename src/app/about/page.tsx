@@ -100,11 +100,12 @@ export default function AboutPage() {
             duplicate-allocation artefacts and Darwin length-only overrides.
             Multi-length fleets list their distinct observed carriage
             configurations and verbatim Network Rail Consist seating counts
-            (fixed passenger seats reported per vehicle in RAVERS/GEMINI, which
-            some operators populate conservatively) rather than averaging
-            across incompatible formations. Open fleet defect counts are
-            deduplicated across active passenger units for participating
-            operators.
+            (fixed passenger seats reported per vehicle in RAVERS/GEMINI;
+            partially populated vehicle records that fall below physical class
+            minimums are suppressed rather than displayed understated). Raw
+            WebGemini defect log entries are deduplicated across class-matched
+            consist allocations, though operators vary in whether historical
+            backlog items are marked closed.
           </li>
           <li>
             <strong className="text-[var(--text-primary)]">
@@ -179,13 +180,22 @@ export default function AboutPage() {
             <dd>
               raily.co.uk provides near-real-time analytics from National Rail
               Darwin, where public timings are rounded to the whole minute and
-              measured primarily at the final destination. Cancelled services
-              without an actual arrival are gated by scheduled arrival time so
-              intraday &ldquo;Today&rdquo; cohorts match completed arrivals,
-              though single-day snapshots will still show wider variance than
-              the ORR&apos;s retrospective quarterly releases (which use Network
-              Rail TRUST data with sub-minute timings at every scheduled
-              intermediate stop).
+              measured at the final destination (rather than ORR&apos;s
+              retrospective quarterly TRUST releases, which use sub-minute
+              timings across every scheduled intermediate stop for Time to 3 and
+              On Time). Multi-sector operators (GWR and EMR) are evaluated at
+              the &lt;10m Long Distance PPM threshold across all routes rather
+              than split by service group; Greater Thameslink Railway (DFTO,
+              rebranded 31 May 2026) is shown by passenger brand (Thameslink,
+              Southern, Great Northern, Gatwick Express) and Island Line is
+              shown separately from South Western Railway. Elizabeth line
+              core-only Paddington ↔ Abbey Wood shuttles run under TfL CBTC
+              signalling and have partial schedule publication in Darwin
+              PushPort compared with ORR totals. Cancelled services without an
+              actual arrival are gated by scheduled arrival time so intraday
+              &ldquo;Today&rdquo; cohorts match completed arrivals, though
+              single-day snapshots will still show wider variance than ORR
+              quarterly releases.
             </dd>
           </div>
           <div>
@@ -217,8 +227,8 @@ export default function AboutPage() {
             <dd>
               Displayed verbatim when operators supply live carriage loading
               figures (such as Elizabeth line, Thameslink, Southern, Great
-              Northern, Gatwick Express, GWR, SWR, Southeastern, WMR/LNR, and
-              London Overground).
+              Northern, Gatwick Express, GWR, SWR, Southeastern, WMR/LNR,
+              Chiltern Railways, and London Overground).
               Historic typical-loading averages are ignored, and operators that
               do not publish live loading data are never estimated.
             </dd>

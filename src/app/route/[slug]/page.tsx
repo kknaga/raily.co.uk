@@ -9,7 +9,7 @@ import { RouteRunsExplorer } from "@/components/RouteRunsExplorer";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { WindowTabs } from "@/components/WindowTabs";
 import { formatDuration, trainClassToSlug } from "@/lib/format";
-import { parseTimeWindow } from "@/lib/queries/leaderboards";
+import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
@@ -50,7 +50,10 @@ export default async function RouteProfilePage({
     searchParams,
   ]);
   const window = parseTimeWindow(rawWindow);
-  const profile = await getRouteProfile(slug, window);
+  const [profile, archiveCoverage] = await Promise.all([
+    getRouteProfile(slug, window),
+    getArchiveCoverage(),
+  ]);
   if (!profile) notFound();
 
   const {
@@ -184,7 +187,11 @@ export default async function RouteProfilePage({
               Reverse direction
             </Link>
           ) : null}
-          <WindowTabs basePath={`/route/${route.slug}`} current={window} />
+          <WindowTabs
+            basePath={`/route/${route.slug}`}
+            current={window}
+            archiveCoverage={archiveCoverage}
+          />
         </div>
       </div>
 
@@ -208,7 +215,7 @@ export default async function RouteProfilePage({
           value={`${summary.delayRepayRatePct.toFixed(1)}%`}
           tone={summary.delayRepayRatePct >= 10 ? "warn" : "default"}
           barPct={summary.delayRepayRatePct}
-          subtext={`${summary.drEligibleRuns} qualifying · 15+:${summary.dr15Runs} · 30+:${summary.dr30Runs} · 60+:${summary.dr60Runs}${summary.cancelledRuns + summary.partCancelledRuns > 0 ? ` · Canc:${summary.cancelledRuns + summary.partCancelledRuns}` : ""}`}
+          subtext={`${summary.drEligibleRuns} qualifying · 15+:${summary.dr15Runs} · 30+:${summary.dr30Runs} · 60+:${summary.dr60Runs}${summary.cancelledRuns > 0 ? ` · Canc:${summary.cancelledRuns}` : ""}${summary.partCancelledRuns > 0 ? ` · Part:${summary.partCancelledRuns}` : ""}`}
         />
         <MetricCard
           label="Typical Journey & Size"

@@ -19,6 +19,7 @@ import {
   trainClassToSlug,
 } from "@/lib/format";
 import {
+  getArchiveCoverage,
   getFleetReliabilityLeaderboard,
   getJourneyDurationLeaderboard,
   getLastDataUpdatedAt,
@@ -50,6 +51,7 @@ export default async function HomePage({
     biggestTrains,
     latestDisruptions,
     lastUpdatedIso,
+    archiveCoverage,
     delayedRoutes,
     cancelledRoutes,
     punctualOperators,
@@ -64,6 +66,7 @@ export default async function HomePage({
     getTrainSizeLeaderboard(window, "biggest", 1),
     getLatestDisruptions(6),
     getLastDataUpdatedAt(),
+    getArchiveCoverage(),
     getRouteLeaderboard(window, "delayed_count", 5),
     getRouteLeaderboard(window, "cancelled", 5),
     getOperatorLeaderboard(window, "punctual"),
@@ -270,7 +273,11 @@ export default async function HomePage({
               </>
             ) : null}
           </div>
-          <WindowTabs basePath="/" current={window} />
+          <WindowTabs
+            basePath="/"
+            current={window}
+            archiveCoverage={archiveCoverage}
+          />
         </div>
 
         <div className="max-w-3xl space-y-3">
@@ -594,7 +601,6 @@ export default async function HomePage({
                 const eligiblePct = Math.round(
                   (r.drEligibleRuns / Math.max(r.evaluatedRuns, 1)) * 100,
                 );
-                const cancelledTotal = r.cancelledRuns + r.partCancelledRuns;
                 return (
                   <div
                     key={r.routeId}
@@ -616,7 +622,12 @@ export default async function HomePage({
                           <span>
                             {r.operatorShortName} · 15+: {r.dr15Runs} · 30+:{" "}
                             {r.dr30Runs} · 60+: {r.dr60Runs}
-                            {cancelledTotal > 0 ? ` · Canc: ${cancelledTotal}` : ""}
+                            {r.cancelledRuns > 0
+                              ? ` · Canc: ${r.cancelledRuns}`
+                              : ""}
+                            {r.partCancelledRuns > 0
+                              ? ` · Part: ${r.partCancelledRuns}`
+                              : ""}
                           </span>
                         </p>
                       </div>

@@ -6,7 +6,7 @@ import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { WindowTabs } from "@/components/WindowTabs";
-import { parseTimeWindow } from "@/lib/queries/leaderboards";
+import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getOperatorProfile } from "@/lib/queries/profiles";
 import { canonicalizeTocCode } from "@/lib/rail/operators";
 import { buildSocialMetadata } from "@/lib/seo";
@@ -51,12 +51,14 @@ export default async function OperatorProfilePage({
     redirect(`/operator/${canonicalCode}${qs}`);
   }
   const window = parseTimeWindow(rawWindow);
-  const profile = await getOperatorProfile(canonicalCode, window);
+  const [profile, archiveCoverage] = await Promise.all([
+    getOperatorProfile(canonicalCode, window),
+    getArchiveCoverage(),
+  ]);
   if (!profile) notFound();
 
   const { operator, summary, topDelayedRoutes, topPunctualRoutes, reasons } =
     profile;
-  const cancelledTotal = summary.cancelledRuns + summary.partCancelledRuns;
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
@@ -85,8 +87,25 @@ export default async function OperatorProfilePage({
           </div>
         </div>
 
-        <WindowTabs basePath={`/operator/${operator.code}`} current={window} />
+        <WindowTabs
+          basePath={`/operator/${operator.code}`}
+          current={window}
+          archiveCoverage={archiveCoverage}
+        />
       </div>
+
+      {operator.code === "XR" ? (
+        <div className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
+          <strong className="text-[var(--text-primary)]">
+            Feed coverage note:
+          </strong>{" "}
+          Through-services (Paddington–Shenfield and Abbey Wood–Reading /
+          Heathrow) are captured in full, whereas core-only Paddington ↔ Abbey
+          Wood shuttles run on TfL CBTC signalling and have partial schedule
+          publication in National Rail Darwin PushPort compared with official
+          ORR totals.
+        </div>
+      ) : null}
 
       <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <MetricCard
@@ -110,7 +129,7 @@ export default async function OperatorProfilePage({
         <MetricCard
           label={operator.participatesInDelayRepay ? "Delay Repay Eligible" : "Compensation Eligible"}
           value={summary.drEligibleRuns.toLocaleString()}
-          subtext={`15+: ${summary.dr15Runs} · 30+: ${summary.dr30Runs} · 60+: ${summary.dr60Runs}${cancelledTotal > 0 ? ` · Canc: ${cancelledTotal}` : ""}`}
+          subtext={`15+: ${summary.dr15Runs} · 30+: ${summary.dr30Runs} · 60+: ${summary.dr60Runs}${summary.cancelledRuns > 0 ? ` · Canc: ${summary.cancelledRuns}` : ""}${summary.partCancelledRuns > 0 ? ` · Part: ${summary.partCancelledRuns}` : ""}`}
         />
       </section>
 

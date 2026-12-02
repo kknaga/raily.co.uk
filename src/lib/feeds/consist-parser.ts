@@ -1,6 +1,9 @@
 import { XMLParser } from "fast-xml-parser";
 import type { ConsistDefectEntry } from "@/db/schema";
-import { isPlausibleFormation } from "@/lib/rail/consist-validation";
+import {
+  isPlausibleFormation,
+  isPlausibleSeatCount,
+} from "@/lib/rail/consist-validation";
 import { getTodayUkDateStr } from "@/lib/rail/operators";
 import { parseDarwinTime } from "./darwin-parser";
 
@@ -591,6 +594,14 @@ export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage 
       trainClass,
       allowExtendedUnjoined: true,
     });
+    const seatsPlausible =
+      plausible &&
+      isPlausibleSeatCount({
+        carriageCount: rawCarriageCount,
+        totalSeats: rawTotalSeats,
+        trainClass,
+        allowExtendedUnjoined: true,
+      });
 
     results.push({
       allocationKey,
@@ -606,7 +617,7 @@ export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage 
       fleetId,
       trainClass,
       carriageCount: plausible ? rawCarriageCount : 0,
-      totalSeats: plausible ? rawTotalSeats : 0,
+      totalSeats: seatsPlausible ? rawTotalSeats : 0,
       totalLengthMm: plausible ? rawTotalLengthMm : 0,
       totalWeightTonnes: plausible ? rawTotalWeightTonnes : 0,
       maxSpeedMph,

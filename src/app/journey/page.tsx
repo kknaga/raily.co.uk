@@ -313,7 +313,7 @@ export default async function JourneyPage({
               value={`${lookup.summary.drEligiblePct.toFixed(1)}%`}
               tone={lookup.summary.drEligiblePct >= 10 ? "warn" : "default"}
               barPct={lookup.summary.drEligiblePct}
-              subtext={`${lookup.summary.drEligibleRuns} qualifying · 15+:${lookup.summary.dr15Runs} · 30+:${lookup.summary.dr30Runs} · 60+:${lookup.summary.dr60Runs}${lookup.summary.cancelledRuns + lookup.summary.partCancelledRuns > 0 ? ` · Canc:${lookup.summary.cancelledRuns + lookup.summary.partCancelledRuns}` : ""}`}
+              subtext={`${lookup.summary.drEligibleRuns} qualifying · 15+:${lookup.summary.dr15Runs} · 30+:${lookup.summary.dr30Runs} · 60+:${lookup.summary.dr60Runs}${lookup.summary.cancelledRuns > 0 ? ` · Canc:${lookup.summary.cancelledRuns}` : ""}${lookup.summary.partCancelledRuns > 0 ? ` · Part:${lookup.summary.partCancelledRuns}` : ""}`}
             />
             <MetricCard
               label="Typical Journey Time"

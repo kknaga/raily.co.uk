@@ -3,6 +3,7 @@ import { StationQuickJumpForm } from "@/components/HomeFinderHero";
 import { StationsExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
+  getArchiveCoverage,
   getStationFrequencyLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
@@ -33,9 +34,10 @@ export default async function StationsPage({
   const { window: rawWindow, q } = await searchParams;
   const window = parseTimeWindow(rawWindow);
 
-  const [busiest, quietest] = await Promise.all([
+  const [busiest, quietest, archiveCoverage] = await Promise.all([
     getStationFrequencyLeaderboard(window, "busiest", 60),
     getStationFrequencyLeaderboard(window, "quietest", 40),
+    getArchiveCoverage(),
   ]);
 
   const popularStations = busiest.slice(0, 6).map((s) => ({
@@ -56,7 +58,11 @@ export default async function StationsPage({
             Jump straight to any station or filter the tables below.
           </p>
         </div>
-        <WindowTabs basePath="/stations" current={window} />
+        <WindowTabs
+          basePath="/stations"
+          current={window}
+          archiveCoverage={archiveCoverage}
+        />
       </div>
 
       <StationQuickJumpForm

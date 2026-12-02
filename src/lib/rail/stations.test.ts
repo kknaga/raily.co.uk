@@ -11,7 +11,7 @@ import {
   isFutureService,
   resolveOperator,
 } from "./operators";
-import { isPlausibleFormation } from "./consist-validation";
+import { isPlausibleFormation, isPlausibleSeatCount } from "./consist-validation";
 import {
   computeAdaptiveFleetMinRuns,
   computeAdaptiveOperatorMinRuns,
@@ -20,6 +20,7 @@ import { resolveReason } from "./reasons";
 import {
   buildRouteSlug,
   getTiplocsForStationCode,
+  isClosedStationCrs,
   isNationalRailCrs,
   isNonRailLocation,
   isOperationalNonStation,
@@ -349,17 +350,24 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
 
   assert.deepEqual(computeDelayRepay(null, true, "LO"), {
     tier: "cancelled",
-    eligible: false,
+    eligible: true,
     thresholdMin: 30,
   });
   assert.deepEqual(computeDelayRepay(null, true, "XR"), {
     tier: "cancelled",
-    eligible: false,
+    eligible: true,
     thresholdMin: 30,
   });
   assert.equal(computeDelayRepay(null, true, "GW").eligible, true);
+  assert.equal(computeDelayRepay(null, true, "LT").eligible, false);
 
   assert.equal(isOperationalNonStation("TAYBDGS"), true);
+  assert.equal(isOperationalNonStation("NTNB"), true);
+  assert.equal(isOperationalNonStation("MADELEY"), true);
+  assert.equal(isOperationalNonStation("SHRWBAF"), true);
+  assert.equal(isClosedStationCrs("RVN"), true);
+  assert.equal(isClosedStationCrs("PAD"), false);
+
   assert.deepEqual(resolveStation("UPMNSP6"), {
     tiploc: "UPMNSP6",
     name: "Upminster",
@@ -374,5 +382,70 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
     known: true,
   });
   assert.ok(getTiplocsForStationCode("BKJ").includes("BCKNMJC"));
+
+  assert.equal(resolveStation("WLSDJHL").crs, "WIJ");
+  assert.equal(resolveStation("WLSDNJL").crs, "WIJ");
+  assert.equal(resolveStation("HIGHBYA").crs, "HHY");
+  assert.equal(resolveStation("HIGHBYE").crs, "HHY");
+  assert.equal(resolveStation("WEYBDGB").crs, "WYB");
+  assert.equal(resolveStation("HTRWAPT").name, "Heathrow Terminals 2 & 3");
+  assert.equal(resolveStation("HTRWTM4").name, "Heathrow Terminal 4");
+  assert.equal(resolveStation("HTRWTM5").name, "Heathrow Terminal 5");
+
+  assert.equal(resolveStationByCode("WJH")?.crs, "WIJ");
+  assert.equal(resolveStationByCode("WJL")?.crs, "WIJ");
+  assert.equal(resolveStationByCode("HII")?.crs, "HHY");
+  assert.equal(resolveStationByCode("XHZ")?.crs, "HHY");
+
   assert.equal(resolveOperator("XR").publishesLoading, true);
+  assert.equal(resolveOperator("CH").publishesLoading, true);
+
+  assert.equal(
+    isPlausibleSeatCount({
+      carriageCount: 4,
+      totalSeats: 160,
+      trainClass: "Class 450",
+    }),
+    false,
+  );
+  assert.equal(
+    isPlausibleSeatCount({
+      carriageCount: 4,
+      totalSeats: 260,
+      trainClass: "Class 450",
+    }),
+    true,
+  );
+  assert.equal(
+    isPlausibleSeatCount({
+      carriageCount: 3,
+      totalSeats: 150,
+      trainClass: "Class 166",
+    }),
+    false,
+  );
+  assert.equal(
+    isPlausibleSeatCount({
+      carriageCount: 3,
+      totalSeats: 200,
+      trainClass: "Class 166",
+    }),
+    true,
+  );
+  assert.equal(
+    isPlausibleSeatCount({
+      carriageCount: 4,
+      totalSeats: 120,
+      trainClass: "Class 755",
+    }),
+    true,
+  );
+  assert.equal(
+    isPlausibleSeatCount({
+      carriageCount: 16,
+      totalSeats: 300,
+      tocCode: "CS",
+    }),
+    true,
+  );
 });

@@ -8,7 +8,10 @@ import {
   type ServiceStopRow,
 } from "@/db/schema";
 import { normalizeTrainClass } from "@/lib/feeds/consist-parser";
-import { isPlausibleFormation } from "@/lib/rail/consist-validation";
+import {
+  isPlausibleFormation,
+  isPlausibleSeatCount,
+} from "@/lib/rail/consist-validation";
 import {
   computeDelayRepay,
   EXCLUDED_TOC_CODES,
@@ -303,6 +306,64 @@ async function runApply() {
     WHERE train_class ~ '^Class 0+[1-9][0-9]*$'
   `);
 
+  // Unlink class-mismatched consists (e.g. Class 91/Mk4 matched onto Class 801)
+  const unlinkedClassMismatchedConsists = await db.execute(sql`
+    UPDATE consist_allocations ca
+    SET rid = NULL, updated_at = NOW()
+    FROM service_runs sr
+    WHERE ca.rid = sr.rid
+      AND ca.train_class IS NOT NULL
+      AND sr.train_class IS NOT NULL
+      AND ca.train_class <> sr.train_class
+  `);
+
+  // Recompute service_runs.defect_count from class-compatible consist_allocations
+  const recomputedDefects = await db.execute(sql`
+    UPDATE service_runs sr
+    SET
+      defect_count = COALESCE((
+        SELECT MAX(ca.defect_count)
+        FROM consist_allocations ca
+        WHERE ca.rid = sr.rid
+          AND (ca.train_class IS NULL OR sr.train_class IS NULL OR ca.train_class = sr.train_class)
+      ), 0),
+      updated_at = NOW()
+    WHERE sr.defect_count <> COALESCE((
+      SELECT MAX(ca.defect_count)
+      FROM consist_allocations ca
+      WHERE ca.rid = sr.rid
+        AND (ca.train_class IS NULL OR sr.train_class IS NULL OR ca.train_class = sr.train_class)
+    ), 0)
+  `);
+
+  // Clear partial GEMINI seat counts on consist_allocations while retaining carriage counts
+  const partialConsists = await db
+    .select({
+      id: consistAllocations.id,
+      carriageCount: consistAllocations.carriageCount,
+      totalSeats: consistAllocations.totalSeats,
+      trainClass: consistAllocations.trainClass,
+    })
+    .from(consistAllocations)
+    .where(sql`${consistAllocations.totalSeats} IS NOT NULL AND ${consistAllocations.totalSeats} > 0`);
+  let clearedPartialConsistSeats = 0;
+  for (const row of partialConsists) {
+    if (
+      !isPlausibleSeatCount({
+        carriageCount: row.carriageCount,
+        totalSeats: row.totalSeats,
+        trainClass: row.trainClass,
+        allowExtendedUnjoined: true,
+      })
+    ) {
+      await db
+        .update(consistAllocations)
+        .set({ totalSeats: null, updatedAt: new Date() })
+        .where(eq(consistAllocations.id, row.id));
+      clearedPartialConsistSeats += 1;
+    }
+  }
+
   // Clear live loading leaked from historical/future/completed/cancelled schedules
   const clearedFutureLoading = await db.execute(sql`
     UPDATE service_runs
@@ -321,7 +382,7 @@ async function runApply() {
       )
   `);
   console.log(
-    `[db:repair] Cleared ${clearedMismatchedRuns.rowCount ?? 0} time-mismatched consists (unlinked ${unlinkedMismatchedConsists.rowCount ?? 0}), normalized ${rawClassRuns.length} LHC/S + ${(normalizedRunClasses.rowCount ?? 0) + (normalizedConsistClasses.rowCount ?? 0)} zero-padded classes, and cleared ${clearedFutureLoading.rowCount ?? 0} stale/future loading leaks.`,
+    `[db:repair] Cleared ${clearedMismatchedRuns.rowCount ?? 0} time-mismatched consists (unlinked ${unlinkedMismatchedConsists.rowCount ?? 0} time + ${unlinkedClassMismatchedConsists.rowCount ?? 0} class mismatched), recomputed ${recomputedDefects.rowCount ?? 0} defect counts, cleared ${clearedPartialConsistSeats} partial GEMINI seat rows, normalized ${rawClassRuns.length} LHC/S + ${(normalizedRunClasses.rowCount ?? 0) + (normalizedConsistClasses.rowCount ?? 0)} zero-padded classes, and cleared ${clearedFutureLoading.rowCount ?? 0} stale/future loading leaks.`,
   );
 
   console.log("[db:repair] Step 2/5: Pruning corrupted, trailing, and spurious OR/DT stop times...");
@@ -561,11 +622,15 @@ async function runApply() {
         schedDuration,
       );
 
+      const expectedRefMs = (scheduledArrival ?? scheduledDeparture)?.getTime() ?? null;
+      const isStaleRunning =
+        run.serviceDate < today ||
+        (expectedRefMs != null && expectedRefMs < now.getTime() - 6 * 3600_000);
       const status = isCancelled
         ? "cancelled"
         : actualArrival != null
           ? "completed"
-          : hasAnyActual
+          : hasAnyActual && !isStaleRunning
             ? "running"
             : "scheduled";
 
@@ -584,6 +649,14 @@ async function runApply() {
         tocCode: run.tocCode,
         trainClass: run.trainClass,
       });
+      const plausibleSeats =
+        plausibleFormation &&
+        isPlausibleSeatCount({
+          carriageCount: run.carriageCount,
+          totalSeats: run.totalSeats,
+          tocCode: run.tocCode,
+          trainClass: run.trainClass,
+        });
 
       await db
         .update(serviceRuns)
@@ -604,7 +677,7 @@ async function runApply() {
           delayRepayTier: dr.tier,
           delayRepayEligible: dr.eligible,
           carriageCount: plausibleFormation ? run.carriageCount : null,
-          totalSeats: plausibleFormation ? run.totalSeats : null,
+          totalSeats: plausibleSeats ? run.totalSeats : null,
           totalLengthMm: plausibleFormation ? run.totalLengthMm : null,
           status,
           updatedAt: now,

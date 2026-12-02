@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PunctualityExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
+  getArchiveCoverage,
   getOperatorLeaderboard,
   getRouteLeaderboard,
   parseTimeWindow,
@@ -33,9 +34,10 @@ export default async function PunctualityPage({
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
 
-  const [operators, routes] = await Promise.all([
+  const [operators, routes, archiveCoverage] = await Promise.all([
     getOperatorLeaderboard(window, "punctual"),
     getRouteLeaderboard(window, "punctual", 50),
+    getArchiveCoverage(),
   ]);
 
   return (
@@ -52,7 +54,11 @@ export default async function PunctualityPage({
             arrivals within 3 minutes.
           </p>
         </div>
-        <WindowTabs basePath="/punctuality" current={window} />
+        <WindowTabs
+          basePath="/punctuality"
+          current={window}
+          archiveCoverage={archiveCoverage}
+        />
       </div>
 
       <PunctualityExplorer operators={operators} routes={routes} />

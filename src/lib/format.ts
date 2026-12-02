@@ -31,6 +31,15 @@ export function trainClassToSlug(trainClass: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+export function formatTrainClassSubtitle(
+  trainClass: string | null | undefined,
+): string | null {
+  const clean = trainClass?.trim();
+  if (clean === "Class 253") return "HST (Class 43 + Mk3)";
+  if (clean === "Class 91") return "InterCity 225 (Mk4)";
+  return null;
+}
+
 export function formatRelativeTime(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const ms = Date.parse(iso);

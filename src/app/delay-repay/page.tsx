@@ -3,6 +3,7 @@ import { JourneyFinderForm } from "@/components/HomeFinderHero";
 import { DelayRepayExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
+  getArchiveCoverage,
   getOperatorLeaderboard,
   getRouteLeaderboard,
   parseTimeWindow,
@@ -34,9 +35,10 @@ export default async function DelayRepayPage({
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
 
-  const [routes, operators] = await Promise.all([
+  const [routes, operators, archiveCoverage] = await Promise.all([
     getRouteLeaderboard(window, "delay_repay", 50),
     getOperatorLeaderboard(window, "delay_repay"),
+    getArchiveCoverage(),
   ]);
 
   return (
@@ -51,7 +53,11 @@ export default async function DelayRepayPage({
             Delay Repay eligibility thresholds (DR15, DR30, or DR60).
           </p>
         </div>
-        <WindowTabs basePath="/delay-repay" current={window} />
+        <WindowTabs
+          basePath="/delay-repay"
+          current={window}
+          archiveCoverage={archiveCoverage}
+        />
       </div>
 
       <JourneyFinderForm

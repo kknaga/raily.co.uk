@@ -166,15 +166,16 @@ test("summarizeJourneyServices treats <= 2m as within 3m and ignores future DR e
   assert.equal(gcSummary.operators[0]?.drEligibleRuns, 1);
 });
 
-test("getStationProfile SQL uses matching route alias and non-DR cancellations stay ineligible", () => {
+test("getStationProfile SQL uses matching route alias and cancelled National Rail runs are claim-eligible", () => {
   const profilesPath = path.join(process.cwd(), "src/lib/queries/profiles.ts");
   const src = fs.readFileSync(profilesPath, "utf8");
   assert.equal(src.includes("r3.origin_tiploc"), false);
   assert.equal(src.includes("r3.dest_tiploc"), false);
   assert.equal(src.includes("r3.is_circular"), false);
 
-  assert.equal(computeDelayRepay(null, true, "LO").eligible, false);
-  assert.equal(computeDelayRepay(null, true, "XR").eligible, false);
-  assert.equal(computeDelayRepay(null, true, "ME").eligible, false);
+  assert.equal(computeDelayRepay(null, true, "LO").eligible, true);
+  assert.equal(computeDelayRepay(null, true, "XR").eligible, true);
+  assert.equal(computeDelayRepay(null, true, "ME").eligible, true);
+  assert.equal(computeDelayRepay(null, true, "LT").eligible, false);
   assert.equal(computeDelayRepay(35, false, "XR").eligible, true);
 });

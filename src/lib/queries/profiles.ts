@@ -13,7 +13,10 @@ import {
   resolveOperator,
   type RailOperator,
 } from "@/lib/rail/operators";
-import { isPlausibleFormation } from "@/lib/rail/consist-validation";
+import {
+  isPlausibleFormation,
+  isPlausibleSeatCount,
+} from "@/lib/rail/consist-validation";
 import {
   summarizeObservedFormations,
   type DailyFormationCountsMap,
@@ -40,6 +43,45 @@ import {
   type RouteLeaderboardRow,
   type TimeWindow,
 } from "./leaderboards";
+
+function toEpochMs(value: Date | string | null | undefined): number | null {
+  if (value == null) return null;
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Converts historical `"running"` states whose expected completion is >6h in the
+ * past (or on an earlier UK rail date) into `"unconfirmed"` so they render as
+ * muted `"No arrival"` instead of live `"In progress"`.
+ */
+export function resolveDisplayRunStatus(
+  run: {
+    status: string;
+    isCancelled: boolean;
+    isPartCancelled: boolean;
+    actualArrival: Date | string | null;
+    scheduledArrival: Date | string | null;
+    scheduledDeparture: Date | string | null;
+    serviceDate: string;
+  },
+  today: string,
+): string {
+  if (run.status !== "running" || run.isCancelled || run.isPartCancelled) {
+    return run.status;
+  }
+  if (run.actualArrival != null) {
+    return run.status;
+  }
+  const expectedRefMs =
+    toEpochMs(run.scheduledArrival) ?? toEpochMs(run.scheduledDeparture);
+  const isStale =
+    expectedRefMs != null
+      ? expectedRefMs < Date.now() - 6 * 3600_000
+      : run.serviceDate < today;
+  return isStale ? "unconfirmed" : run.status;
+}
 
 export interface RouteProfileData {
   route: {
@@ -390,6 +432,13 @@ async function loadRouteProfile(
       recentRuns: runsRes.map((run) => {
         const op = resolveOperator(run.tocCode);
         const schedDepIso = run.scheduledDeparture?.toISOString() ?? null;
+        const effectiveStatus = resolveDisplayRunStatus(run, today);
+        const seatsValid = isPlausibleSeatCount({
+          carriageCount: run.carriageCount,
+          totalSeats: run.totalSeats,
+          tocCode: run.tocCode,
+          trainClass: run.trainClass,
+        });
         return {
           rid: run.rid,
           uid: run.uid,
@@ -414,10 +463,10 @@ async function loadRouteProfile(
           delayRepayTier: run.delayRepayTier,
           delayRepayEligible: run.delayRepayEligible,
           carriageCount: run.carriageCount,
-          totalSeats: run.totalSeats,
+          totalSeats: seatsValid ? run.totalSeats : null,
           trainClass: run.trainClass,
           liveLoadingPct: run.liveLoadingPct,
-          status: run.status,
+          status: effectiveStatus,
           isFuture: isFutureService(run.serviceDate, schedDepIso),
         };
       }),
@@ -583,7 +632,14 @@ async function loadTrainProfile(
       db
         .select()
         .from(consistAllocations)
-        .where(eq(consistAllocations.rid, targetRun.rid))
+        .where(
+          targetRun.trainClass != null
+            ? and(
+                eq(consistAllocations.rid, targetRun.rid),
+                sql`(${consistAllocations.trainClass} IS NULL OR ${consistAllocations.trainClass} = ${targetRun.trainClass})`,
+              )
+            : eq(consistAllocations.rid, targetRun.rid),
+        )
         .limit(1),
       db
         .select()
@@ -646,6 +702,14 @@ async function loadTrainProfile(
       tocCode: targetRun.tocCode,
       trainClass: targetRun.trainClass,
     });
+    const hasPlausibleSeats =
+      hasPlausibleFormation &&
+      isPlausibleSeatCount({
+        carriageCount: targetRun.carriageCount,
+        totalSeats: targetRun.totalSeats,
+        tocCode: targetRun.tocCode,
+        trainClass: targetRun.trainClass,
+      });
 
     return {
       lookupKind,
@@ -683,7 +747,7 @@ async function loadTrainProfile(
         delayRepayTier: targetRun.delayRepayTier,
         delayRepayEligible: targetRun.delayRepayEligible,
         carriageCount: hasPlausibleFormation ? targetRun.carriageCount : null,
-        totalSeats: hasPlausibleFormation ? targetRun.totalSeats : null,
+        totalSeats: hasPlausibleSeats ? targetRun.totalSeats : null,
         totalLengthMm: hasPlausibleFormation ? targetRun.totalLengthMm : null,
         totalWeightTonnes: hasPlausibleFormation
           ? (consist?.totalWeightTonnes ?? null)
@@ -696,7 +760,7 @@ async function loadTrainProfile(
         defectCount: targetRun.defectCount,
         liveLoadingPct: targetRun.liveLoadingPct,
         liveLoadingCoaches: targetRun.liveLoadingCoaches ?? [],
-        status: targetRun.status,
+        status: resolveDisplayRunStatus(targetRun, today),
       },
       stops: stopRows.map((s) => {
         const st = resolveStation(s.tiploc);
@@ -729,7 +793,7 @@ async function loadTrainProfile(
         delayRepayEligible: h.delayRepayEligible,
         carriageCount: h.carriageCount,
         trainClass: h.trainClass,
-        status: h.status,
+        status: resolveDisplayRunStatus(h, today),
       })),
       historySummary: {
         totalRuns: historyRows.length,
@@ -1798,6 +1862,16 @@ async function loadTrainClassProfile(
       recentRuns: (runsRes.rows as Array<Record<string, unknown>>).map((row) => {
         const tocCode = String(row.toc_code ?? "UNK");
         const op = resolveOperator(tocCode);
+        const carriageCount =
+          row.carriage_count != null ? Number(row.carriage_count) : null;
+        const rawSeats =
+          row.total_seats != null ? Number(row.total_seats) : null;
+        const seatsValid = isPlausibleSeatCount({
+          carriageCount,
+          totalSeats: rawSeats,
+          tocCode,
+          trainClass: matchedClass,
+        });
         return {
           rid: String(row.rid),
           uid: String(row.uid),
@@ -1810,8 +1884,8 @@ async function loadTrainClassProfile(
           destName: displayStationName(String(row.dest_tiploc), row.dest_name),
           delayMin: row.delay_min != null ? Number(row.delay_min) : null,
           isCancelled: Boolean(row.is_cancelled),
-          carriageCount: row.carriage_count != null ? Number(row.carriage_count) : null,
-          totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
+          carriageCount,
+          totalSeats: seatsValid ? rawSeats : null,
           unitNumbers: Array.isArray(row.unit_numbers) ? (row.unit_numbers as string[]) : [],
           defectCount: Number(row.defect_count ?? 0),
         };

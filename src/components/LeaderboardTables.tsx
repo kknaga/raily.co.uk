@@ -15,6 +15,7 @@ import {
   formatDuration,
   formatLengthMeters,
   formatTimeHm,
+  formatTrainClassSubtitle,
   trainClassToSlug,
 } from "@/lib/format";
 import {
@@ -769,6 +770,7 @@ export function FleetReliabilityTable({
         const uniqueCodes = getUniqueOperatorCodes(r.tocCodes);
         const visibleCodes = uniqueCodes.slice(0, 4);
         const extraCount = uniqueCodes.length - visibleCodes.length;
+        const subtitle = formatTrainClassSubtitle(r.trainClass);
         return (
           <div>
             <Link
@@ -777,6 +779,11 @@ export function FleetReliabilityTable({
             >
               {r.trainClass}
             </Link>
+            {subtitle ? (
+              <span className="ml-1.5 text-xs text-[var(--text-muted)]">
+                · {subtitle}
+              </span>
+            ) : null}
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
               {visibleCodes.length > 0 ? (
                 <>
@@ -931,8 +938,8 @@ export function FleetReliabilityTable({
     },
     {
       key: "defects",
-      label: "Open Fleet Defects",
-      mobileLabel: "Fleet Defects",
+      label: "WebGemini Log Entries",
+      mobileLabel: "WebGemini Logs",
       type: "number",
       align: "right",
       sortable: true,

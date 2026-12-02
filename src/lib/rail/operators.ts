@@ -205,7 +205,7 @@ const OPERATORS: Record<string, RailOperator> = {
     ppmThresholdMin: 5,
     claimUrl: "https://www.chilternrailways.co.uk/delayrepay15",
     accentHex: "#00B2E3",
-    publishesLoading: false,
+    publishesLoading: true,
     logoPath: "/logos/operators/chiltern-railways.svg",
     participatesInDelayRepay: true,
     compensationScheme: "Delay Repay",
@@ -668,7 +668,7 @@ export function computeDelayRepay(
   if (isCancelled) {
     return {
       tier: "cancelled",
-      eligible: op.participatesInDelayRepay,
+      eligible: true,
       thresholdMin,
     };
   }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { TrainsExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
+  getArchiveCoverage,
   getFleetReliabilityLeaderboard,
   getTrainSizeLeaderboard,
   parseTimeWindow,
@@ -34,10 +35,11 @@ export default async function TrainsPage({
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
 
-  const [biggest, smallest, fleet] = await Promise.all([
+  const [biggest, smallest, fleet, archiveCoverage] = await Promise.all([
     getTrainSizeLeaderboard(window, "biggest", 20),
     getTrainSizeLeaderboard(window, "smallest", 20),
     getFleetReliabilityLeaderboard(window),
+    getArchiveCoverage(),
   ]);
 
   return (
@@ -52,7 +54,11 @@ export default async function TrainsPage({
             punctuality across UK passenger rolling stock classes.
           </p>
         </div>
-        <WindowTabs basePath="/trains" current={window} />
+        <WindowTabs
+          basePath="/trains"
+          current={window}
+          archiveCoverage={archiveCoverage}
+        />
       </div>
 
       {window === "24h" ? (

@@ -7,12 +7,13 @@ import { OperatorLogo } from "@/components/OperatorLogo";
 import { TrainClassRunsTable } from "@/components/ProfileTables";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { WindowTabs } from "@/components/WindowTabs";
-import { parseTimeWindow } from "@/lib/queries/leaderboards";
+import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getTrainClassProfile } from "@/lib/queries/profiles";
 import {
   formatFormationBreakdown,
   formatFormationHeadline,
 } from "@/lib/rail/formations";
+import { formatTrainClassSubtitle } from "@/lib/format";
 import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -49,11 +50,15 @@ export default async function TrainClassPage({
     searchParams,
   ]);
   const window = parseTimeWindow(rawWindow);
-  const profile = await getTrainClassProfile(slug, window);
+  const [profile, archiveCoverage] = await Promise.all([
+    getTrainClassProfile(slug, window),
+    getArchiveCoverage(),
+  ]);
   if (!profile) notFound();
 
   const { trainClass, fleetIds, operators, summary, topRoutes, recentRuns, recentDefects } =
     profile;
+  const classSubtitle = formatTrainClassSubtitle(trainClass);
   const uniqueOperators = operators.filter(
     (op, idx, arr) => arr.findIndex((other) => other.name === op.name) === idx,
   );
@@ -78,11 +83,16 @@ export default async function TrainClassPage({
             {trainClass}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
+            {classSubtitle ? `${classSubtitle} · ` : ""}
             Rolling stock punctuality, seating capacity, and routes operated.
           </p>
         </div>
 
-        <WindowTabs basePath={`/train-class/${profile.slug}`} current={window} />
+        <WindowTabs
+          basePath={`/train-class/${profile.slug}`}
+          current={window}
+          archiveCoverage={archiveCoverage}
+        />
       </div>
 
       {window === "24h" ? (
@@ -146,10 +156,10 @@ export default async function TrainClassPage({
           }
         />
         <MetricCard
-          label="Open Fleet Defects"
+          label="WebGemini Log Entries"
           value={summary.totalDefects.toLocaleString()}
           tone={summary.totalDefects > 0 ? "warn" : "good"}
-          subtext={`Peak daily unique open defects across ${summary.runsWithDefects.toLocaleString()} runs (reported by participating TOCs)`}
+          subtext={`Peak daily unique WebGemini entries across ${summary.runsWithDefects.toLocaleString()} runs (raw TOC backlog; operators vary on closing historical items)`}
         />
       </section>
 

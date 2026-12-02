@@ -11,6 +11,7 @@ import {
   type DelayRepayTier,
   type RailOperator,
 } from "@/lib/rail/operators";
+import { isPlausibleSeatCount } from "@/lib/rail/consist-validation";
 import { resolveReason } from "@/lib/rail/reasons";
 import {
   displayStationName,
@@ -19,6 +20,7 @@ import {
   resolveStationFromQuery,
 } from "@/lib/rail/stations";
 import { getCutoffDateStr, sqlExcludedTocs, type TimeWindow } from "./leaderboards";
+import { resolveDisplayRunStatus } from "./profiles";
 
 export interface JourneyStationRef {
   code: string;
@@ -686,11 +688,35 @@ async function loadJourneyLookup(
         exactRouteSlug = String(row.route_slug);
       }
 
+      const trainClass = row.train_class ? String(row.train_class) : null;
+      const carriageCount =
+        row.carriage_count != null ? Number(row.carriage_count) : null;
+      const rawSeats = row.total_seats != null ? Number(row.total_seats) : null;
+      const seatsValid = isPlausibleSeatCount({
+        carriageCount,
+        totalSeats: rawSeats,
+        tocCode,
+        trainClass,
+      });
+      const serviceDateStr = String(row.service_date);
+      const displayStatus = resolveDisplayRunStatus(
+        {
+          status: String(row.status ?? "scheduled"),
+          isCancelled,
+          isPartCancelled,
+          actualArrival,
+          scheduledArrival,
+          scheduledDeparture,
+          serviceDate: serviceDateStr,
+        },
+        today,
+      );
+
       services.push({
         rid: String(row.rid),
         uid: String(row.uid),
         headcode: row.headcode ? String(row.headcode) : null,
-        serviceDate: String(row.service_date),
+        serviceDate: serviceDateStr,
         tocCode,
         operatorName: op.name,
         operatorShortName: op.shortName,
@@ -718,12 +744,11 @@ async function loadJourneyLookup(
         reasonText,
         delayRepayTier: dr.tier,
         delayRepayEligible: dr.eligible,
-        trainClass: row.train_class ? String(row.train_class) : null,
-        carriageCount:
-          row.carriage_count != null ? Number(row.carriage_count) : null,
-        totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
-        status: String(row.status ?? "scheduled"),
-        isFuture: isFutureService(String(row.service_date), scheduledDeparture),
+        trainClass,
+        carriageCount,
+        totalSeats: seatsValid ? rawSeats : null,
+        status: displayStatus,
+        isFuture: isFutureService(serviceDateStr, scheduledDeparture),
       });
     }
   } catch {

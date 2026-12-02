@@ -559,7 +559,11 @@ export async function flushBatchToDb(
           delayRepayTier: sql`excluded.delay_repay_tier`,
           delayRepayEligible: sql`excluded.delay_repay_eligible`,
           carriageCount: sql`CASE
-            WHEN excluded.total_seats IS NULL AND ${serviceRuns.totalSeats} IS NOT NULL AND ${serviceRuns.totalSeats} > 0
+            WHEN excluded.train_class IS NULL
+              AND (
+                ${serviceRuns.trainClass} IS NOT NULL
+                OR (${serviceRuns.totalSeats} IS NOT NULL AND ${serviceRuns.totalSeats} > 0)
+              )
             THEN ${serviceRuns.carriageCount}
             ELSE COALESCE(excluded.carriage_count, ${serviceRuns.carriageCount})
           END`,
@@ -568,7 +572,7 @@ export async function flushBatchToDb(
           fleetId: sql`COALESCE(excluded.fleet_id, ${serviceRuns.fleetId})`,
           trainClass: sql`COALESCE(excluded.train_class, ${serviceRuns.trainClass})`,
           unitNumbers: sql`COALESCE(excluded.unit_numbers, ${serviceRuns.unitNumbers})`,
-          defectCount: sql`GREATEST(${serviceRuns.defectCount}, excluded.defect_count)`,
+          defectCount: sql`CASE WHEN excluded.train_class IS NOT NULL THEN excluded.defect_count ELSE ${serviceRuns.defectCount} END`,
           liveLoadingPct: sql`COALESCE(excluded.live_loading_pct, ${serviceRuns.liveLoadingPct})`,
           liveLoadingCoaches: sql`COALESCE(excluded.live_loading_coaches, ${serviceRuns.liveLoadingCoaches})`,
           liveLoadingTiploc: sql`COALESCE(excluded.live_loading_tiploc, ${serviceRuns.liveLoadingTiploc})`,
@@ -742,6 +746,37 @@ export async function backfillConsistAllocations(
     AND COALESCE(ca.total_seats, 0) <= ca.carriage_count * 125
     AND COALESCE(ca.total_length_mm, 0) <= (${maxLengthExpr})
   `;
+  const minSeatsPerCarExpr = sql`CASE
+    WHEN sr.toc_code = 'CS' OR LOWER(${effectiveClassExpr}) IN ('class 139', 'class 755', 'class 756', 'class 231', 'class 57', 'class 66', 'class 67', 'class 73', 'class 92', 'mark 5', 'mk5') THEN 0
+    WHEN ${effectiveClassExpr} = 'Class 166' THEN 60
+    WHEN ${effectiveClassExpr} = 'Class 170' THEN 48
+    WHEN ${effectiveClassExpr} = 'Class 450' THEN 55
+    WHEN ${effectiveClassExpr} = 'Class 458' THEN 48
+    WHEN ca.carriage_count >= 2 THEN 35
+    ELSE 15
+  END`;
+  const plausibleSeatsCond = sql`
+    ${plausibleConsistCond}
+    AND ca.total_seats > 0
+    AND ca.total_seats >= ca.carriage_count * (${minSeatsPerCarExpr})
+  `;
+  const compatibleTocAndClassCond = sql`
+    (
+      ca.responsible_ru IS NULL
+      OR ca.responsible_ru !~ '^[A-Za-z]{2}$'
+      OR (
+        CASE UPPER(ca.responsible_ru)
+          WHEN 'GA' THEN 'LE'
+          WHEN 'EC' THEN 'GR'
+          WHEN 'LN' THEN 'LM'
+          WHEN 'WM' THEN 'LM'
+          WHEN 'TF' THEN 'AW'
+          ELSE UPPER(ca.responsible_ru)
+        END
+      ) = sr.toc_code
+    )
+    AND (sr.train_class IS NULL OR ca.train_class IS NULL OR sr.train_class = ca.train_class)
+  `;
 
   const primaryRes = await db.execute(sql`
     UPDATE service_runs sr
@@ -751,7 +786,7 @@ export async function backfillConsistAllocations(
         ELSE sr.carriage_count
       END,
       total_seats = CASE
-        WHEN ${plausibleConsistCond} THEN COALESCE(ca.total_seats, sr.total_seats)
+        WHEN ${plausibleSeatsCond} THEN ca.total_seats
         ELSE sr.total_seats
       END,
       total_length_mm = CASE
@@ -761,7 +796,7 @@ export async function backfillConsistAllocations(
       fleet_id = COALESCE(ca.fleet_id, sr.fleet_id),
       train_class = COALESCE(ca.train_class, sr.train_class),
       unit_numbers = COALESCE(ca.unit_numbers, sr.unit_numbers),
-      defect_count = GREATEST(sr.defect_count, ca.defect_count),
+      defect_count = ca.defect_count,
       updated_at = NOW()
     FROM consist_allocations ca
     WHERE (ca.rid IS NULL OR ca.rid = sr.rid)
@@ -770,6 +805,7 @@ export async function backfillConsistAllocations(
       AND sr.headcode = ca.headcode
       AND sr.origin_tiploc = ca.origin_tiploc
       AND sr.dest_tiploc = ca.dest_tiploc
+      AND ${compatibleTocAndClassCond}
       AND (
         ca.origin_date_time IS NULL
         OR sr.scheduled_departure IS NULL
@@ -791,6 +827,7 @@ export async function backfillConsistAllocations(
       AND sr.headcode = ca.headcode
       AND sr.origin_tiploc = ca.origin_tiploc
       AND sr.dest_tiploc = ca.dest_tiploc
+      AND ${compatibleTocAndClassCond}
       AND (
         ca.origin_date_time IS NULL
         OR sr.scheduled_departure IS NULL
@@ -807,7 +844,7 @@ export async function backfillConsistAllocations(
         ELSE sr.carriage_count
       END,
       total_seats = CASE
-        WHEN ${plausibleConsistCond} THEN COALESCE(ca.total_seats, sr.total_seats)
+        WHEN ${plausibleSeatsCond} THEN ca.total_seats
         ELSE sr.total_seats
       END,
       total_length_mm = CASE
@@ -817,7 +854,7 @@ export async function backfillConsistAllocations(
       fleet_id = COALESCE(ca.fleet_id, sr.fleet_id),
       train_class = COALESCE(ca.train_class, sr.train_class),
       unit_numbers = COALESCE(ca.unit_numbers, sr.unit_numbers),
-      defect_count = GREATEST(sr.defect_count, ca.defect_count),
+      defect_count = ca.defect_count,
       updated_at = NOW()
     FROM consist_allocations ca
     WHERE ca.rid IS NULL
@@ -825,6 +862,7 @@ export async function backfillConsistAllocations(
       AND sr.service_date = ca.service_date
       AND sr.headcode = ca.headcode
       AND (sr.origin_tiploc = ca.origin_tiploc OR sr.dest_tiploc = ca.dest_tiploc)
+      AND ${compatibleTocAndClassCond}
       AND ca.origin_date_time IS NOT NULL
       AND sr.scheduled_departure IS NOT NULL
       AND ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) <= 300
@@ -843,6 +881,7 @@ export async function backfillConsistAllocations(
       AND sr.service_date = ca.service_date
       AND sr.headcode = ca.headcode
       AND (sr.origin_tiploc = ca.origin_tiploc OR sr.dest_tiploc = ca.dest_tiploc)
+      AND ${compatibleTocAndClassCond}
       AND ca.origin_date_time IS NOT NULL
       AND sr.scheduled_departure IS NOT NULL
       AND ABS(EXTRACT(EPOCH FROM (sr.scheduled_departure - ca.origin_date_time))) <= 300

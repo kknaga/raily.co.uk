@@ -116,6 +116,13 @@ export function StatusBadge({
         </span>
       );
     }
+    if (status === "unconfirmed") {
+      return (
+        <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums">
+          No arrival
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums">
         Scheduled

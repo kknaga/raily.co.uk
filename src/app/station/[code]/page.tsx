@@ -6,7 +6,7 @@ import { MetricCard } from "@/components/MetricCard";
 import { StationCallsTable } from "@/components/ProfileTables";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { WindowTabs } from "@/components/WindowTabs";
-import { parseTimeWindow } from "@/lib/queries/leaderboards";
+import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getStationProfile } from "@/lib/queries/profiles";
 import { buildSocialMetadata } from "@/lib/seo";
 
@@ -45,7 +45,10 @@ export default async function StationProfilePage({
     searchParams,
   ]);
   const window = parseTimeWindow(rawWindow);
-  const profile = await getStationProfile(code, window);
+  const [profile, archiveCoverage] = await Promise.all([
+    getStationProfile(code, window),
+    getArchiveCoverage(),
+  ]);
   if (!profile) notFound();
 
   const { station, summary, routes, recentCalls } = profile;
@@ -74,6 +77,7 @@ export default async function StationProfilePage({
         <WindowTabs
           basePath={`/station/${encodeURIComponent(station.code)}`}
           current={window}
+          archiveCoverage={archiveCoverage}
         />
       </div>
 

@@ -3,6 +3,7 @@ import { JourneyFinderForm } from "@/components/HomeFinderHero";
 import { JourneysExplorer } from "@/components/SectionExplorers";
 import { WindowTabs } from "@/components/WindowTabs";
 import {
+  getArchiveCoverage,
   getJourneyDurationLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
@@ -33,9 +34,10 @@ export default async function JourneysPage({
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
 
-  const [longest, shortest] = await Promise.all([
+  const [longest, shortest, archiveCoverage] = await Promise.all([
     getJourneyDurationLeaderboard(window, "longest", 25),
     getJourneyDurationLeaderboard(window, "shortest", 25),
+    getArchiveCoverage(),
   ]);
 
   return (
@@ -50,7 +52,11 @@ export default async function JourneysPage({
             fastest, and longest observed journey duration.
           </p>
         </div>
-        <WindowTabs basePath="/journeys" current={window} />
+        <WindowTabs
+          basePath="/journeys"
+          current={window}
+          archiveCoverage={archiveCoverage}
+        />
       </div>
 
       <JourneyFinderForm
