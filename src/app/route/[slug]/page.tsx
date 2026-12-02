@@ -78,11 +78,14 @@ export default async function RouteProfilePage({
     scheduleDate,
     todayUk,
     nowIso,
+    latestActiveDate,
     cadence,
     summary,
     topReasons,
     recentRuns,
   } = profile;
+  const originCode = route.originCrs ?? route.originTiploc;
+  const destCode = route.destCrs ?? route.destTiploc;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -259,11 +262,21 @@ export default async function RouteProfilePage({
           <h2 className="font-serif text-xl font-semibold tracking-tight">
             {formatUkDateShort(scheduleDate, todayUk)} Timetable &amp; Departures
           </h2>
-          <span className="font-mono text-xs text-[var(--text-muted)]">
-            {scheduleDate === todayUk
-              ? "Sorted next-up first, then earlier trips"
-              : `All recorded departures on ${scheduleDate}`}
-          </span>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="font-mono text-[var(--text-muted)]">
+              {scheduleDate === todayUk
+                ? "Sorted next-up first, then earlier trips"
+                : `All recorded departures on ${scheduleDate}`}
+            </span>
+            {!route.isCircular ? (
+              <Link
+                href={`/journey?from=${encodeURIComponent(originCode)}&to=${encodeURIComponent(destCode)}&date=${encodeURIComponent(scheduleDate)}`}
+                className="font-semibold text-[var(--rail-blue)] hover:underline"
+              >
+                Include through-trains →
+              </Link>
+            ) : null}
+          </div>
         </div>
         <TimetableDateBar
           basePath={`/route/${route.slug}`}
@@ -279,6 +292,14 @@ export default async function RouteProfilePage({
           todayUk={todayUk}
           nowIso={nowIso}
           cadence={cadence}
+          routeSlug={route.slug}
+          originName={route.originName}
+          destName={route.destName}
+          originCode={originCode}
+          destCode={destCode}
+          isCircular={route.isCircular}
+          window={window}
+          latestActiveDate={latestActiveDate}
         />
       </section>
 

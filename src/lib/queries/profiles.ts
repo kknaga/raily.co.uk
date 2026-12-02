@@ -106,6 +106,7 @@ export interface RouteProfileData {
   scheduleDate: string;
   todayUk: string;
   nowIso: string;
+  latestActiveDate: string | null;
   cadence: DayCadenceSummary;
   summary: {
     totalRuns: number;
@@ -204,6 +205,14 @@ export async function getRouteProfile(
             ORDER BY SUM(d2.total_runs) DESC
             LIMIT 1
           ) AS toc_code,
+          (
+            SELECT MAX(d3.stat_date)
+            FROM daily_route_stats d3
+            WHERE d3.route_id = ${route.id}
+              AND d3.stat_date <= ${today}
+              AND d3.total_runs > 0
+              AND d3.toc_code NOT IN (${excludedTocs})
+          ) AS latest_active_date,
           COALESCE(SUM(total_runs), 0)::int AS total_runs,
           COALESCE(SUM(evaluated_runs), 0)::int AS evaluated_runs,
           COALESCE(SUM(completed_runs), 0)::int AS completed_runs,
@@ -438,6 +447,9 @@ export async function getRouteProfile(
       scheduleDate: selectedDate,
       todayUk: today,
       nowIso: now.toISOString(),
+      latestActiveDate: agg?.latest_active_date
+        ? String(agg.latest_active_date)
+        : null,
       cadence,
       summary: {
         totalRuns,

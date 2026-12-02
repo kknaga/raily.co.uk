@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
+import type { TimeWindow } from "@/lib/queries/leaderboards";
 import type { RouteProfileData } from "@/lib/queries/profiles";
 import { partitionTripsByNow, type DayCadenceSummary } from "@/lib/rail/cadence";
 import { CadenceStrip } from "./CadenceStrip";
@@ -21,12 +23,28 @@ export function RouteRunsExplorer({
   todayUk,
   nowIso,
   cadence,
+  routeSlug,
+  originName,
+  destName,
+  originCode,
+  destCode,
+  isCircular,
+  window,
+  latestActiveDate,
 }: {
   runs: RouteRun[];
   selectedDate: string;
   todayUk: string;
   nowIso: string;
   cadence: DayCadenceSummary;
+  routeSlug: string;
+  originName: string;
+  destName: string;
+  originCode: string;
+  destCode: string;
+  isCircular: boolean;
+  window: TimeWindow;
+  latestActiveDate: string | null;
 }) {
   const partition = useMemo(
     () => partitionTripsByNow(runs, selectedDate, new Date(nowIso)),
@@ -93,6 +111,7 @@ export function RouteRunsExplorer({
   ];
 
   const nextTrain = partition.upcoming[0] ?? null;
+  const journeyHref = `/journey?from=${encodeURIComponent(originCode)}&to=${encodeURIComponent(destCode)}&date=${encodeURIComponent(selectedDate)}`;
 
   return (
     <div className="space-y-4">
@@ -115,14 +134,37 @@ export function RouteRunsExplorer({
         }
       />
 
-      {runs.length === 0 && partition.isFutureDate ? (
-        <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-sm">
+      {runs.length === 0 ? (
+        <div className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-sm">
           <p className="font-serif text-base font-semibold text-[var(--text-primary)]">
-            Advance timetable not yet published for {selectedDate}
+            {partition.isFutureDate
+              ? `Advance timetable not yet published for ${selectedDate}`
+              : `No trains started at ${originName} and terminated at ${destName} on ${selectedDate}`}
           </p>
-          <p className="mt-1 text-[var(--text-muted)]">
-            Live Darwin schedules cover today and near-term services as they activate. Multi-week advance timetables will populate automatically once the nightly Network Rail schedule feed lands.
+          <p className="text-[var(--text-muted)]">
+            {partition.isFutureDate
+              ? "Live Darwin schedules cover today and near-term services as they activate. Multi-week advance timetables will populate automatically once the nightly Network Rail schedule feed lands."
+              : "Some exact origin-to-destination pairs only run on weekends or during timetable variations, while longer through-trains may still call at both stations."}
           </p>
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            {!isCircular ? (
+              <Link
+                href={journeyHref}
+                className="inline-flex min-h-9 items-center rounded-[3px] bg-[var(--rail-blue)] px-3.5 py-1.5 text-xs font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
+              >
+                See all direct trains calling at {originName} → {destName} →
+              </Link>
+            ) : null}
+            {latestActiveDate && latestActiveDate !== selectedDate ? (
+              <Link
+                rel="nofollow"
+                href={`/route/${routeSlug}?window=${window}&date=${encodeURIComponent(latestActiveDate)}`}
+                className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--rail-blue)]"
+              >
+                Jump to last active date ({latestActiveDate})
+              </Link>
+            ) : null}
+          </div>
         </div>
       ) : (
         <>
