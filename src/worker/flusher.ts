@@ -567,16 +567,31 @@ export async function flushBatchToDb(
             THEN ${serviceRuns.carriageCount}
             ELSE COALESCE(excluded.carriage_count, ${serviceRuns.carriageCount})
           END`,
-          totalSeats: sql`COALESCE(excluded.total_seats, ${serviceRuns.totalSeats})`,
+          totalSeats: sql`CASE
+            WHEN excluded.train_class IS NOT NULL THEN excluded.total_seats
+            ELSE COALESCE(excluded.total_seats, ${serviceRuns.totalSeats})
+          END`,
           totalLengthMm: sql`COALESCE(excluded.total_length_mm, ${serviceRuns.totalLengthMm})`,
           fleetId: sql`COALESCE(excluded.fleet_id, ${serviceRuns.fleetId})`,
           trainClass: sql`COALESCE(excluded.train_class, ${serviceRuns.trainClass})`,
           unitNumbers: sql`COALESCE(excluded.unit_numbers, ${serviceRuns.unitNumbers})`,
           defectCount: sql`CASE WHEN excluded.train_class IS NOT NULL THEN excluded.defect_count ELSE ${serviceRuns.defectCount} END`,
-          liveLoadingPct: sql`COALESCE(excluded.live_loading_pct, ${serviceRuns.liveLoadingPct})`,
-          liveLoadingCoaches: sql`COALESCE(excluded.live_loading_coaches, ${serviceRuns.liveLoadingCoaches})`,
-          liveLoadingTiploc: sql`COALESCE(excluded.live_loading_tiploc, ${serviceRuns.liveLoadingTiploc})`,
-          liveLoadingUpdatedAt: sql`COALESCE(excluded.live_loading_updated_at, ${serviceRuns.liveLoadingUpdatedAt})`,
+          liveLoadingPct: sql`CASE
+            WHEN excluded.status IN ('completed', 'cancelled') OR excluded.is_cancelled THEN NULL
+            ELSE COALESCE(excluded.live_loading_pct, ${serviceRuns.liveLoadingPct})
+          END`,
+          liveLoadingCoaches: sql`CASE
+            WHEN excluded.status IN ('completed', 'cancelled') OR excluded.is_cancelled THEN NULL
+            ELSE COALESCE(excluded.live_loading_coaches, ${serviceRuns.liveLoadingCoaches})
+          END`,
+          liveLoadingTiploc: sql`CASE
+            WHEN excluded.status IN ('completed', 'cancelled') OR excluded.is_cancelled THEN NULL
+            ELSE COALESCE(excluded.live_loading_tiploc, ${serviceRuns.liveLoadingTiploc})
+          END`,
+          liveLoadingUpdatedAt: sql`CASE
+            WHEN excluded.status IN ('completed', 'cancelled') OR excluded.is_cancelled THEN NULL
+            ELSE COALESCE(excluded.live_loading_updated_at, ${serviceRuns.liveLoadingUpdatedAt})
+          END`,
           status: sql`excluded.status`,
           updatedAt: now,
         },
@@ -726,10 +741,10 @@ export async function backfillConsistAllocations(
     WHEN ${effectiveClassExpr} = 'Class 374' THEN 16
     WHEN sr.toc_code = 'CS' OR LOWER(${effectiveClassExpr}) IN ('class 66', 'class 67', 'class 73', 'class 92', 'mark 5', 'mk5') THEN 18
     WHEN ${effectiveClassExpr} = 'Class 139' THEN 1
-    WHEN ${effectiveClassExpr} = 'Class 717' THEN 6
+    WHEN ${effectiveClassExpr} IN ('Class 323', 'Class 717') THEN 6
     WHEN ${effectiveClassExpr} = 'Class 345' THEN 9
     WHEN ${effectiveClassExpr} IN ('Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 807', 'Class 810') THEN 10
-    WHEN ${effectiveClassExpr} = 'Class 390' THEN 11
+    WHEN ${effectiveClassExpr} IN ('Class 91', 'Class 390') THEN 11
     ELSE 12
   END`;
   const minCarriagesExpr = sql`CASE
@@ -746,12 +761,14 @@ export async function backfillConsistAllocations(
   END`;
   const plausibleConsistCond = sql`
     ca.carriage_count BETWEEN (${minCarriagesExpr}) AND (${maxCarriagesExpr})
+    AND (${effectiveClassExpr} <> 'Class 323' OR ca.carriage_count IN (3, 6))
     AND COALESCE(ca.total_seats, 0) <= (${maxSeatsExpr})
     AND COALESCE(ca.total_seats, 0) <= ca.carriage_count * 125
     AND COALESCE(ca.total_length_mm, 0) <= (${maxLengthExpr})
   `;
   const minSeatsPerCarExpr = sql`CASE
     WHEN sr.toc_code = 'CS' OR LOWER(${effectiveClassExpr}) IN ('class 139', 'class 755', 'class 756', 'class 231', 'class 57', 'class 66', 'class 67', 'class 73', 'class 92', 'mark 5', 'mk5') THEN 0
+    WHEN ${effectiveClassExpr} = 'Class 158' THEN 55
     WHEN ${effectiveClassExpr} = 'Class 166' THEN 60
     WHEN ${effectiveClassExpr} = 'Class 170' THEN 48
     WHEN ${effectiveClassExpr} = 'Class 450' THEN 55

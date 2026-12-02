@@ -332,7 +332,14 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
   assert.equal(resolveStation("BUSHYDC").crs, "BSH");
   assert.equal(resolveStation("HROWDC").crs, "HRW");
   assert.equal(resolveStation("WMBYDC").crs, "WMB");
-  assert.equal(resolveStation("NRHFILT").name, "North Filton");
+  assert.deepEqual(resolveStation("NRHFILT"), {
+    tiploc: "NRHFILT",
+    name: "Bristol Brabazon",
+    crs: "BBZ",
+    known: true,
+  });
+  assert.equal(resolveStationByCode("BBZ")?.tiploc, "NRHFILT");
+  assert.ok(getTiplocsForStationCode("BBZ").includes("NRHFILT"));
 
   assert.equal(isOperationalNonStation("PUDGMLL"), true);
   assert.equal(isOperationalNonStation("BOWJ"), true);
@@ -370,6 +377,8 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
   assert.equal(isOperationalNonStation("MADELEY"), true);
   assert.equal(isOperationalNonStation("SHRWBAF"), true);
   assert.equal(isClosedStationCrs("RVN"), true);
+  assert.equal(isClosedStationCrs("TEA"), true);
+  assert.equal(isClosedStationCrs("SNT"), true);
   assert.equal(isClosedStationCrs("PAD"), false);
 
   assert.deepEqual(resolveStation("UPMNSP6"), {
@@ -449,6 +458,30 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
       carriageCount: 16,
       totalSeats: 300,
       tocCode: "CS",
+    }),
+    true,
+  );
+  assert.equal(
+    isPlausibleSeatCount({
+      carriageCount: 2,
+      totalSeats: 83,
+      trainClass: "Class 158",
+    }),
+    false,
+  );
+  assert.equal(
+    isPlausibleSeatCount({
+      carriageCount: 2,
+      totalSeats: 124,
+      trainClass: "Class 158",
+    }),
+    true,
+  );
+  assert.equal(
+    isPlausibleSeatCount({
+      carriageCount: 2,
+      totalSeats: 138,
+      trainClass: "Class 158",
     }),
     true,
   );

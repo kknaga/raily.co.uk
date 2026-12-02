@@ -152,10 +152,12 @@ export function summarizeJourneyServices(rows: JourneyServiceRow[]): {
 
     const isCompleted =
       !r.isCancelled && r.actualArrival != null && r.arrivalDelayMin != null;
-    const isEvaluated = r.isCancelled || r.isPartCancelled || isCompleted;
+    const isDueCancelled = r.isCancelled && !r.isFuture;
+    const isDuePartCancelled = r.isPartCancelled && !r.isFuture;
+    const isEvaluated = isDueCancelled || isDuePartCancelled || isCompleted;
 
-    if (r.isCancelled) cancelledRuns += 1;
-    if (r.isPartCancelled) partCancelledRuns += 1;
+    if (isDueCancelled) cancelledRuns += 1;
+    if (isDuePartCancelled) partCancelledRuns += 1;
 
     if (isEvaluated) {
       evaluatedRuns += 1;
@@ -444,7 +446,12 @@ async function loadJourneyLookup(
         SELECT
           toc_code,
           COUNT(*)::int AS total_runs,
-          COUNT(*) FILTER (WHERE seg_cancelled OR (arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL))::int AS evaluated_runs,
+          COUNT(*) FILTER (
+            WHERE (
+              seg_cancelled
+              AND (COALESCE(arr_scheduled, dep_scheduled) IS NULL OR COALESCE(arr_scheduled, dep_scheduled) <= NOW())
+            ) OR (arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL)
+          )::int AS evaluated_runs,
           COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL)::int AS completed_runs,
           COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL AND arr_delay_min <= 2)::int AS on_time_3m_runs,
           COUNT(*) FILTER (
@@ -456,7 +463,10 @@ async function loadJourneyLookup(
                 OR (toc_code NOT IN (${longDistSql}) AND arr_delay_min <= 4)
               )
           )::int AS ppm_runs,
-          COUNT(*) FILTER (WHERE seg_cancelled)::int AS cancelled_runs,
+          COUNT(*) FILTER (
+            WHERE seg_cancelled
+              AND (COALESCE(arr_scheduled, dep_scheduled) IS NULL OR COALESCE(arr_scheduled, dep_scheduled) <= NOW())
+          )::int AS cancelled_runs,
           COALESCE(SUM(GREATEST(arr_delay_min, 0)) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL), 0)::int AS total_delay_min,
           COALESCE(MAX(GREATEST(arr_delay_min, 0)) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min IS NOT NULL), 0)::int AS max_delay_min,
           COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND arr_delay_min >= 15)::int AS dr15_runs,
@@ -536,9 +546,7 @@ async function loadJourneyLookup(
         const tocCanc = Number(r.cancelled_runs ?? 0);
         const tocDelay = Number(r.total_delay_min ?? 0);
         const tocDrElig =
-          (op.participatesInDelayRepay
-            ? Number(r.dr_cancel_due_runs ?? 0)
-            : 0) +
+          Number(r.dr_cancel_due_runs ?? 0) +
           (op.delayRepayMin <= 15
             ? Number(r.dr15_due_runs ?? 0)
             : op.delayRepayMin <= 30

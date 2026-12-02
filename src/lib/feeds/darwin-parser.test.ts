@@ -363,3 +363,28 @@ test("parseDarwinMessage filters 0B00/0S00 non-rail services, preserves actual p
     { coachNumber: "2", loadingPct: 58 },
   ]);
 });
+
+test("parseDarwinMessage does not mix working arrival wta with public departure ptd on pick-up-only IP stops", () => {
+  const payload = JSON.stringify({
+    ts: "2026-12-02T17:00:00Z",
+    uR: {
+      schedule: {
+        rid: "202612026704572",
+        uid: "C04572",
+        trainId: "1S25",
+        ssd: "2026-12-02",
+        toc: "CS",
+        OR: { tpl: "EUSTON", ptd: "23:45" },
+        IP: { tpl: "WATFDJ", wta: "00:11", wtd: "00:12", ptd: "00:10" },
+        DT: { tpl: "GLGC", pta: "07:30" },
+      },
+    },
+  });
+
+  const parsed = parseDarwinMessage(payload)!;
+  assert.equal(parsed.schedules.length, 1);
+  const wfj = parsed.schedules[0].stops[1];
+  assert.equal(wfj.tiploc, "WATFDJ");
+  assert.equal(wfj.scheduledArr, null);
+  assert.equal(wfj.scheduledDep?.toISOString(), "2026-12-03T00:10:00.000Z");
+});

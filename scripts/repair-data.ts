@@ -192,20 +192,67 @@ async function runApply() {
       CASE
         WHEN train_class IN ('Class 373', 'Class 374') THEN 20
         WHEN train_class IN ('Class 92', 'Class 73', 'Class 66', 'Class 67') THEN 18
+        WHEN train_class IN ('Class 91', 'Class 390') THEN 11
         WHEN train_class IN ('Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 807', 'Class 810') THEN 10
-        WHEN train_class = 'Class 390' THEN 11
         WHEN train_class = 'Class 345' THEN 9
-        WHEN train_class = 'Class 717' THEN 6
+        WHEN train_class IN ('Class 323', 'Class 717') THEN 6
         WHEN train_class = 'Class 139' THEN 1
         ELSE 12
       END
     )
+       OR (train_class = 'Class 323' AND carriage_count IS NOT NULL AND carriage_count NOT IN (3, 6))
        OR total_seats > 1400
        OR total_length_mm > 420000
   `);
   console.log(
     `[db:repair] Cleared implausible formation metrics on ${clearedConsistAllocations.rowCount ?? 0} consist_allocations.`,
   );
+
+  // Normalize historical pre-fix carriage counts inflated by Mark 4 DVTs or FLIRT power packs
+  await db.execute(sql`
+    UPDATE consist_allocations
+    SET
+      carriage_count = CASE
+        WHEN train_class = 'Class 91' AND carriage_count = 8 AND total_seats BETWEEN 380 AND 430 THEN 7
+        WHEN train_class = 'Class 67' AND carriage_count = 6 AND total_seats BETWEEN 260 AND 310 THEN 5
+        WHEN train_class = 'Class 755' AND carriage_count = 4 AND total_seats BETWEEN 120 AND 165 THEN 3
+        WHEN train_class = 'Class 755' AND carriage_count = 5 AND total_seats BETWEEN 180 AND 230 THEN 4
+        WHEN train_class = 'Class 756' AND carriage_count = 4 AND total_seats BETWEEN 150 AND 195 THEN 3
+        WHEN train_class = 'Class 756' AND carriage_count = 5 AND total_seats BETWEEN 200 AND 250 THEN 4
+        WHEN train_class = 'Class 231' AND carriage_count = 5 AND total_seats BETWEEN 140 AND 195 THEN 4
+        ELSE carriage_count
+      END,
+      updated_at = NOW()
+    WHERE (train_class = 'Class 91' AND carriage_count = 8 AND total_seats BETWEEN 380 AND 430)
+       OR (train_class = 'Class 67' AND carriage_count = 6 AND total_seats BETWEEN 260 AND 310)
+       OR (train_class = 'Class 755' AND carriage_count = 4 AND total_seats BETWEEN 120 AND 165)
+       OR (train_class = 'Class 755' AND carriage_count = 5 AND total_seats BETWEEN 180 AND 230)
+       OR (train_class = 'Class 756' AND carriage_count = 4 AND total_seats BETWEEN 150 AND 195)
+       OR (train_class = 'Class 756' AND carriage_count = 5 AND total_seats BETWEEN 200 AND 250)
+       OR (train_class = 'Class 231' AND carriage_count = 5 AND total_seats BETWEEN 140 AND 195)
+  `);
+  await db.execute(sql`
+    UPDATE service_runs
+    SET
+      carriage_count = CASE
+        WHEN train_class = 'Class 91' AND carriage_count = 8 AND total_seats BETWEEN 380 AND 430 THEN 7
+        WHEN train_class = 'Class 67' AND carriage_count = 6 AND total_seats BETWEEN 260 AND 310 THEN 5
+        WHEN train_class = 'Class 755' AND carriage_count = 4 AND total_seats BETWEEN 120 AND 165 THEN 3
+        WHEN train_class = 'Class 755' AND carriage_count = 5 AND total_seats BETWEEN 180 AND 230 THEN 4
+        WHEN train_class = 'Class 756' AND carriage_count = 4 AND total_seats BETWEEN 150 AND 195 THEN 3
+        WHEN train_class = 'Class 756' AND carriage_count = 5 AND total_seats BETWEEN 200 AND 250 THEN 4
+        WHEN train_class = 'Class 231' AND carriage_count = 5 AND total_seats BETWEEN 140 AND 195 THEN 4
+        ELSE carriage_count
+      END,
+      updated_at = NOW()
+    WHERE (train_class = 'Class 91' AND carriage_count = 8 AND total_seats BETWEEN 380 AND 430)
+       OR (train_class = 'Class 67' AND carriage_count = 6 AND total_seats BETWEEN 260 AND 310)
+       OR (train_class = 'Class 755' AND carriage_count = 4 AND total_seats BETWEEN 120 AND 165)
+       OR (train_class = 'Class 755' AND carriage_count = 5 AND total_seats BETWEEN 180 AND 230)
+       OR (train_class = 'Class 756' AND carriage_count = 4 AND total_seats BETWEEN 150 AND 195)
+       OR (train_class = 'Class 756' AND carriage_count = 5 AND total_seats BETWEEN 200 AND 250)
+       OR (train_class = 'Class 231' AND carriage_count = 5 AND total_seats BETWEEN 140 AND 195)
+  `);
 
   // Clear time-mismatched consist joins (e.g. same headcode on different departures/TOCs)
   const clearedMismatchedRuns = await db.execute(sql`
@@ -451,6 +498,15 @@ async function runApply() {
       AND scheduled_arr IS NOT NULL
       AND (scheduled_dep IS NOT NULL OR actual_dep IS NOT NULL)
   `);
+  const clearedInvertedIpArr = await db.execute(sql`
+    UPDATE service_stops
+    SET scheduled_arr = NULL
+    WHERE stop_type = 'IP'
+      AND scheduled_arr IS NOT NULL
+      AND scheduled_dep IS NOT NULL
+      AND scheduled_arr > scheduled_dep
+      AND actual_arr IS NULL
+  `);
   const clearedMismatchedArr = await db.execute(sql`
     UPDATE service_stops
     SET
@@ -474,7 +530,7 @@ async function runApply() {
       AND ABS(ROUND(EXTRACT(EPOCH FROM (actual_dep - scheduled_dep)) / 60.0) - delay_dep_min) > 2
   `);
   console.log(
-    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops, ${deletedOperationalStops} operational non-station stops, ${deletedTrailingStops.rowCount ?? 0} trailing stops; cleared ${clearedCancelledStopActuals.rowCount ?? 0} cancelled stop actuals, ${clearedOrArr.rowCount ?? 0} OR arrivals, ${clearedDtDep.rowCount ?? 0} DT departures, ${clearedMismatchedArr.rowCount ?? 0} mismatched stop arrivals, and ${clearedMismatchedDep.rowCount ?? 0} mismatched stop departures.`,
+    `[db:repair] Deleted ${deletedNullStops.rowCount ?? 0} non-schedule stops, ${deletedOperationalStops} operational non-station stops, ${deletedTrailingStops.rowCount ?? 0} trailing stops; cleared ${clearedCancelledStopActuals.rowCount ?? 0} cancelled stop actuals, ${clearedOrArr.rowCount ?? 0} OR arrivals, ${clearedDtDep.rowCount ?? 0} DT departures, ${clearedInvertedIpArr.rowCount ?? 0} inverted IP arrivals, ${clearedMismatchedArr.rowCount ?? 0} mismatched stop arrivals, and ${clearedMismatchedDep.rowCount ?? 0} mismatched stop departures.`,
   );
 
   console.log("[db:repair] Step 3/5: Recomputing service_runs metrics and repairing route_id by date...");

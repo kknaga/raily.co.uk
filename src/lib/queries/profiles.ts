@@ -9,6 +9,7 @@ import {
   isFutureService,
   isLongDistanceOperator,
   LONG_DISTANCE_TOC_CODES,
+  offsetUkDateStr,
   resolveOperator,
   type RailOperator,
 } from "@/lib/rail/operators";
@@ -635,11 +636,15 @@ export async function getTrainProfile(
     const origin = resolveStation(targetRun.originTiploc);
     const dest = resolveStation(targetRun.destTiploc);
 
+    const nowMs = Date.now();
+    const isDueCancel = (r: (typeof historyRows)[number]) => {
+      if (!r.isCancelled && !r.isPartCancelled) return false;
+      if (r.actualArrival != null) return true;
+      const schedRef = r.scheduledArrival ?? r.scheduledDeparture;
+      return schedRef == null || schedRef.getTime() <= nowMs;
+    };
     const concluded = historyRows.filter(
-      (r) =>
-        r.isCancelled ||
-        r.isPartCancelled ||
-        (r.actualArrival != null && r.delayMin != null),
+      (r) => isDueCancel(r) || (r.actualArrival != null && r.delayMin != null),
     );
     const completed = historyRows.filter(
       (r) => !r.isCancelled && r.actualArrival != null && r.delayMin != null,
@@ -659,8 +664,12 @@ export async function getTrainProfile(
       const threshold = isLongDistanceOperator(r.tocCode) ? 9 : 4;
       return r.delayMin <= threshold;
     }).length;
-    const cancelledCount = historyRows.filter((r) => r.isCancelled).length;
-    const partCancelledCount = historyRows.filter((r) => r.isPartCancelled).length;
+    const cancelledCount = historyRows.filter(
+      (r) => r.isCancelled && isDueCancel(r),
+    ).length;
+    const partCancelledCount = historyRows.filter(
+      (r) => r.isPartCancelled && isDueCancel(r),
+    ).length;
     const delaySum = completed.reduce(
       (acc, r) => acc + Math.max(0, r.delayMin ?? 0),
       0,
@@ -1362,9 +1371,183 @@ export async function getStationProfile(
     const cancelDenom = evaluatedCalls > 0 ? evaluatedCalls : totalCalls;
     const cancelledCalls = Number(agg?.cancelled_calls ?? 0);
 
-    const routesList = (routesRes.rows as Array<Record<string, unknown>>).map(
+    let routesList = (routesRes.rows as Array<Record<string, unknown>>).map(
       (row) => mapRouteLeaderboardRow(row),
     );
+
+    if (routesList.length < 5 && totalCalls > 0) {
+      const twoDaysAgo = offsetUkDateStr(-2);
+      const recentCutoff = cutoff > twoDaysAgo ? cutoff : twoDaysAgo;
+      const callingRouteIdsRes = await db.execute(sql`
+        SELECT sr.route_id
+        FROM service_stops st
+        INNER JOIN service_runs sr ON sr.rid = st.rid
+        WHERE st.tiploc IN (${tiplocsSql})
+          AND st.service_date >= ${recentCutoff}
+          AND st.service_date <= ${today}
+          AND sr.route_id IS NOT NULL
+          AND sr.toc_code NOT IN (${excludedTocs})
+        ORDER BY st.service_date DESC
+        LIMIT 300
+      `);
+
+      const existingRouteIds = new Set(routesList.map((r) => r.routeId));
+      const candidateRouteIds = Array.from(
+        new Set(
+          (callingRouteIdsRes.rows as Array<{ route_id: unknown }>)
+            .map((r) => Number(r.route_id))
+            .filter(
+              (id) => Number.isInteger(id) && id > 0 && !existingRouteIds.has(id),
+            ),
+        ),
+      ).slice(0, 25);
+
+      if (candidateRouteIds.length > 0) {
+        const routeIdsSql = sql.join(
+          candidateRouteIds.map((id) => sql`${id}`),
+          sql`, `,
+        );
+        const throughRoutesRes = await db.execute(sql`
+          WITH route_totals AS (
+            SELECT
+              r.id AS route_id,
+              r.slug,
+              r.origin_tiploc,
+              r.dest_tiploc,
+              r.origin_name,
+              r.dest_name,
+              ${effectiveOriginCrs} AS origin_crs,
+              ${effectiveDestCrs} AS dest_crs,
+              COALESCE(${effectiveOriginCrs}, r.origin_tiploc) AS canon_origin,
+              COALESCE(${effectiveDestCrs}, r.dest_tiploc) AS canon_dest,
+              r.is_circular,
+              SUM(d.total_runs)::int AS total_runs,
+              SUM(d.evaluated_runs)::int AS evaluated_runs,
+              SUM(d.completed_runs)::int AS completed_runs,
+              SUM(d.delayed_runs)::int AS delayed_runs,
+              SUM(d.total_delay_min)::int AS total_delay_min,
+              MAX(d.max_delay_min)::int AS max_delay_min,
+              SUM(d.cancelled_runs)::int AS cancelled_runs,
+              SUM(d.part_cancelled_runs)::int AS part_cancelled_runs,
+              SUM(d.on_time_1m_runs)::int AS on_time_1m_runs,
+              SUM(d.on_time_3m_runs)::int AS on_time_3m_runs,
+              SUM(d.on_time_5m_runs)::int AS on_time_5m_runs,
+              SUM(d.ppm_runs)::int AS ppm_runs,
+              SUM(d.dr15_runs)::int AS dr15_runs,
+              SUM(d.dr30_runs)::int AS dr30_runs,
+              SUM(d.dr60_runs)::int AS dr60_runs,
+              SUM(d.dr_eligible_runs)::int AS dr_eligible_runs,
+              SUM(d.total_duration_min)::bigint AS total_duration_min,
+              SUM(d.duration_runs)::bigint AS duration_runs,
+              SUM(d.sum_sched_duration_min)::bigint AS sum_sched_duration_min,
+              SUM(d.sched_duration_runs)::bigint AS sched_duration_runs,
+              AVG(d.avg_scheduled_duration_min) AS fallback_sched_dur,
+              SUM(d.sum_carriages)::bigint AS sum_carriages,
+              SUM(d.carriages_runs)::bigint AS carriages_runs,
+              AVG(d.avg_carriages) AS fallback_carriages,
+              SUM(d.sum_seats)::bigint AS sum_seats,
+              SUM(d.seats_runs)::bigint AS seats_runs,
+              AVG(d.avg_seats) AS fallback_seats
+            FROM daily_route_stats d
+            INNER JOIN routes r ON r.id = d.route_id
+            WHERE r.id IN (${routeIdsSql})
+              AND d.stat_date >= ${cutoff}
+              AND d.stat_date <= ${today}
+              AND d.toc_code NOT IN (${excludedTocs})
+            GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
+          ),
+          route_primary_toc AS (
+            SELECT DISTINCT ON (canon_origin, canon_dest, is_circular)
+              canon_origin,
+              canon_dest,
+              is_circular,
+              toc_code
+            FROM (
+              SELECT
+                COALESCE(${effectiveOriginCrs}, r.origin_tiploc) AS canon_origin,
+                COALESCE(${effectiveDestCrs}, r.dest_tiploc) AS canon_dest,
+                r.is_circular,
+                d.toc_code,
+                SUM(d.total_runs)::int AS toc_runs
+              FROM daily_route_stats d
+              INNER JOIN routes r ON r.id = d.route_id
+              WHERE r.id IN (${routeIdsSql})
+                AND d.stat_date >= ${cutoff}
+                AND d.stat_date <= ${today}
+                AND d.toc_code NOT IN (${excludedTocs})
+              GROUP BY 1, 2, 3, d.toc_code
+            ) d2
+            ORDER BY canon_origin, canon_dest, is_circular, toc_runs DESC, toc_code ASC
+          )
+          SELECT
+            (ARRAY_AGG(d.route_id ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS route_id,
+            (ARRAY_AGG(d.slug ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS slug,
+            (ARRAY_AGG(d.origin_tiploc ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS origin_tiploc,
+            (ARRAY_AGG(d.dest_tiploc ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS dest_tiploc,
+            (ARRAY_AGG(d.origin_name ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS origin_name,
+            (ARRAY_AGG(d.dest_name ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS dest_name,
+            MAX(d.origin_crs) AS origin_crs,
+            MAX(d.dest_crs) AS dest_crs,
+            d.is_circular,
+            MAX(rpt.toc_code) AS toc_code,
+            SUM(d.total_runs)::int AS total_runs,
+            SUM(d.evaluated_runs)::int AS evaluated_runs,
+            SUM(d.completed_runs)::int AS completed_runs,
+            SUM(d.delayed_runs)::int AS delayed_runs,
+            SUM(d.total_delay_min)::int AS total_delay_min,
+            MAX(d.max_delay_min)::int AS max_delay_min,
+            SUM(d.cancelled_runs)::int AS cancelled_runs,
+            SUM(d.part_cancelled_runs)::int AS part_cancelled_runs,
+            SUM(d.on_time_1m_runs)::int AS on_time_1m_runs,
+            SUM(d.on_time_3m_runs)::int AS on_time_3m_runs,
+            SUM(d.on_time_5m_runs)::int AS on_time_5m_runs,
+            SUM(d.ppm_runs)::int AS ppm_runs,
+            SUM(d.dr15_runs)::int AS dr15_runs,
+            SUM(d.dr30_runs)::int AS dr30_runs,
+            SUM(d.dr60_runs)::int AS dr60_runs,
+            SUM(d.dr_eligible_runs)::int AS dr_eligible_runs,
+            COALESCE(
+              ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
+              ROUND(AVG(d.fallback_sched_dur))::int
+            ) AS avg_duration_min,
+            CASE WHEN SUM(d.sched_duration_runs) > 0
+              THEN ROUND(SUM(d.sum_sched_duration_min)::numeric / SUM(d.sched_duration_runs))::int
+              ELSE ROUND(AVG(d.fallback_sched_dur))::int
+            END AS avg_scheduled_duration_min,
+            CASE WHEN SUM(d.carriages_runs) > 0
+              THEN ROUND(SUM(d.sum_carriages)::numeric / SUM(d.carriages_runs))::int
+              ELSE ROUND(AVG(d.fallback_carriages))::int
+            END AS avg_carriages,
+            CASE WHEN SUM(d.seats_runs) > 0
+              THEN ROUND(SUM(d.sum_seats)::numeric / SUM(d.seats_runs))::int
+              ELSE ROUND(AVG(d.fallback_seats))::int
+            END AS avg_seats
+          FROM route_totals d
+          LEFT JOIN route_primary_toc rpt
+            ON rpt.canon_origin = d.canon_origin
+            AND rpt.canon_dest = d.canon_dest
+            AND rpt.is_circular = d.is_circular
+          GROUP BY d.canon_origin, d.canon_dest, d.is_circular
+          ORDER BY SUM(d.total_runs) DESC
+          LIMIT 25
+        `);
+
+        const seenIds = new Set(routesList.map((r) => r.routeId));
+        const seenSlugs = new Set(routesList.map((r) => r.slug));
+        const extraRows = (throughRoutesRes.rows as Array<Record<string, unknown>>).map(
+          (row) => mapRouteLeaderboardRow(row),
+        );
+        for (const row of extraRows) {
+          if (seenIds.has(row.routeId) || seenSlugs.has(row.slug)) continue;
+          seenIds.add(row.routeId);
+          seenSlugs.add(row.slug);
+          routesList.push(row);
+        }
+        routesList = routesList
+          .sort((a, b) => b.totalRuns - a.totalRuns)
+          .slice(0, 25);
+      }
+    }
 
     const recentCalls = (
       callsRes.rows as Array<Record<string, unknown>>

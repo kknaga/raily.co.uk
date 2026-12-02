@@ -472,8 +472,18 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
     if (cancelReasonCode == null) {
       cancelReasonCode = extractReasonCode(pt.node.cancelReason);
     }
-    const arrStr = pt.type === "OR" ? null : (ptaStr ?? asString(pt.node.wta));
-    const depStr = pt.type === "DT" ? null : (ptdStr ?? asString(pt.node.wtd));
+    const arrStr =
+      pt.type === "OR"
+        ? null
+        : pt.type === "IP"
+          ? ptaStr
+          : (ptaStr ?? asString(pt.node.wta));
+    const depStr =
+      pt.type === "DT"
+        ? null
+        : pt.type === "IP"
+          ? ptdStr
+          : (ptdStr ?? asString(pt.node.wtd));
     const scheduledArr = parseDarwinTime(ssd, arrStr, anchor);
     if (!anchor && scheduledArr) anchor = scheduledArr;
     const scheduledDep = parseDarwinTime(ssd, depStr, anchor);

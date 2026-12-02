@@ -1163,6 +1163,10 @@ export async function getJourneyDurationLeaderboard(
       const cutoff = getCutoffDateStr(window);
       const excludedTocs = sqlExcludedTocs();
       const minRuns = await getAdaptiveMinRuns(window);
+      const durationMinRuns = Math.min(
+        minRuns,
+        window === "24h" ? 1 : window === "7d" ? 3 : 5,
+      );
       const orderSql =
         direction === "longest"
           ? sql`ORDER BY COALESCE(ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int, ROUND(AVG(d.avg_scheduled_duration_min))::int) DESC, MAX(d.max_duration_min) DESC`
@@ -1229,7 +1233,7 @@ export async function getJourneyDurationLeaderboard(
           WHERE (d.duration_runs > 0 OR d.avg_scheduled_duration_min > 0)
             ${circularFilter}
           GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
-          HAVING SUM(d.total_runs) >= ${minRuns}
+          HAVING SUM(d.total_runs) >= ${durationMinRuns}
             AND COALESCE(
               ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
               ROUND(AVG(d.avg_scheduled_duration_min))::int
@@ -1294,6 +1298,10 @@ export async function getTrainSizeLeaderboard(
       const cutoff = getCutoffDateStr(window);
       const excludedTocs = sqlExcludedTocs();
       const fetchLimit = Math.max(limit * 6, 120);
+      const dedupSeatOrderSql =
+        order === "biggest"
+          ? sql`sr.total_seats DESC NULLS LAST`
+          : sql`sr.total_seats ASC NULLS LAST`;
       const orderSql =
         order === "biggest"
           ? sql`ORDER BY carriage_count DESC, total_seats DESC NULLS LAST, service_date DESC`
@@ -1306,7 +1314,7 @@ export async function getTrainSizeLeaderboard(
       try {
         const res = await db.execute(sql`
           WITH dedup AS (
-            SELECT DISTINCT ON (sr.uid, sr.carriage_count, sr.total_seats)
+            SELECT DISTINCT ON (sr.route_id, COALESCE(sr.train_class, sr.toc_code), sr.carriage_count)
               sr.rid,
               sr.uid,
               sr.headcode,
@@ -1329,7 +1337,18 @@ export async function getTrainSizeLeaderboard(
               AND sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
               AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
               AND COALESCE(sr.total_seats, 0) <= sr.carriage_count * 125
-            ORDER BY sr.uid, sr.carriage_count, sr.total_seats, sr.service_date DESC
+              AND (
+                sr.actual_arrival IS NOT NULL
+                OR sr.actual_departure IS NOT NULL
+                OR sr.scheduled_departure IS NULL
+                OR sr.scheduled_departure <= NOW()
+              )
+            ORDER BY
+              sr.route_id,
+              COALESCE(sr.train_class, sr.toc_code),
+              sr.carriage_count,
+              ${dedupSeatOrderSql},
+              sr.service_date DESC
           ),
           top_dedup AS (
             SELECT *

@@ -74,10 +74,9 @@ export function SiteFooter() {
             .
           </p>
           <p>
-            Real-time timetable, running, and loading data comes from National
-            Rail Darwin PushPort (v18), provided by Rail Delivery Group via the
-            Rail Data Marketplace. Figures are computed directly from the live
-            feeds.
+            Powered by National Rail Enquiries (Darwin PushPort v18, provided by
+            Rail Delivery Group via the Rail Data Marketplace). Figures are
+            computed directly from the live feeds.
           </p>
         </div>
       </div>

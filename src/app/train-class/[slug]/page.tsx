@@ -152,7 +152,9 @@ export default async function TrainClassPage({
             formatFormationBreakdown(summary.formations) ??
             (summary.avgSeats
               ? `Avg ${summary.avgSeats} seats (max ${summary.maxSeats ?? summary.avgSeats})`
-              : "Seating data pending")
+              : summary.formations.length > 0
+                ? "Seating figures not published"
+                : "Seating data pending")
           }
         />
         <MetricCard

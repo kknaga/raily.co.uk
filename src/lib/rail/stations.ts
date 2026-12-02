@@ -54,7 +54,7 @@ export const TIPLOC_OVERRIDES: Record<string, StationEntry> = {
   BUSHYDC: { name: "Bushey", crs: "BSH", nr: true },
   HROWDC: { name: "Harrow & Wealdstone", crs: "HRW", nr: true },
   WMBYDC: { name: "Wembley Central", crs: "WMB", nr: true },
-  NRHFILT: { name: "North Filton", crs: null, nr: true },
+  NRHFILT: { name: "Bristol Brabazon", crs: "BBZ", nr: true },
   UPMNSP6: { name: "Upminster", crs: "UPM", nr: true },
   BCKNMJC: { name: "Beckenham Junction", crs: "BKJ", nr: true },
   WLSDJHL: { name: "Willesden Junction", crs: "WIJ", nr: true },
@@ -94,6 +94,7 @@ const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
   WIJ: "WLSD",
   HHY: "HGHI",
   WYB: "WEYBDGE",
+  BBZ: "NRHFILT",
 };
 
 const CRS_ALIASES: Record<string, string> = {
@@ -153,7 +154,7 @@ const OPERATIONAL_NON_STATION_TIPLOCS = new Set([
   "SHRWBAF",
 ]);
 
-const TEMPORARILY_CLOSED_CRS = new Set(["RVN"]);
+const TEMPORARILY_CLOSED_CRS = new Set(["RVN", "TEA", "SNT"]);
 
 export function isClosedStationCrs(crs: string | null | undefined): boolean {
   if (!crs) return false;

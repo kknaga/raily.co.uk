@@ -63,7 +63,7 @@ const TIPLOC_OVERRIDES = {
   BUSHYDC: { name: "Bushey", crs: "BSH", nr: true },
   HROWDC: { name: "Harrow & Wealdstone", crs: "HRW", nr: true },
   WMBYDC: { name: "Wembley Central", crs: "WMB", nr: true },
-  NRHFILT: { name: "North Filton", crs: null, nr: true },
+  NRHFILT: { name: "Bristol Brabazon", crs: "BBZ", nr: true },
 };
 
 const LOWERCASE_WORDS = new Set([

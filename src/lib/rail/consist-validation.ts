@@ -33,6 +33,7 @@ const CLASS_MIN_CARRIAGES: Record<string, number> = {
 };
 
 const CLASS_MIN_SEATS_PER_CAR: Record<string, number> = {
+  "Class 158": 55,
   "Class 166": 60,
   "Class 170": 48,
   "Class 450": 55,

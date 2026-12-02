@@ -646,3 +646,42 @@ test("parseConsistXml excludes loco/Mk4 ResourceGroup defects when combined with
   assert.equal(pureLoco[0].trainClass, "Class 67");
   assert.equal(pureLoco[0].defectCount, 1);
 });
+
+test("parseConsistXml excludes Stadler FLIRT power-pack modules from carriage counts (Class 755/756/231)", () => {
+  const makeFlirtXml = (fleetId: string, unit: string, coachSeats: number[], useShortPowerPackNoSeats = false) => {
+    const coaches = coachSeats
+      .map((s, i) => `<Vehicle><VehicleId>V${i}</VehicleId>${useShortPowerPackNoSeats ? "" : `<NumberOfSeats>${s}</NumberOfSeats>`}<Length>18500</Length></Vehicle>`)
+      .join("");
+    const powerPack = `<Vehicle><VehicleId>PP1</VehicleId><NumberOfSeats>0</NumberOfSeats><Length>7500</Length></Vehicle>`;
+    return `<?xml version="1.0" encoding="UTF-8"?>
+    <PassengerTrainConsistMessage>
+      <TrainOperationalIdentification><TransportOperationalIdentifiers><StartDate>2026-12-02</StartDate></TransportOperationalIdentifiers></TrainOperationalIdentification>
+      <OperationalTrainNumberIdentifier><OperationalTrainNumber>2J10</OperationalTrainNumber></OperationalTrainNumberIdentifier>
+      <Allocation>
+        <TrainOriginLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>NRWICH</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainOriginLocation>
+        <TrainDestLocation><LocationSubsidiaryIdentification><LocationSubsidiaryCode>CAMBDGE</LocationSubsidiaryCode></LocationSubsidiaryIdentification></TrainDestLocation>
+        <ResourceGroup><ResourceGroupId>${unit}</ResourceGroupId><FleetId>${fleetId}</FleetId>${coaches}${powerPack}</ResourceGroup>
+      </Allocation>
+    </PassengerTrainConsistMessage>`;
+  };
+
+  const c755_3 = parseConsistXml(makeFlirtXml("755/3", "755301", [48, 48, 48]));
+  assert.equal(c755_3[0].trainClass, "Class 755");
+  assert.equal(c755_3[0].carriageCount, 3);
+  assert.equal(c755_3[0].totalSeats, 144);
+
+  const c755_4 = parseConsistXml(makeFlirtXml("755/4", "755401", [50, 52, 50, 50]));
+  assert.equal(c755_4[0].trainClass, "Class 755");
+  assert.equal(c755_4[0].carriageCount, 4);
+  assert.equal(c755_4[0].totalSeats, 202);
+
+  const c231 = parseConsistXml(makeFlirtXml("231/0", "231001", [42, 44, 42, 42]));
+  assert.equal(c231[0].trainClass, "Class 231");
+  assert.equal(c231[0].carriageCount, 4);
+  assert.equal(c231[0].totalSeats, 170);
+
+  // Fallback when no coach carries seats: short power pack <= 12m is still excluded
+  const c756NoSeats = parseConsistXml(makeFlirtXml("756/1", "756101", [0, 0, 0, 0], true));
+  assert.equal(c756NoSeats[0].trainClass, "Class 756");
+  assert.equal(c756NoSeats[0].carriageCount, 4);
+});

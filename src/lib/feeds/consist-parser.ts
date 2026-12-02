@@ -237,6 +237,12 @@ const LOCO_VEHICLE_TYPES = new Set([
   "MK4DVT",
 ]);
 
+const FLIRT_POWER_PACK_CLASSES = new Set([
+  "Class 755",
+  "Class 756",
+  "Class 231",
+]);
+
 function isCancelledStatus(obj: Record<string, unknown>, keys: string[]): boolean {
   for (const key of keys) {
     const raw = asString(obj[key]);
@@ -253,6 +259,7 @@ interface VehicleStats {
   weightTonnes: number;
   maxSpeedMph: number | null;
   isLocomotive: boolean;
+  rgClass: string | null;
 }
 
 interface TaggedConsistDefect extends ConsistDefectEntry {
@@ -576,7 +583,31 @@ export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage 
     ];
     if (allVehicles.length === 0 && combined.unitSet.size === 0) continue;
 
-    const passengerVehicles = allVehicles.filter((v) => !v.isLocomotive);
+    const unitNumbers = Array.from(combined.unitSet);
+    const fleetId = combined.fleetIds[0] ?? null;
+    const trainClass = normalizeTrainClass(
+      fleetId,
+      unitNumbers,
+      combined.specificTypes,
+    );
+
+    const hasSeatedFlirtCoach = allVehicles.some(
+      (v) =>
+        !v.isLocomotive &&
+        FLIRT_POWER_PACK_CLASSES.has(v.rgClass ?? trainClass ?? "") &&
+        v.seats > 0,
+    );
+    const passengerVehicles = allVehicles.filter((v) => {
+      if (v.isLocomotive) return false;
+      const vehicleClass = v.rgClass ?? trainClass;
+      if (vehicleClass && FLIRT_POWER_PACK_CLASSES.has(vehicleClass)) {
+        if (hasSeatedFlirtCoach && v.seats === 0) return false;
+        if (!hasSeatedFlirtCoach && v.lengthMm > 0 && v.lengthMm <= 12_000) {
+          return false;
+        }
+      }
+      return true;
+    });
     const rawCarriageCount = passengerVehicles.length;
     const rawTotalSeats = allVehicles.reduce((acc, v) => acc + v.seats, 0);
     const rawTotalLengthMm = allVehicles.reduce((acc, v) => acc + v.lengthMm, 0);
@@ -587,14 +618,6 @@ export function parseConsistMessage(raw: string | Buffer): ParsedConsistMessage 
       .map((v) => v.maxSpeedMph)
       .filter((s): s is number => s != null);
     const maxSpeedMph = speeds.length > 0 ? Math.min(...speeds) : null;
-
-    const unitNumbers = Array.from(combined.unitSet);
-    const fleetId = combined.fleetIds[0] ?? null;
-    const trainClass = normalizeTrainClass(
-      fleetId,
-      unitNumbers,
-      combined.specificTypes,
-    );
 
     const plausible = isPlausibleFormation({
       carriageCount: rawCarriageCount,
@@ -713,6 +736,7 @@ function ingestVehicle(
     weightTonnes,
     maxSpeedMph,
     isLocomotive,
+    rgClass,
   };
 
   if (vehicleId) {

@@ -134,8 +134,10 @@ test("summarizeJourneyServices treats <= 2m as within 3m and ignores future DR e
   ];
 
   const { summary } = summarizeJourneyServices(rows);
-  // Only rid "a" (<= 2m) counts as Within 3m: 1 of 3 = 33.3%
-  assert.equal(summary.onTime3mPct, 33.3);
+  // Only rid "a" (<= 2m) counts as Within 3m; future-cancel is excluded from evaluatedRuns: 1 of 2 = 50%
+  assert.equal(summary.evaluatedRuns, 2);
+  assert.equal(summary.cancelledRuns, 0);
+  assert.equal(summary.onTime3mPct, 50);
   // Future cancelled run must NOT be counted as claimable Delay Repay
   assert.equal(summary.drEligibleRuns, 0);
 
@@ -172,6 +174,10 @@ test("getStationProfile SQL uses matching route alias and cancelled National Rai
   assert.equal(src.includes("r3.origin_tiploc"), false);
   assert.equal(src.includes("r3.dest_tiploc"), false);
   assert.equal(src.includes("r3.is_circular"), false);
+
+  const journeyPath = path.join(process.cwd(), "src/lib/queries/journey.ts");
+  const journeySrc = fs.readFileSync(journeyPath, "utf8");
+  assert.equal(journeySrc.includes("op.participatesInDelayRepay"), false);
 
   assert.equal(computeDelayRepay(null, true, "LO").eligible, true);
   assert.equal(computeDelayRepay(null, true, "XR").eligible, true);

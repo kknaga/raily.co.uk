@@ -259,9 +259,9 @@ export default function AboutPage() {
           >
             Open Government Licence v3.0 (OGL3)
           </a>
-          . Real-time train running, schedule, and loading information is
-          sourced from National Rail Darwin (Rail Delivery Group) via the Rail
-          Data Marketplace.
+          . Powered by National Rail Enquiries — real-time train running,
+          schedule, and loading information is sourced from National Rail Darwin
+          (Rail Delivery Group) via the Rail Data Marketplace.
         </p>
       </section>
     </div>
