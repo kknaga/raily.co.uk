@@ -17,16 +17,36 @@ const RANDOM_RIDE_TITLE = "Random Ride — UK Train Roulette";
 const RANDOM_RIDE_DESCRIPTION =
   "Pick a spontaneous UK train ride across Great Britain or from any UK station—direct or multi-leg—with our live departure-board elimination randomiser.";
 
-export const metadata: Metadata = {
-  title: RANDOM_RIDE_TITLE,
-  description: RANDOM_RIDE_DESCRIPTION,
-  alternates: { canonical: "/random-ride" },
-  ...buildSocialMetadata({
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    mode?: string | string[];
+    from?: string | string[];
+    duration?: string | string[];
+    sector?: string | string[];
+    conn?: string | string[];
+    live?: string | string[];
+    seed?: string | string[];
+    speed?: string | string[];
+  }>;
+}): Promise<Metadata> {
+  const params = await searchParams;
+  const hasParams = Object.values(params).some((v) =>
+    Array.isArray(v) ? v.length > 0 : Boolean(v),
+  );
+  return {
     title: RANDOM_RIDE_TITLE,
     description: RANDOM_RIDE_DESCRIPTION,
-    url: "/random-ride",
-  }),
-};
+    ...(hasParams ? { robots: { index: false, follow: true } } : {}),
+    alternates: { canonical: "/random-ride" },
+    ...buildSocialMetadata({
+      title: RANDOM_RIDE_TITLE,
+      description: RANDOM_RIDE_DESCRIPTION,
+      url: "/random-ride",
+    }),
+  };
+}
 
 export default async function RandomRidePage({
   searchParams,

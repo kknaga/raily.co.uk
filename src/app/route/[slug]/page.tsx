@@ -19,22 +19,35 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ window?: string; date?: string }>;
 }): Promise<Metadata> {
-  const { slug } = await params;
-  const profile = await getRouteProfile(slug, "7d");
+  const [{ slug }, { window: rawWindow, date: rawDate }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const profile = await getRouteProfile(slug, "30d");
   if (!profile) {
     return { title: "Route Not Found" };
   }
 
-  const title = `${profile.route.originName} to ${profile.route.destName} Train Delays & Reliability`;
-  const description = `Punctuality (${profile.summary.ppmPct}% PPM, ${profile.summary.onTime3mPct}% within 3m), average delay (${profile.summary.avgDelayMin}m), cancellation rate (${profile.summary.cancelRatePct}%), Delay Repay eligibility, and recent trains from ${profile.route.originName} to ${profile.route.destName}.`;
+  const title = `${profile.route.originName} to ${profile.route.destName} Trains: Timetable, Delays & Reliability`;
+  const cadenceNote =
+    profile.cadence.totalTrips > 0
+      ? ` ${profile.cadence.cadenceLabel} (${profile.cadence.totalTrips} departures today).`
+      : "";
+  const description = `Punctuality (${profile.summary.ppmPct}% PPM, ${profile.summary.onTime3mPct}% within 3m), average delay (${profile.summary.avgDelayMin}m), cancellation rate (${profile.summary.cancelRatePct}%), Delay Repay eligibility, and live timetable from ${profile.route.originName} to ${profile.route.destName}.${cadenceNote}`;
 
   const canonical = `/route/${profile.route.slug}`;
+  const shouldNoindex =
+    Boolean(rawDate || rawWindow) || profile.summary.totalRuns < 5;
+
   return {
     title,
     description,
+    ...(shouldNoindex ? { robots: { index: false, follow: true } } : {}),
     alternates: { canonical },
     ...buildSocialMetadata({ title, description, url: canonical, type: "article" }),
   };

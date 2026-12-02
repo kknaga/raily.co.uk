@@ -34,19 +34,28 @@ const WINDOWS: Array<{ id: TimeWindow; label: string }> = [
 export async function generateMetadata({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<{
+    from?: string;
+    to?: string;
+    date?: string;
+    window?: string;
+    dr?: string;
+  }>;
 }): Promise<Metadata> {
-  const { from, to } = await searchParams;
+  const { from, to, date, window, dr } = await searchParams;
   const fromSt = from ? resolveStationFromQuery(from) : null;
   const toSt = to ? resolveStationFromQuery(to) : null;
+  const hasQueryParams = Boolean(from || to || date || window || dr);
 
   if (fromSt && toSt) {
-    const title = `${fromSt.name} to ${toSt.name} Train Delays & Delay Repay`;
-    const description = `Check direct trains, arrival delays, punctuality, and Delay Repay compensation eligibility from ${fromSt.name} to ${toSt.name}.`;
+    const title = `${fromSt.name} to ${toSt.name} Train Times, Delays & Delay Repay`;
+    const description = `Check direct trains, cadence, arrival delays, punctuality, and Delay Repay compensation eligibility from ${fromSt.name} to ${toSt.name}.`;
     const url = `/journey?from=${encodeURIComponent(fromSt.crs ?? fromSt.tiploc)}&to=${encodeURIComponent(toSt.crs ?? toSt.tiploc)}`;
     return {
       title,
       description,
+      robots: { index: false, follow: true },
+      alternates: { canonical: "/journey" },
       ...buildSocialMetadata({ title, description, url }),
     };
   }
@@ -57,6 +66,7 @@ export async function generateMetadata({
   return {
     title,
     description,
+    ...(hasQueryParams ? { robots: { index: false, follow: true } } : {}),
     alternates: { canonical: "/journey" },
     ...buildSocialMetadata({ title, description, url: "/journey" }),
   };
@@ -275,6 +285,7 @@ export default async function JourneyPage({
                   {WINDOWS.filter((w) => w.id !== "24h").map((w) => (
                     <Link
                       key={w.id}
+                      rel="nofollow"
                       href={buildJourneyHref({
                         from: lookup.from.code,
                         to: lookup.to.code,
@@ -291,6 +302,7 @@ export default async function JourneyPage({
                 <div className="flex flex-col items-start gap-1.5 sm:items-end">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
+                      rel="nofollow"
                       href={buildJourneyHref({
                         from: lookup.from.code,
                         to: lookup.to.code,
@@ -310,6 +322,7 @@ export default async function JourneyPage({
                         return (
                           <Link
                             key={w.id}
+                            rel="nofollow"
                             href={buildJourneyHref({
                               from: lookup.from.code,
                               to: lookup.to.code,

@@ -20,10 +20,15 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ window?: string }>;
 }): Promise<Metadata> {
-  const { slug } = await params;
+  const [{ slug }, { window: rawWindow }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const profile = await getTrainClassProfile(slug, "30d");
   if (!profile) return { title: "Rolling Stock Not Found" };
 
@@ -33,6 +38,7 @@ export async function generateMetadata({
   return {
     title,
     description,
+    ...(rawWindow ? { robots: { index: false, follow: true } } : {}),
     alternates: { canonical },
     ...buildSocialMetadata({ title, description, url: canonical }),
   };

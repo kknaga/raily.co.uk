@@ -62,6 +62,7 @@ export function WindowTabs({
           return (
             <Link
               key={w.id}
+              rel="nofollow"
               href={`${basePath}?window=${w.id}`}
               aria-current={active ? "page" : undefined}
               className={

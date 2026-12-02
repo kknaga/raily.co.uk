@@ -14,20 +14,30 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ code: string }>;
+  searchParams: Promise<{ window?: string }>;
 }): Promise<Metadata> {
-  const { code } = await params;
-  const profile = await getStationProfile(code, "7d");
+  const [{ code }, { window: rawWindow }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const profile = await getStationProfile(code, "30d");
   if (!profile) return { title: "Station Not Found" };
 
   const codeLabel = profile.station.crs ?? profile.station.tiploc;
   const title = `${profile.station.name} (${codeLabel}) Train Delays & Frequency`;
   const description = `${profile.station.name} station performance: ${profile.summary.avgCallsPerDay} trains per day, ${profile.summary.avgDelayMin}m average delay, direct routes, and recent calling services.`;
   const canonical = `/station/${codeLabel}`;
+  const shouldNoindex =
+    Boolean(rawWindow) ||
+    !profile.station.crs ||
+    profile.summary.totalCalls === 0;
   return {
     title,
     description,
+    ...(shouldNoindex ? { robots: { index: false, follow: true } } : {}),
     alternates: { canonical },
     ...buildSocialMetadata({ title, description, url: canonical }),
   };

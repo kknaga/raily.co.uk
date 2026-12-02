@@ -15,10 +15,15 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ toc: string }>;
+  searchParams: Promise<{ window?: string }>;
 }): Promise<Metadata> {
-  const { toc } = await params;
+  const [{ toc }, { window: rawWindow }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const profile = await getOperatorProfile(toc, "7d");
   if (!profile) return { title: "Operator Not Found" };
 
@@ -28,6 +33,7 @@ export async function generateMetadata({
   return {
     title,
     description,
+    ...(rawWindow ? { robots: { index: false, follow: true } } : {}),
     alternates: { canonical },
     ...buildSocialMetadata({ title, description, url: canonical }),
   };

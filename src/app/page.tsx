@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
@@ -36,6 +37,18 @@ import {
 import { isFutureService } from "@/lib/rail/operators";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ window?: string }>;
+}): Promise<Metadata> {
+  const { window: rawWindow } = await searchParams;
+  return {
+    alternates: { canonical: "/" },
+    ...(rawWindow ? { robots: { index: false, follow: true } } : {}),
+  };
+}
 
 export default async function HomePage({
   searchParams,

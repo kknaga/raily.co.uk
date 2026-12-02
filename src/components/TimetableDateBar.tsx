@@ -56,6 +56,7 @@ export function TimetableDateBar({
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center">
           <Link
+            rel="nofollow"
             href={buildDateHref(basePath, prevDay, preservedParams)}
             aria-label={`Previous day (${prevDay})`}
             title={`Previous day (${prevDay})`}
@@ -70,6 +71,7 @@ export function TimetableDateBar({
             </span>
           </span>
           <Link
+            rel="nofollow"
             href={buildDateHref(basePath, nextDay, preservedParams)}
             aria-label={`Next day (${nextDay})`}
             title={`Next day (${nextDay})`}
@@ -85,6 +87,7 @@ export function TimetableDateBar({
             return (
               <Link
                 key={p.label}
+                rel="nofollow"
                 href={buildDateHref(basePath, p.date, preservedParams)}
                 aria-current={active ? "page" : undefined}
                 className={

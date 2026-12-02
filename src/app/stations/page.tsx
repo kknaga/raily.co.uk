@@ -15,16 +15,25 @@ const STATIONS_TITLE = "Busiest & Quietest UK Railway Stations by Train Frequenc
 const STATIONS_DESCRIPTION =
   "UK railway stations ranked by daily calling passenger trains, origin/destination starts, average delay, and cancelled calls.";
 
-export const metadata: Metadata = {
-  title: STATIONS_TITLE,
-  description: STATIONS_DESCRIPTION,
-  alternates: { canonical: "/stations" },
-  ...buildSocialMetadata({
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ window?: string; q?: string }>;
+}): Promise<Metadata> {
+  const { window: rawWindow, q } = await searchParams;
+  const shouldNoindex = Boolean(rawWindow || q?.trim());
+  return {
     title: STATIONS_TITLE,
     description: STATIONS_DESCRIPTION,
-    url: "/stations",
-  }),
-};
+    ...(shouldNoindex ? { robots: { index: false, follow: true } } : {}),
+    alternates: { canonical: "/stations" },
+    ...buildSocialMetadata({
+      title: STATIONS_TITLE,
+      description: STATIONS_DESCRIPTION,
+      url: "/stations",
+    }),
+  };
+}
 
 export default async function StationsPage({
   searchParams,

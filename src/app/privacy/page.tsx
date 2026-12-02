@@ -9,6 +9,7 @@ const PRIVACY_DESCRIPTION =
 export const metadata: Metadata = {
   title: PRIVACY_TITLE,
   description: PRIVACY_DESCRIPTION,
+  robots: { index: false, follow: true },
   alternates: { canonical: "/privacy" },
   ...buildSocialMetadata({
     title: PRIVACY_TITLE,

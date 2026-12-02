@@ -1,12 +1,14 @@
 import type { MetadataRoute } from "next";
-import { desc, ne, or, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { routes } from "@/db/schema";
 import { cachedQuery } from "@/lib/cache";
 import { trainClassToSlug } from "@/lib/format";
-import { effectiveStationCrsSql } from "@/lib/queries/leaderboards";
-import { getTodayUkDateStr } from "@/lib/rail/operators";
-import { getAllOperators } from "@/lib/rail/operators";
+import {
+  effectiveStationCrsSql,
+  getCutoffDateStr,
+  sqlExcludedTocs,
+} from "@/lib/queries/leaderboards";
+import { getAllOperators, getTodayUkDateStr } from "@/lib/rail/operators";
 import { absoluteUrl } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +37,6 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
     "/stations",
     "/random-ride",
     "/about",
-    "/privacy",
   ];
 
   const entries: MetadataRoute.Sitemap = staticPaths.map((p) => ({
@@ -53,15 +54,24 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
   }
 
   const crsExpr = effectiveStationCrsSql();
+  const cutoff30d = getCutoffDateStr("30d");
+  const excludedTocs = sqlExcludedTocs();
 
   try {
-    const [routeRows, stationRows, fleetRows] = await Promise.all([
-      db
-        .select({ slug: routes.slug })
-        .from(routes)
-        .where(or(ne(routes.originTiploc, routes.destTiploc), routes.isCircular))
-        .orderBy(desc(routes.id))
-        .limit(1000),
+    const [routeRowsRes, stationRows, fleetRows] = await Promise.all([
+      db.execute(sql`
+        SELECT r.slug
+        FROM daily_route_stats d
+        INNER JOIN routes r ON r.id = d.route_id
+        WHERE d.stat_date >= ${cutoff30d}
+          AND d.stat_date <= ${today}
+          AND d.toc_code NOT IN (${excludedTocs})
+          AND (r.origin_tiploc <> r.dest_tiploc OR r.is_circular)
+        GROUP BY r.id, r.slug
+        HAVING SUM(d.total_runs) >= 10
+        ORDER BY SUM(d.total_runs) DESC
+        LIMIT 1000
+      `),
       db.execute(sql`
         WITH station_rows AS (
           SELECT tiploc, ${crsExpr} AS effective_crs, total_calls
@@ -85,7 +95,7 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
       `),
     ]);
 
-    for (const r of routeRows) {
+    for (const r of routeRowsRes.rows as Array<{ slug: string }>) {
       entries.push({
         url: absoluteUrl(`/route/${r.slug}`),
         changeFrequency: "hourly",
