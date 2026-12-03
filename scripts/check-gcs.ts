@@ -8,7 +8,7 @@ async function main(): Promise<void> {
   const envConfig = resolveLandingZoneConfigFromEnv();
   const config = envConfig ?? {
     bucket: "dns-hole-data-landing",
-    prefix: "rail/",
+    prefix: "/rail/",
     ...(process.env.GCS_KEY_FILE?.trim()
       ? { keyFilename: process.env.GCS_KEY_FILE.trim() }
       : {}),

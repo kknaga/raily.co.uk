@@ -25,6 +25,7 @@ import {
   type DayCadenceSummary,
 } from "@/lib/rail/cadence";
 import { getCutoffDateStr, sqlExcludedTocs, type TimeWindow } from "./leaderboards";
+import { getPlannedServicesForJourneyDate } from "./planned-timetables";
 import { resolveDisplayRunStatus } from "./profiles";
 
 export interface JourneyStationRef {
@@ -102,6 +103,7 @@ export interface JourneyLookupResult {
   to: JourneyStationRef;
   date: string | null;
   mode: "day" | "window";
+  scheduleSource: "live" | "planned";
   todayUk: string;
   nowIso: string;
   window: TimeWindow;
@@ -796,8 +798,33 @@ async function loadJourneyLookup(
     // Graceful empty fallback if DB is unreachable or unseeded
   }
 
+  let scheduleSource: "live" | "planned" = "live";
+  if (
+    effectiveMode === "day" &&
+    effectiveDate &&
+    effectiveDate > today &&
+    services.length === 0
+  ) {
+    const planned = await getPlannedServicesForJourneyDate({
+      fromTiploc: fromResolved.tiploc,
+      toTiploc: toResolved.tiploc,
+      fromTiplocs,
+      toTiplocs,
+      selectedDate: effectiveDate,
+    });
+    if (planned.length > 0) {
+      services.push(...planned);
+      scheduleSource = "planned";
+      if (!exactRouteSlug) {
+        exactRouteSlug = planned.find((s) => s.isExactRoute && s.routeSlug)?.routeSlug ?? null;
+      }
+    }
+  }
+
   const { summary, operators } =
-    summaryFromAll ?? summarizeJourneyServices(services);
+    scheduleSource === "planned" || !summaryFromAll
+      ? summarizeJourneyServices(services)
+      : summaryFromAll;
   const cadence =
     effectiveMode === "day" ? computeDayCadence(services) : null;
 
@@ -806,6 +833,7 @@ async function loadJourneyLookup(
     to: toRef,
     date: effectiveDate,
     mode: effectiveMode,
+    scheduleSource,
     todayUk: today,
     nowIso: now.toISOString(),
     window,

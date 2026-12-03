@@ -362,7 +362,11 @@ export default async function JourneyPage({
                 to: lookup.to.code,
                 dr: drOnly ? "1" : undefined,
               }}
-              modeLabel="Single-day direct timetable"
+              modeLabel={
+                lookup.scheduleSource === "planned"
+                  ? "Advance direct timetable (NWR Schedule)"
+                  : "Single-day direct timetable"
+              }
             />
           ) : null}
 

@@ -21,6 +21,7 @@ import {
   updateHeartbeat,
 } from "./flusher";
 import { TrainStateStore } from "./state-store";
+import { ingestLandingZoneTimetables } from "./timetable-ingestor";
 import { TimetableLandingPoller } from "./timetable-poller";
 
 const FLUSH_INTERVAL_MS = Number.parseInt(
@@ -329,6 +330,9 @@ async function run(): Promise<void> {
     timetablePoller = new TimetableLandingPoller({
       client,
       intervalMs: Number.isFinite(rawPollMs) ? rawPollMs : undefined,
+      runCycle: async () => {
+        await ingestLandingZoneTimetables({ client, store });
+      },
     });
     timetablePoller.start();
     console.log(

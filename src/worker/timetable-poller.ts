@@ -19,19 +19,20 @@ export interface TimetableLandingPollerOptions {
   intervalMs?: number;
   startupDelayMs?: number;
   onDiscovered?: (obj: LandingZoneObject) => Promise<void> | void;
+  runCycle?: () => Promise<void>;
   logger?: Pick<Console, "log" | "warn" | "error">;
 }
 
 /**
- * Low-frequency read-only poller skeleton for the GCS timetable landing zone.
- * Tracks seen (name, generation) pairs in memory and logs discoveries without
- * parsing file payloads until real samples have been validated.
+ * Low-frequency read-only poller for the GCS timetable landing zone.
+ * Tracks seen (name, generation) pairs in memory or runs a custom ingestion cycle.
  */
 export class TimetableLandingPoller {
   readonly intervalMs: number;
   private readonly startupDelayMs: number;
   private readonly client: Pick<LandingZoneClient, "listObjects">;
   private readonly onDiscovered: (obj: LandingZoneObject) => Promise<void> | void;
+  private readonly runCycle?: () => Promise<void>;
   private readonly logger: Pick<Console, "log" | "warn" | "error">;
   private readonly seenKeys = new Set<string>();
   private polling = false;
@@ -46,11 +47,12 @@ export class TimetableLandingPoller {
         ? options.startupDelayMs
         : DEFAULT_STARTUP_DELAY_MS;
     this.logger = options.logger ?? console;
+    this.runCycle = options.runCycle;
     this.onDiscovered =
       options.onDiscovered ??
       ((obj) => {
         this.logger.log(
-          `[worker:gcs] Discovered ${obj.sourceKind}: ${obj.name} (${obj.sizeBytes} bytes) — parser deferred until sample files are validated`,
+          `[worker:gcs] Discovered ${obj.sourceKind}: ${obj.name} (${obj.sizeBytes} bytes)`,
         );
       });
   }
@@ -68,6 +70,10 @@ export class TimetableLandingPoller {
     }
     this.polling = true;
     try {
+      if (this.runCycle) {
+        await this.runCycle();
+        return { totalListed: 0, newlyDiscovered: [] };
+      }
       const objects = await this.client.listObjects();
       const newlyDiscovered: LandingZoneObject[] = [];
       for (const obj of objects) {

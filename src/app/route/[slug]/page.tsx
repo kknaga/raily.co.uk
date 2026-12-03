@@ -79,6 +79,7 @@ export default async function RouteProfilePage({
     todayUk,
     nowIso,
     latestActiveDate,
+    scheduleSource,
     cadence,
     summary,
     topReasons,
@@ -283,7 +284,11 @@ export default async function RouteProfilePage({
           selectedDate={scheduleDate}
           todayUk={todayUk}
           preservedParams={{ window }}
-          modeLabel="Single-day timetable"
+          modeLabel={
+            scheduleSource === "planned"
+              ? "Advance timetable (NWR Schedule)"
+              : "Single-day timetable"
+          }
         />
         <RouteRunsExplorer
           key={scheduleDate}

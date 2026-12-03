@@ -1,5 +1,6 @@
 import {
   boolean,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -365,7 +366,97 @@ export const workerHeartbeats = pgTable("worker_heartbeats", {
     .defaultNow(),
 });
 
+export const timetableIngestLog = pgTable("timetable_ingest_log", {
+  objectName: text("object_name").primaryKey(),
+  generation: text("generation").notNull(),
+  sourceKind: text("source_kind").notNull(),
+  fileSequence: integer("file_sequence"),
+  recordsProcessed: integer("records_processed").notNull().default(0),
+  ingestedAt: timestamp("ingested_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const plannedSchedules = pgTable(
+  "planned_schedules",
+  {
+    uid: text("uid").notNull(),
+    startDate: text("start_date").notNull(), // YYYY-MM-DD
+    stpIndicator: text("stp_indicator").notNull(), // P | O | N | C
+    endDate: text("end_date").notNull(), // YYYY-MM-DD
+    daysMask: text("days_mask").notNull(), // 7-char Mon-Sun bitmask
+    bankHolidayRunning: text("bank_holiday_running"),
+    headcode: text("headcode"),
+    tocCode: text("toc_code"),
+    trainCategory: text("train_category"),
+    originTiploc: text("origin_tiploc"),
+    destTiploc: text("dest_tiploc"),
+    routeId: integer("route_id").references(() => routes.id, {
+      onDelete: "set null",
+    }),
+    depTimeHhmm: text("dep_time_hhmm"),
+    arrTimeHhmm: text("arr_time_hhmm"),
+    durationMin: integer("duration_min"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.uid, table.startDate, table.stpIndicator],
+    }),
+    index("planned_schedules_route_dates_idx").on(
+      table.routeId,
+      table.startDate,
+      table.endDate,
+    ),
+    index("planned_schedules_uid_stp_idx").on(
+      table.uid,
+      table.stpIndicator,
+      table.startDate,
+      table.endDate,
+    ),
+    index("planned_schedules_end_date_idx").on(table.endDate),
+  ],
+);
+
+export const plannedScheduleStops = pgTable(
+  "planned_schedule_stops",
+  {
+    uid: text("uid").notNull(),
+    startDate: text("start_date").notNull(),
+    stpIndicator: text("stp_indicator").notNull(),
+    stopSeq: integer("stop_seq").notNull(),
+    tiploc: text("tiploc").notNull(),
+    arrHhmm: text("arr_hhmm"),
+    depHhmm: text("dep_hhmm"),
+    platform: text("platform"),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.uid, table.startDate, table.stpIndicator, table.stopSeq],
+    }),
+    foreignKey({
+      columns: [table.uid, table.startDate, table.stpIndicator],
+      foreignColumns: [
+        plannedSchedules.uid,
+        plannedSchedules.startDate,
+        plannedSchedules.stpIndicator,
+      ],
+      name: "planned_schedule_stops_schedule_fk",
+    }).onDelete("cascade"),
+    index("planned_schedule_stops_tiploc_idx").on(
+      table.tiploc,
+      table.uid,
+      table.startDate,
+      table.stpIndicator,
+    ),
+  ],
+);
+
 export type RouteRow = typeof routes.$inferSelect;
 export type ServiceRunRow = typeof serviceRuns.$inferSelect;
 export type ServiceStopRow = typeof serviceStops.$inferSelect;
 export type ConsistAllocationRow = typeof consistAllocations.$inferSelect;
+export type PlannedScheduleRow = typeof plannedSchedules.$inferSelect;
+export type PlannedScheduleStopRow = typeof plannedScheduleStops.$inferSelect;

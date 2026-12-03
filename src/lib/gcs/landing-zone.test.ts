@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   classifyLandingZoneFile,
+  extractDarwinTimetableMeta,
   resolveLandingZoneConfigFromEnv,
   type LandingZoneObject,
 } from "./landing-zone";
@@ -13,29 +14,46 @@ import {
 
 test("classifyLandingZoneFile identifies expected NWR and Darwin filenames", () => {
   assert.equal(
-    classifyLandingZoneFile("rail/CIF_ALL_FULL_DAILY_toc-full.json.gz"),
+    classifyLandingZoneFile("/rail/CIF_ALL_FULL_DAILY_toc-full.json.gz"),
     "nwr-full",
   );
   assert.equal(
-    classifyLandingZoneFile("rail/CIF_ALL_UPDATE_DAILY_toc-update-mon.json.gz"),
+    classifyLandingZoneFile("/rail/CIF_ALL_UPDATE_DAILY_toc-update-wed.json.gz"),
     "nwr-update",
   );
   assert.equal(
-    classifyLandingZoneFile("rail/CIF_ALL_UPDATE_DAILY_toc-update-mon.CIF.gz"),
+    classifyLandingZoneFile("/rail/CIF_ALL_UPDATE_DAILY_toc-update-mon.CIF.gz"),
     "nwr-cif",
+  );
+  assert.equal(
+    classifyLandingZoneFile("/rail/PPTimetable/20261203020534_v8.xml.gz"),
+    "darwin-timetable",
+  );
+  assert.equal(
+    classifyLandingZoneFile("/rail/PPTimetable/20261203020534_v7.xml.gz"),
+    "darwin-timetable",
+  );
+  assert.equal(
+    classifyLandingZoneFile("/rail/PPTimetable/20261203020534_ref_v4.xml.gz"),
+    "darwin-ref",
   );
   assert.equal(
     classifyLandingZoneFile("rail/PPTimetable_20261203030000_v8.xml.gz"),
     "darwin-timetable",
   );
-  assert.equal(
-    classifyLandingZoneFile("rail/20261203030000_ref_v4.xml.gz"),
-    "darwin-ref",
+  assert.equal(classifyLandingZoneFile("/rail/Test-File-Transfer.txt"), "unknown");
+
+  assert.deepEqual(
+    extractDarwinTimetableMeta("/rail/PPTimetable/20261203020534_v8.xml.gz"),
+    { ttid: "20261203020534", version: 8 },
   );
-  assert.equal(classifyLandingZoneFile("rail/readme.txt"), "unknown");
+  assert.equal(
+    extractDarwinTimetableMeta("/rail/PPTimetable/20261203020534_ref_v4.xml.gz"),
+    null,
+  );
 });
 
-test("resolveLandingZoneConfigFromEnv normalizes prefix and defaults safely", () => {
+test("resolveLandingZoneConfigFromEnv preserves leading slash and defaults safely", () => {
   assert.equal(resolveLandingZoneConfigFromEnv({}), null);
 
   const cfg = resolveLandingZoneConfigFromEnv({
@@ -45,7 +63,7 @@ test("resolveLandingZoneConfigFromEnv normalizes prefix and defaults safely", ()
   });
   assert.deepEqual(cfg, {
     bucket: "dns-hole-data-landing",
-    prefix: "rail/",
+    prefix: "/rail/",
     keyFilename: "/etc/secrets/gcs.json",
   });
 
@@ -54,7 +72,7 @@ test("resolveLandingZoneConfigFromEnv normalizes prefix and defaults safely", ()
   });
   assert.deepEqual(defaultPrefixCfg, {
     bucket: "dns-hole-data-landing",
-    prefix: "rail/",
+    prefix: "/rail/",
   });
 });
 

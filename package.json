@@ -16,7 +16,8 @@
     "db:repair": "tsx scripts/repair-data.ts",
     "db:seed-sample": "tsx scripts/seed-sample.ts",
     "data:build-stations": "node scripts/build-stations.mjs",
-    "gcs:check": "tsx scripts/check-gcs.ts"
+    "gcs:check": "tsx scripts/check-gcs.ts",
+    "timetables:ingest": "tsx scripts/ingest-timetables.ts"
   },
   "dependencies": {
     "@google-cloud/storage": "^9.0.0",

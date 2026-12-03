@@ -20,6 +20,10 @@ import {
   type DayCadenceSummary,
 } from "@/lib/rail/cadence";
 import {
+  getPlannedRunsForRouteDate,
+  getPlannedTrainFallback,
+} from "./planned-timetables";
+import {
   isPlausibleFormation,
   isPlausibleSeatCount,
 } from "@/lib/rail/consist-validation";
@@ -107,6 +111,7 @@ export interface RouteProfileData {
   todayUk: string;
   nowIso: string;
   latestActiveDate: string | null;
+  scheduleSource: "live" | "planned";
   cadence: DayCadenceSummary;
   summary: {
     totalRuns: number;
@@ -425,7 +430,19 @@ export async function getRouteProfile(
       };
     });
 
-    const cadence = computeDayCadence(mappedRuns);
+    let finalRuns = mappedRuns;
+    let scheduleSource: "live" | "planned" = "live";
+    if (selectedDate > today && finalRuns.length === 0) {
+      const plannedRuns = await getPlannedRunsForRouteDate(route.id, selectedDate);
+      if (plannedRuns.length > 0) {
+        finalRuns = plannedRuns;
+        scheduleSource = "planned";
+      }
+    }
+
+    const effectiveTocCode =
+      tocCode !== "UNK" ? tocCode : (finalRuns[0]?.tocCode ?? "UNK");
+    const cadence = computeDayCadence(finalRuns);
 
     return {
       route: {
@@ -443,13 +460,14 @@ export async function getRouteProfile(
         !isCircular && reverseRouteSlug && reverseRouteSlug !== route.slug
           ? reverseRouteSlug
           : null,
-      primaryOperator: resolveOperator(tocCode),
+      primaryOperator: resolveOperator(effectiveTocCode),
       scheduleDate: selectedDate,
       todayUk: today,
       nowIso: now.toISOString(),
       latestActiveDate: agg?.latest_active_date
         ? String(agg.latest_active_date)
         : null,
+      scheduleSource,
       cadence,
       summary: {
         totalRuns,
@@ -488,7 +506,7 @@ export async function getRouteProfile(
         occurrences: r.occurrences,
         sharePct: Number(((r.occurrences / reasonTotal) * 100).toFixed(1)),
       })),
-      recentRuns: mappedRuns,
+      recentRuns: finalRuns,
     };
   } catch {
     return null;
@@ -647,9 +665,26 @@ export async function getTrainProfile(
         .orderBy(desc(serviceRuns.serviceDate))
         .limit(1);
       targetRun = byUid[0];
+
+      if (!targetRun) {
+        const futureByUid = await db
+          .select()
+          .from(serviceRuns)
+          .where(
+            and(
+              eq(serviceRuns.uid, cleanId),
+              sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
+            ),
+          )
+          .orderBy(serviceRuns.serviceDate)
+          .limit(1);
+        targetRun = futureByUid[0];
+      }
     }
 
-    if (!targetRun) return null;
+    if (!targetRun) {
+      return await getPlannedTrainFallback(cleanId);
+    }
 
     const [routeRows, stopRows, consistRows, historyRows, peerRows] =
       await Promise.all([

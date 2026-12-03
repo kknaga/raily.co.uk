@@ -33,17 +33,29 @@ export interface LandingZoneClient {
 }
 
 function normalizePrefix(raw: string | undefined): string {
-  const trimmed = (raw ?? "rail/").trim().replace(/^\/+/, "");
+  const trimmed = (raw ?? "/rail/").trim();
   if (!trimmed) return "";
   return trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
 }
 
+export function extractDarwinTimetableMeta(
+  objectName: string,
+): { ttid: string; version: number } | null {
+  const basename = objectName.split("/").pop() ?? objectName;
+  const match = /^(?:PPTimetable_)?(\d{14})_v(\d+)\.xml\.gz$/i.exec(basename);
+  if (!match) return null;
+  const version = Number.parseInt(match[2], 10);
+  if (!Number.isFinite(version)) return null;
+  return { ttid: match[1], version };
+}
+
 /**
- * Classifies a landing-zone object by filename pattern without reading its contents.
+ * Classifies a landing-zone object by path/filename pattern without reading its contents.
  */
 export function classifyLandingZoneFile(
   objectName: string,
 ): LandingZoneSourceKind {
+  const lowerPath = objectName.toLowerCase();
   const basename = objectName.split("/").pop() ?? objectName;
   const lower = basename.toLowerCase();
 
@@ -56,11 +68,14 @@ export function classifyLandingZoneFile(
   if (lower.endsWith(".cif.gz")) {
     return "nwr-cif";
   }
-  if (lower.startsWith("pptimetable_") && lower.endsWith(".xml.gz")) {
-    return "darwin-timetable";
-  }
   if (lower.includes("_ref_v") && lower.endsWith(".xml.gz")) {
     return "darwin-ref";
+  }
+  if (
+    (lowerPath.includes("/pptimetable/") || lower.startsWith("pptimetable_")) &&
+    /_v\d+\.xml\.gz$/i.test(lower)
+  ) {
+    return "darwin-timetable";
   }
   return "unknown";
 }
