@@ -4,7 +4,7 @@ import { buildSocialMetadata } from "@/lib/seo";
 
 const PRIVACY_TITLE = "Privacy Policy";
 const PRIVACY_DESCRIPTION =
-  "Privacy Policy for raily.co.uk covering public UK rail statistics, browser storage, cookies, and Google AdSense advertising.";
+  "Privacy Policy for raily.co.uk covering public UK rail statistics, browser storage, cookies, analytics, and Google AdSense advertising.";
 
 export const metadata: Metadata = {
   title: PRIVACY_TITLE,
@@ -26,7 +26,7 @@ export default function PrivacyPolicyPage() {
           Privacy Policy
         </h1>
         <p className="text-sm text-[var(--text-muted)]">
-          Effective date: November 27, 2026
+          Effective date: December 4, 2026
         </p>
       </header>
 
@@ -52,9 +52,16 @@ export default function PrivacyPolicyPage() {
       </section>
 
       <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">3. Advertising &amp; Cookies</h2>
+        <h2 className="font-serif text-xl font-semibold">
+          3. Analytics, Advertising &amp; Cookies
+        </h2>
         <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
-          We use <strong className="text-[var(--text-primary)]">Google AdSense</strong>{" "}
+          We use{" "}
+          <strong className="text-[var(--text-primary)]">
+            Google Tag Manager
+          </strong>{" "}
+          for site measurement and{" "}
+          <strong className="text-[var(--text-primary)]">Google AdSense</strong>{" "}
           (and authorized Google advertising partners) to serve advertisements
           on raily.co.uk.
         </p>

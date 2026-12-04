@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Source_Serif_4 } from "next/font/google";
+import { GoogleTagManager } from "@next/third-parties/google";
 import { PwaRegister } from "@/components/PwaRegister";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -98,6 +99,7 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const gtmId = process.env.NEXT_PUBLIC_GTM_ID?.trim() || "GTM-KX4RW85L";
   const adsenseClient = getAdSenseClient();
 
   return (
@@ -108,6 +110,9 @@ export default function RootLayout({
     >
       <head>
         <meta name="color-scheme" content="light dark" />
+        {gtmId ? (
+          <link rel="preconnect" href="https://www.googletagmanager.com" />
+        ) : null}
         <script dangerouslySetInnerHTML={{ __html: FOUC_SCRIPT }} />
         {adsenseClient ? (
           <>
@@ -120,6 +125,7 @@ export default function RootLayout({
           </>
         ) : null}
       </head>
+      {gtmId ? <GoogleTagManager gtmId={gtmId} /> : null}
       <body className="flex min-h-screen flex-col">
         <PwaRegister />
         <SiteHeader />
