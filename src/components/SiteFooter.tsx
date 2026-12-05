@@ -56,6 +56,12 @@ export function SiteFooter() {
             <Link href="/privacy" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Privacy Policy
             </Link>
+            <a
+              href="mailto:contact@raily.co.uk"
+              className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0"
+            >
+              Contact
+            </a>
           </nav>
         </div>
 
