@@ -87,3 +87,5 @@ pm2 save
 
 log "Deployment complete. App listening on http://localhost:${PORT:-3007}."
 log "Check status with: pm2 status"
+
+cloudflare-purge-cache raily.co.uk "http://127.0.0.1:${PORT:-3007}/"
