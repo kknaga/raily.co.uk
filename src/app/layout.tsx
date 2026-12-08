@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Source_Serif_4 } from "next/font/google";
 import { GoogleTagManager } from "@next/third-parties/google";
 import { PwaRegister } from "@/components/PwaRegister";
+import { FeedbackWidget } from "@/components/FeedbackWidget";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { getAdSenseClient } from "@/lib/adsense";
@@ -131,6 +132,7 @@ export default function RootLayout({
         <SiteHeader />
         <main className="flex-1">{children}</main>
         <SiteFooter />
+        <FeedbackWidget site="raily" />
       </body>
     </html>
   );
