@@ -63,7 +63,9 @@ export function FeedbackWidget({
   const emailInputRef = useRef<HTMLInputElement>(null);
   const autoCloseTimerRef = useRef<number | null>(null);
   const closingRef = useRef(false);
+  const pendingOpenRef = useRef(false);
 
+  const [dialogMounted, setDialogMounted] = useState(false);
   const [sentiment, setSentiment] = useState<Sentiment>(null);
   const [message, setMessage] = useState('');
   const [showEmail, setShowEmail] = useState(false);
@@ -127,6 +129,11 @@ export function FeedbackWidget({
   }, [clearAutoClose]);
 
   const openDialog = useCallback(() => {
+    if (!dialogMounted) {
+      pendingOpenRef.current = true;
+      setDialogMounted(true);
+      return;
+    }
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (dialog.open) {
@@ -135,7 +142,18 @@ export function FeedbackWidget({
     }
     resetForm();
     dialog.showModal();
-  }, [resetForm]);
+  }, [dialogMounted, resetForm]);
+
+  useEffect(() => {
+    if (!dialogMounted || !pendingOpenRef.current) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    pendingOpenRef.current = false;
+    resetForm();
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+  }, [dialogMounted, resetForm]);
 
   useEffect(() => {
     return () => clearAutoClose();
@@ -143,7 +161,7 @@ export function FeedbackWidget({
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
+    if (!dialogMounted || !dialog) return;
 
     const handleCancel = (e: Event) => {
       e.preventDefault();
@@ -184,7 +202,7 @@ export function FeedbackWidget({
       dialog.removeEventListener('cancel', handleCancel);
       cleanupPointerDismiss?.();
     };
-  }, [closeDialog]);
+  }, [dialogMounted, closeDialog]);
 
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = e.target.value;
@@ -293,7 +311,7 @@ export function FeedbackWidget({
   };
 
   return (
-    <>
+    <div data-nosnippet>
       <button
         type="button"
         onClick={openDialog}
@@ -315,16 +333,17 @@ export function FeedbackWidget({
         <span className="fb-trigger-label">Feedback</span>
       </button>
 
-      <dialog
-        ref={dialogRef}
-        className="fb-dialog"
-        aria-labelledby={headingId}
-        {...({ closedby: 'any' } as Record<string, string>)}
-      >
-        <div className="fb-header">
-          <h1 id={headingId} className="fb-title">
-            Quick feedback
-          </h1>
+      {dialogMounted && (
+        <dialog
+          ref={dialogRef}
+          className="fb-dialog"
+          aria-labelledby={headingId}
+          {...({ closedby: 'any' } as Record<string, string>)}
+        >
+          <div className="fb-header">
+            <p id={headingId} className="fb-title">
+              Quick feedback
+            </p>
           <button
             type="button"
             onClick={() => void closeDialog()}
@@ -525,8 +544,9 @@ export function FeedbackWidget({
             </div>
           </form>
         )}
-      </dialog>
-    </>
+        </dialog>
+      )}
+    </div>
   );
 }
 
