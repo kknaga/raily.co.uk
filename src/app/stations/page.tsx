@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { permanentRedirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -11,5 +11,5 @@ export default async function StationsRedirectPage({
   const sp = new URLSearchParams({ tab: "stations" });
   if (window) sp.set("window", window);
   if (q?.trim()) sp.set("q", q.trim());
-  redirect(`/reliability?${sp.toString()}`);
+  permanentRedirect(`/reliability?${sp.toString()}`);
 }

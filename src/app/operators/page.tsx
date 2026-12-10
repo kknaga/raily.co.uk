@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { permanentRedirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -10,5 +10,5 @@ export default async function OperatorsRedirectPage({
   const { window } = await searchParams;
   const sp = new URLSearchParams({ tab: "operators" });
   if (window) sp.set("window", window);
-  redirect(`/reliability?${sp.toString()}`);
+  permanentRedirect(`/reliability?${sp.toString()}`);
 }

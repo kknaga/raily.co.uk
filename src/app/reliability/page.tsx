@@ -30,12 +30,12 @@ export async function generateMetadata({
 }: {
   searchParams: Promise<{ tab?: string; sort?: string; window?: string; q?: string }>;
 }): Promise<Metadata> {
-  const { tab, sort, window: rawWindow, q } = await searchParams;
-  const hasParams = Boolean(tab || sort || rawWindow || q);
+  const { window: rawWindow, q } = await searchParams;
+  const shouldNoindex = Boolean(rawWindow || q?.trim());
   return {
     title: RELIABILITY_TITLE,
     description: RELIABILITY_DESCRIPTION,
-    ...(hasParams ? { robots: { index: false, follow: true } } : {}),
+    ...(shouldNoindex ? { robots: { index: false, follow: true } } : {}),
     alternates: { canonical: "/reliability" },
     ...buildSocialMetadata({
       title: RELIABILITY_TITLE,
