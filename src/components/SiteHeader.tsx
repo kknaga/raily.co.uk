@@ -3,64 +3,58 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Dices, Menu, Route, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { RailyLogo } from "./RailyLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
-const NAV_ITEMS: Array<{ href: string; label: string; isFun?: boolean }> = [
-  { href: "/delays", label: "Delays" },
-  { href: "/cancellations", label: "Cancellations" },
-  { href: "/delay-repay", label: "Delay Repay" },
-  { href: "/operators", label: "Operators" },
-  { href: "/journeys", label: "Journeys" },
-  { href: "/trains", label: "Trains" },
-  { href: "/crowding", label: "Crowding" },
-  { href: "/stations", label: "Stations" },
-  { href: "/random-ride", label: "Random Ride", isFun: true },
-];
-
-const DRAWER_GROUPS: Array<{
-  title: string;
-  items: Array<{ href: string; label: string; isFun?: boolean }>;
+const NAV_ITEMS: Array<{
+  href: string;
+  label: string;
+  matchPrefixes: string[];
 }> = [
   {
-    title: "Check & Alerts",
-    items: [
-      { href: "/", label: "Home" },
-      { href: "/journey", label: "Journey & Delay Repay" },
-      { href: "/delays", label: "Delays" },
-      { href: "/cancellations", label: "Cancellations" },
-      { href: "/delay-repay", label: "Delay Repay" },
-      { href: "/punctuality", label: "Punctuality" },
-    ],
+    href: "/",
+    label: "Departures",
+    matchPrefixes: ["/", "/station/", "/journey", "/route/", "/train/"],
   },
   {
-    title: "Explore Network",
-    items: [
-      { href: "/punctuality", label: "Punctuality" },
-      { href: "/operators", label: "Operators" },
-      { href: "/stations", label: "Stations" },
-      { href: "/journeys", label: "Journeys" },
-      { href: "/trains", label: "Fleet & Trains" },
-      { href: "/crowding", label: "Live Crowding" },
-    ],
+    href: "/delay-repay",
+    label: "Delay Repay",
+    matchPrefixes: ["/delay-repay"],
   },
   {
-    title: "Fun",
-    items: [{ href: "/random-ride", label: "Random Ride", isFun: true }],
+    href: "/reliability",
+    label: "Reliability",
+    matchPrefixes: ["/reliability", "/operator/"],
   },
   {
-    title: "About",
-    items: [
-      { href: "/about", label: "Methodology & Licences" },
-      { href: "/privacy", label: "Privacy Policy" },
-    ],
+    href: "/trains",
+    label: "Trains",
+    matchPrefixes: ["/trains", "/train-class/"],
   },
 ];
 
-function isRouteActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
+const SECONDARY_LINKS: Array<{ href: string; label: string }> = [
+  { href: "/about", label: "About" },
+  { href: "/privacy", label: "Privacy" },
+];
+
+function isNavItemActive(
+  pathname: string,
+  item: (typeof NAV_ITEMS)[number],
+): boolean {
+  for (const prefix of item.matchPrefixes) {
+    if (prefix === "/") {
+      if (pathname === "/") return true;
+      continue;
+    }
+    if (prefix.endsWith("/")) {
+      if (pathname.startsWith(prefix)) return true;
+    } else if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function SiteHeader() {
@@ -157,46 +151,13 @@ export function SiteHeader() {
   }, [pathname]);
 
   return (
-    <>
-      <div className="border-b border-white/10 bg-[#14181F] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)] text-[#E6E2D8] dark:bg-[#090B0F]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-1.5 text-[11px] leading-tight sm:px-6">
-          <p className="min-w-0 truncate text-[#C9CFD8]">
-            <span className="font-medium text-[#F2EFE9]">
-              Independent UK rail performance archive
-            </span>
-            <span className="hidden md:inline">
-              {" "}
-              · Live National Rail Darwin &amp; Network Rail Consist data
-            </span>
-          </p>
-          <nav
-            aria-label="About and methodology"
-            className="flex shrink-0 items-center gap-3 font-medium text-[#D6DCE5]"
-          >
-            <Link
-              href="/about"
-              className="transition-colors hover:text-white hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              About
-            </Link>
-            <span aria-hidden="true" className="h-2.5 w-px bg-white/20" />
-            <Link
-              href="/about#methodology"
-              className="transition-colors hover:text-white hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              Methodology
-            </Link>
-          </nav>
-        </div>
-      </div>
-
-      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
+    <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)]">
       <div className="rail-stripe" aria-hidden="true" />
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-14 sm:gap-4 sm:px-6">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-6">
           <Link
             href="/"
-            aria-label="raily.co.uk — Home"
+            aria-label="raily.co.uk"
             aria-current={pathname === "/" ? "page" : undefined}
             className="inline-flex shrink-0 items-center rounded-[2px] py-0.5 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
           >
@@ -204,33 +165,28 @@ export function SiteHeader() {
               variant="full"
               size="md"
               decorative
-              className="h-7 w-auto sm:h-7"
+              className="h-7 w-auto"
             />
           </Link>
 
           <nav
             aria-label="Primary"
-            className="hidden items-center gap-0.5 lg:flex"
+            className="hidden items-center gap-1 lg:flex"
           >
             {NAV_ITEMS.map((item) => {
-              const active = isRouteActive(pathname, item.href);
+              const active = isNavItemActive(pathname, item);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-4 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                  className={`inline-flex items-center whitespace-nowrap border-b-2 px-3 py-4 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
                     active
                       ? "border-[var(--signal-crimson)] font-semibold text-[var(--text-primary)]"
-                      : item.isFun
-                        ? "border-transparent font-medium text-[var(--rail-blue)] hover:border-[var(--rail-blue)]/40"
-                        : "border-transparent font-medium text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
+                      : "border-transparent font-medium text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  {item.isFun ? (
-                    <Dices className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  ) : null}
-                  <span>{item.label}</span>
+                  {item.label}
                 </Link>
               );
             })}
@@ -282,7 +238,7 @@ export function SiteHeader() {
               <Link
                 href="/"
                 onClick={() => dialogRef.current?.close()}
-                aria-label="raily.co.uk — Home"
+                aria-label="raily.co.uk"
                 className="inline-flex items-center rounded-[2px] py-0.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
               >
                 <RailyLogo variant="full" size="sm" decorative />
@@ -298,67 +254,56 @@ export function SiteHeader() {
               </button>
             </div>
 
-            <div className="space-y-5 overflow-y-auto px-4 py-4">
-              <Link
-                href="/journey"
-                onClick={() => dialogRef.current?.close()}
-                aria-current={
-                  isRouteActive(pathname, "/journey") ? "page" : undefined
-                }
-                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[3px] bg-[var(--rail-blue)] px-4 text-sm font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
-              >
-                <Route className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Check a Journey</span>
-              </Link>
+            <div className="space-y-4 overflow-y-auto px-4 py-4">
+              <ul className="space-y-1">
+                {NAV_ITEMS.map((item) => {
+                  const active = isNavItemActive(pathname, item);
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={() => dialogRef.current?.close()}
+                        aria-current={active ? "page" : undefined}
+                        className={`flex min-h-11 items-center justify-between gap-3 rounded-[3px] px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                          active
+                            ? "border-l-2 border-l-[var(--signal-crimson)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]"
+                            : "font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
 
-              {DRAWER_GROUPS.map((group) => (
-                <div key={group.title} className="space-y-1">
-                  <p className="editorial-kicker px-2 pb-1">
-                    {group.title}
-                  </p>
-                  <ul className="space-y-1">
-                    {group.items.map((item) => {
-                      const active = isRouteActive(pathname, item.href);
-                      return (
-                        <li key={item.href}>
-                          <Link
-                            href={item.href}
-                            onClick={() => dialogRef.current?.close()}
-                            aria-current={active ? "page" : undefined}
-                            className={`flex min-h-11 items-center justify-between gap-3 rounded-[3px] px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
-                              active
-                                ? "border-l-2 border-l-[var(--signal-crimson)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]"
-                                : item.isFun
-                                  ? "font-semibold text-[var(--rail-blue)] hover:bg-[var(--rail-blue-tint)]"
-                                  : "font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-                            }`}
-                          >
-                            <span className="inline-flex items-center gap-2">
-                              {item.isFun ? (
-                                <Dices
-                                  className="h-4 w-4 shrink-0"
-                                  aria-hidden="true"
-                                />
-                              ) : null}
-                              <span>{item.label}</span>
-                            </span>
-                            {active ? (
-                              <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                                Current
-                              </span>
-                            ) : null}
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
+              <div className="border-t border-[var(--border-subtle)] pt-3">
+                <ul className="space-y-1">
+                  {SECONDARY_LINKS.map((item) => {
+                    const active = pathname === item.href;
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          onClick={() => dialogRef.current?.close()}
+                          aria-current={active ? "page" : undefined}
+                          className={`flex min-h-11 items-center rounded-[3px] px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                            active
+                              ? "border-l-2 border-l-[var(--signal-crimson)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]"
+                              : "font-medium text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {item.label}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             </div>
           </nav>
         </div>
       </dialog>
     </header>
-    </>
   );
 }

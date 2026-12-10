@@ -27,6 +27,8 @@ import {
 import { getCutoffDateStr, sqlExcludedTocs, type TimeWindow } from "./leaderboards";
 import { getPlannedServicesForJourneyDate } from "./planned-timetables";
 import { resolveDisplayRunStatus } from "./profiles";
+import { getUidEnrichmentMap } from "./board";
+import { classifyFormationDelta, type FormationDeltaStatus } from "@/lib/rail/intelligence";
 
 export interface JourneyStationRef {
   code: string;
@@ -66,6 +68,13 @@ export interface JourneyServiceRow {
   trainClass: string | null;
   carriageCount: number | null;
   totalSeats: number | null;
+  usualCarriages?: number | null;
+  carriageSamples?: number;
+  formationDelta?: FormationDeltaStatus | null;
+  uidPpmPct?: number | null;
+  uidAvgDelayMin?: number | null;
+  uidEvaluatedRuns?: number;
+  depPlatformSource?: "live" | "scheduled" | null;
   status: string;
   isFuture?: boolean;
 }
@@ -802,7 +811,7 @@ async function loadJourneyLookup(
   if (
     effectiveMode === "day" &&
     effectiveDate &&
-    effectiveDate > today &&
+    effectiveDate >= today &&
     services.length === 0
   ) {
     const planned = await getPlannedServicesForJourneyDate({
@@ -818,6 +827,36 @@ async function loadJourneyLookup(
       if (!exactRouteSlug) {
         exactRouteSlug = planned.find((s) => s.isExactRoute && s.routeSlug)?.routeSlug ?? null;
       }
+    }
+  }
+
+  if (services.length > 0) {
+    const enrichmentMap = await getUidEnrichmentMap({
+      uids: services.map((s) => s.uid),
+      beforeDate: effectiveDate ?? today,
+      stationTiplocs: fromTiplocs,
+    });
+    for (const s of services) {
+      const info = enrichmentMap.get(s.uid);
+      if (!s.depPlatform && info?.scheduledPlatform) {
+        s.depPlatform = info.scheduledPlatform;
+        s.depPlatformSource = "scheduled";
+      } else if (s.depPlatform) {
+        s.depPlatformSource = scheduleSource === "planned" ? "scheduled" : "live";
+      } else {
+        s.depPlatformSource = null;
+      }
+      const delta = classifyFormationDelta(
+        s.carriageCount,
+        info?.usualCarriages ?? null,
+        info?.carriageSamples ?? 0,
+      );
+      s.usualCarriages = info?.usualCarriages ?? null;
+      s.carriageSamples = info?.carriageSamples ?? 0;
+      s.formationDelta = delta?.status ?? null;
+      s.uidPpmPct = info?.ppmPct ?? null;
+      s.uidAvgDelayMin = info?.avgDelayMin ?? null;
+      s.uidEvaluatedRuns = info?.evaluatedRuns ?? 0;
     }
   }
 

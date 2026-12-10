@@ -186,3 +186,77 @@ export function LoadingBar({ pct }: { pct: number }) {
     </div>
   );
 }
+
+export function FormationBadge({
+  carriageCount,
+  usualCarriages,
+  delta,
+}: {
+  carriageCount: number | null | undefined;
+  usualCarriages?: number | null;
+  delta?: "short" | "strengthened" | "normal" | null;
+}) {
+  if (carriageCount == null || carriageCount <= 0) {
+    return null;
+  }
+
+  if (delta === "short" && usualCarriages != null && usualCarriages > carriageCount) {
+    return (
+      <span
+        title={`Short-formed: ${carriageCount} carriages (30-day median: ${usualCarriages})`}
+        className="inline-flex items-center rounded-[2px] border border-[var(--signal-amber)]/35 bg-[var(--signal-amber-tint)] px-1.5 py-0.5 text-[11px] font-semibold tracking-tight text-[var(--signal-amber)] tabular-nums"
+      >
+        Short {carriageCount}/{usualCarriages}
+      </span>
+    );
+  }
+
+  if (delta === "strengthened" && usualCarriages != null && carriageCount > usualCarriages) {
+    return (
+      <span
+        title={`Strengthened: ${carriageCount} carriages (30-day median: ${usualCarriages})`}
+        className="inline-flex items-center rounded-[2px] border border-[var(--rail-blue)]/30 bg-[var(--rail-blue-tint)] px-1.5 py-0.5 text-[11px] font-semibold tracking-tight text-[var(--rail-blue)] tabular-nums"
+      >
+        {carriageCount}/{usualCarriages} cars
+      </span>
+    );
+  }
+
+  return (
+    <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+      {carriageCount} {carriageCount === 1 ? "car" : "cars"}
+    </span>
+  );
+}
+
+export function PlatformTag({
+  platform,
+  source,
+}: {
+  platform: string | null | undefined;
+  source?: "live" | "scheduled" | null;
+}) {
+  if (!platform) {
+    return <span className="font-mono text-xs text-[var(--text-muted)]">-</span>;
+  }
+
+  if (source === "scheduled") {
+    return (
+      <span
+        title="Scheduled timetable platform (awaiting live confirmation)"
+        className="font-mono text-xs text-[var(--text-muted)]"
+      >
+        Sched. {platform}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      title={source === "live" ? "Live platform" : undefined}
+      className="font-mono text-xs font-semibold text-[var(--text-primary)]"
+    >
+      {platform}
+    </span>
+  );
+}

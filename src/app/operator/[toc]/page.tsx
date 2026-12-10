@@ -79,15 +79,14 @@ export default async function OperatorProfilePage({
             <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
               {operator.name}
             </h1>
-            <p className="text-sm text-[var(--text-muted)]">
-              Punctuality, cancellation rates, and route performance.{" "}
+            <p className="text-xs text-[var(--text-muted)]">
               <a
                 href={operator.claimUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="font-medium text-[var(--rail-blue)] hover:underline"
               >
-                Official {operator.compensationScheme} portal →
+                {operator.compensationScheme} portal →
               </a>
             </p>
           </div>
@@ -101,15 +100,9 @@ export default async function OperatorProfilePage({
       </div>
 
       {operator.code === "XR" ? (
-        <div className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
-          <strong className="text-[var(--text-primary)]">
-            Feed coverage note:
-          </strong>{" "}
-          Through-services (Paddington–Shenfield and Abbey Wood–Reading /
-          Heathrow) are captured in full, whereas core-only Paddington ↔ Abbey
-          Wood shuttles run on TfL CBTC signalling and have partial schedule
-          publication in National Rail Darwin PushPort compared with official
-          ORR totals.
+        <div className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-3 text-xs text-[var(--text-muted)]">
+          <strong className="text-[var(--text-primary)]">Coverage note:</strong>{" "}
+          Core-only Paddington–Abbey Wood shuttles on TfL CBTC have partial Darwin PushPort publication compared with ORR totals.
         </div>
       ) : null}
 

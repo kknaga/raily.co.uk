@@ -17,8 +17,10 @@ import {
   formatTimeHm,
   trainClassToSlug,
 } from "@/lib/format";
+import { getUidEnrichmentMap } from "@/lib/queries/board";
 import { getTrainProfile } from "@/lib/queries/profiles";
 import { formatMinutesUntil, formatUkDateShort } from "@/lib/rail/cadence";
+import { classifyFormationDelta } from "@/lib/rail/intelligence";
 import { getTodayUkDateStr, isFutureService } from "@/lib/rail/operators";
 import { buildSocialMetadata } from "@/lib/seo";
 
@@ -65,6 +67,17 @@ export default async function TrainProfilePage({
     historySummary,
     routeTimetable,
   } = profile;
+
+  const uidMap = await getUidEnrichmentMap({
+    uids: [profile.uid],
+    beforeDate: latestRun.serviceDate,
+  });
+  const uidInfo = uidMap.get(profile.uid);
+  const formationDelta = classifyFormationDelta(
+    latestRun.carriageCount,
+    uidInfo?.usualCarriages ?? null,
+    uidInfo?.carriageSamples ?? 0,
+  );
 
   const todayUk = routeTimetable?.todayUk ?? getTodayUkDateStr();
   const isPastRun = latestRun.serviceDate < todayUk;
@@ -228,19 +241,16 @@ export default async function TrainProfilePage({
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="editorial-kicker">
-                Route Timetable &amp; Cadence ({formatUkDateShort(routeTimetable.date, routeTimetable.todayUk)})
-              </p>
-              <h2 className="mt-0.5 font-serif text-lg font-semibold text-[var(--text-primary)]">
-                {profile.originName} → {profile.destName}:{" "}
+              <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
+                {profile.originName} → {profile.destName} ·{" "}
                 {routeTimetable.cadence.cadenceLabel}
               </h2>
               <p className="text-xs text-[var(--text-muted)]">
-                {routeTimetable.totalOnDay} direct{" "}
-                {routeTimetable.totalOnDay === 1 ? "service" : "services"} on{" "}
-                {routeTimetable.date}
+                {formatUkDateShort(routeTimetable.date, routeTimetable.todayUk)} ({routeTimetable.date}) ·{" "}
+                {routeTimetable.totalOnDay}{" "}
+                {routeTimetable.totalOnDay === 1 ? "service" : "services"}
                 {routeTimetable.cadence.spanLabel
-                  ? ` · First – Last ${routeTimetable.cadence.spanLabel}`
+                  ? ` · ${routeTimetable.cadence.spanLabel}`
                   : ""}
                 {routeTimetable.cadence.trainsPerHour != null
                   ? ` · ~${routeTimetable.cadence.trainsPerHour}/hr`
@@ -409,11 +419,20 @@ export default async function TrainProfilePage({
               ? `${latestRun.carriageCount} carriages`
               : latestRun.trainClass ?? "-"
           }
-          subtext={
+          tone={formationDelta?.status === "short" ? "warn" : "default"}
+          subtext={[
+            formationDelta?.status === "short"
+              ? `Short-formed (30d median: ${formationDelta.usualCarriages})`
+              : formationDelta?.status === "strengthened"
+                ? `Strengthened (30d median: ${formationDelta.usualCarriages})`
+                : null,
             latestRun.totalSeats
-              ? `${latestRun.totalSeats.toLocaleString()} seats${latestRun.trainClass ? ` · ${latestRun.trainClass}` : ""}`
-              : latestRun.trainClass ?? "Formation details pending"
-          }
+              ? `${latestRun.totalSeats.toLocaleString()} seats`
+              : null,
+            latestRun.trainClass,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "Formation details pending"}
         />
       </section>
 

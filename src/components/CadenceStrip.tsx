@@ -55,7 +55,7 @@ export function CadenceStrip({
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
-        <p className="editorial-kicker">Typical Cadence</p>
+        <p className="text-xs font-medium text-[var(--text-muted)]">Cadence</p>
         <p className="mt-1 font-serif text-lg font-semibold text-[var(--text-primary)]">
           {cadence.cadenceLabel}
         </p>
@@ -65,8 +65,8 @@ export function CadenceStrip({
       </div>
 
       <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
-        <p className="editorial-kicker">
-          {formatUkDateShort(selectedDate, todayUk)} Trips
+        <p className="text-xs font-medium text-[var(--text-muted)]">
+          {formatUkDateShort(selectedDate, todayUk)} trips
         </p>
         <p className="metric-figure mt-1 text-lg font-semibold text-[var(--text-primary)]">
           {cadence.totalTrips} {cadence.totalTrips === 1 ? "train" : "trains"}
@@ -77,7 +77,7 @@ export function CadenceStrip({
       </div>
 
       <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
-        <p className="editorial-kicker">First – Last</p>
+        <p className="text-xs font-medium text-[var(--text-muted)]">Service span</p>
         <p className="metric-figure mt-1 text-lg font-semibold text-[var(--text-primary)]">
           {cadence.spanLabel ?? "-"}
         </p>
@@ -87,8 +87,8 @@ export function CadenceStrip({
       </div>
 
       <div className="rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] px-4 py-3">
-        <p className="editorial-kicker">
-          {isToday ? "Next Departure" : "Timetable View"}
+        <p className="text-xs font-medium text-[var(--text-muted)]">
+          {isToday ? "Next departure" : "View"}
         </p>
         {isToday && nextTrain ? (
           <>

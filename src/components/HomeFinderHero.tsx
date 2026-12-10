@@ -12,7 +12,6 @@ import {
   Route,
 } from "lucide-react";
 import { offsetUkDateStr } from "@/lib/rail/operators";
-import { RailTrackGlyph, StationBoardGlyph } from "./RailMotif";
 import { StationCombobox, type StationOption } from "./StationCombobox";
 
 export interface HomePopularJourney {
@@ -26,7 +25,7 @@ function getLondonDateString(offsetDays = 0): string {
   return offsetUkDateStr(offsetDays);
 }
 
-async function resolveFirstStationMatch(
+export async function resolveFirstStationMatch(
   query: string,
 ): Promise<StationOption | null> {
   const trimmed = query.trim();
@@ -50,9 +49,9 @@ export function JourneyFinderForm({
   initialDelayRepayOnly = false,
   popularJourneys = [],
   popularStations = [],
-  heading = "Check a Journey & Delay Repay",
-  subtitle = "Check live departures, route cadence, arrival delays, and Delay Repay eligibility between any two stations.",
-  submitLabel = "Check journey & timetable",
+  heading = "Journey Lookup",
+  subtitle = "",
+  submitLabel = "View trains",
   variant = "hero",
 }: {
   initialFrom?: StationOption | null;
@@ -162,25 +161,23 @@ export function JourneyFinderForm({
       }`}
     >
       <div className="space-y-4">
-        <div className="flex items-start justify-between gap-3">
+        {heading || subtitle ? (
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <RailTrackGlyph className="h-2.5 w-6 text-[var(--rail-blue)]" />
-              <span className="editorial-kicker">Journey &amp; Delay Repay</span>
-            </div>
-            <h2
-              id={headingId}
-              className="font-serif text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl"
-            >
-              {heading}
-            </h2>
+            {heading ? (
+              <h2
+                id={headingId}
+                className="font-serif text-lg font-semibold tracking-tight text-[var(--text-primary)]"
+              >
+                {heading}
+              </h2>
+            ) : null}
             {subtitle ? (
               <p className="text-xs leading-relaxed text-[var(--text-muted)]">
                 {subtitle}
               </p>
             ) : null}
           </div>
-        </div>
+        ) : null}
 
         <form
           action="/journey"
@@ -392,9 +389,9 @@ export function StationQuickJumpForm({
   initialStation = null,
   initialQuery = "",
   popularStations = [],
-  heading = "Check a Station",
-  subtitle = "Inspect daily calling trains, average delays, cancellations, and live departures at any GB station.",
-  submitLabel = "View station performance",
+  heading = "Station Board",
+  subtitle = "",
+  submitLabel = "View board",
   variant = "hero",
 }: {
   initialStation?: StationOption | null;
@@ -456,23 +453,23 @@ export function StationQuickJumpForm({
       }`}
     >
       <div className="space-y-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <StationBoardGlyph className="h-3.5 w-4 text-[var(--rail-blue)]" />
-            <span className="editorial-kicker">Station Index</span>
+        {heading || subtitle ? (
+          <div className="space-y-1">
+            {heading ? (
+              <h2
+                id={headingId}
+                className="font-serif text-lg font-semibold tracking-tight text-[var(--text-primary)]"
+              >
+                {heading}
+              </h2>
+            ) : null}
+            {subtitle ? (
+              <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                {subtitle}
+              </p>
+            ) : null}
           </div>
-          <h2
-            id={headingId}
-            className="font-serif text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl"
-          >
-            {heading}
-          </h2>
-          {subtitle ? (
-            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              {subtitle}
-            </p>
-          ) : null}
-        </div>
+        ) : null}
 
         <form
           action="/stations"
@@ -547,7 +544,7 @@ export function CollapsibleJourneyFinder({
   initialTo = null,
   initialDate = "",
   initialDelayRepayOnly = false,
-  heading = "Journey & Delay Repay Lookup",
+  heading = "Journey Lookup",
   subtitle,
 }: {
   initialFrom?: StationOption | null;

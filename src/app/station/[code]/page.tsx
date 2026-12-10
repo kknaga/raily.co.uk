@@ -1,13 +1,18 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
-import { StationCallsTable } from "@/components/ProfileTables";
+import { PinButton } from "@/components/PinButton";
+import { StationBoardExplorer } from "@/components/StationBoardExplorer";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
+import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { WindowTabs } from "@/components/WindowTabs";
+import { getStationBoard, type BoardType } from "@/lib/queries/board";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getStationProfile } from "@/lib/queries/profiles";
+import { parseDateParam } from "@/lib/rail/cadence";
 import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +22,9 @@ export async function generateMetadata({
   searchParams,
 }: {
   params: Promise<{ code: string }>;
-  searchParams: Promise<{ window?: string }>;
+  searchParams: Promise<{ type?: string; date?: string; window?: string }>;
 }): Promise<Metadata> {
-  const [{ code }, { window: rawWindow }] = await Promise.all([
+  const [{ code }, { type, date, window: rawWindow }] = await Promise.all([
     params,
     searchParams,
   ]);
@@ -27,13 +32,14 @@ export async function generateMetadata({
   if (!profile) return { title: "Station Not Found" };
 
   const codeLabel = profile.station.crs ?? profile.station.tiploc;
-  const title = `${profile.station.name} (${codeLabel}) Train Delays & Frequency`;
-  const description = `${profile.station.name} station performance: ${profile.summary.avgCallsPerDay} trains per day, ${profile.summary.avgDelayMin}m average delay, direct routes, and recent calling services.`;
+  const title = `${profile.station.name} (${codeLabel}) Live Departures & Delays`;
+  const description = `${profile.station.name} live departures, platforms, formations, ${profile.summary.avgCallsPerDay} trains/day, and ${profile.summary.avgDelayMin}m mean delay.`;
   const canonical = `/station/${codeLabel}`;
   const shouldNoindex =
-    Boolean(rawWindow) ||
+    Boolean(type || date || rawWindow) ||
     !profile.station.crs ||
     profile.summary.totalCalls === 0;
+
   return {
     title,
     description,
@@ -48,93 +54,161 @@ export default async function StationProfilePage({
   searchParams,
 }: {
   params: Promise<{ code: string }>;
-  searchParams: Promise<{ window?: string }>;
+  searchParams: Promise<{ type?: string; date?: string; window?: string }>;
 }) {
-  const [{ code }, { window: rawWindow }] = await Promise.all([
+  const [{ code }, { type, date: rawDate, window: rawWindow }] = await Promise.all([
     params,
     searchParams,
   ]);
+
+  const boardType: BoardType = type === "arrivals" ? "arrivals" : "departures";
+  const validDate = parseDateParam(rawDate);
   const window = parseTimeWindow(rawWindow);
-  const [profile, archiveCoverage] = await Promise.all([
+
+  const [board, profile, archiveCoverage] = await Promise.all([
+    getStationBoard({ stationCode: code, date: validDate, boardType }),
     getStationProfile(code, window),
     getArchiveCoverage(),
   ]);
-  if (!profile) notFound();
 
-  const { station, summary, routes, recentCalls } = profile;
+  if (!board || !profile) notFound();
+
+  const { station, summary, routes } = profile;
+  const basePath = `/station/${encodeURIComponent(station.code)}`;
+
+  const buildTypeHref = (nextType: BoardType) => {
+    const sp = new URLSearchParams();
+    sp.set("type", nextType);
+    if (validDate) sp.set("date", validDate);
+    if (rawWindow) sp.set("window", window);
+    return `${basePath}?${sp.toString()}`;
+  };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-10">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div className="space-y-2">
-          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-            <span className="editorial-kicker">UK Railway Station</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+              {station.name}
+            </h1>
             {station.crs ? (
-              <span className="crs-plate">
-                {station.crs}
-              </span>
+              <span className="crs-plate">{station.crs}</span>
             ) : null}
           </div>
-          <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-            {station.name}
-          </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Daily calling frequency, direct routes, and recent departures and
-            arrivals.
-          </p>
         </div>
 
-        <WindowTabs
-          basePath={`/station/${encodeURIComponent(station.code)}`}
-          current={window}
-          archiveCoverage={archiveCoverage}
-        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <PinButton
+            item={{
+              kind: "station",
+              code: station.code,
+              name: station.name,
+            }}
+          />
+
+          <div
+            role="group"
+            aria-label="Board direction"
+            className="inline-flex rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+          >
+            <Link
+              rel="nofollow"
+              href={buildTypeHref("departures")}
+              aria-current={boardType === "departures" ? "page" : undefined}
+              className={
+                boardType === "departures"
+                  ? "inline-flex min-h-9 items-center rounded-[2px] bg-[var(--rail-blue)] px-3 text-xs font-semibold text-[var(--on-rail-blue)] sm:min-h-7"
+                  : "inline-flex min-h-9 items-center rounded-[2px] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-7"
+              }
+            >
+              Departures
+            </Link>
+            <Link
+              rel="nofollow"
+              href={buildTypeHref("arrivals")}
+              aria-current={boardType === "arrivals" ? "page" : undefined}
+              className={
+                boardType === "arrivals"
+                  ? "inline-flex min-h-9 items-center rounded-[2px] bg-[var(--rail-blue)] px-3 text-xs font-semibold text-[var(--on-rail-blue)] sm:min-h-7"
+                  : "inline-flex min-h-9 items-center rounded-[2px] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-7"
+              }
+            >
+              Arrivals
+            </Link>
+          </div>
+        </div>
       </div>
 
-      <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <MetricCard
-          label="Trains Per Day"
-          value={summary.avgCallsPerDay.toLocaleString()}
-          subtext={`${summary.totalCalls.toLocaleString()} total calls in window`}
+      {/* Section 1: Live Departure / Arrival Board */}
+      <section aria-label={`Station ${boardType}`} className="space-y-4">
+        <TimetableDateBar
+          basePath={basePath}
+          selectedDate={board.selectedDate}
+          todayUk={board.todayUk}
+          preservedParams={{
+            type: boardType,
+            window: rawWindow ? window : undefined,
+          }}
         />
-        <MetricCard
-          label="Starting / Terminating"
-          value={`${summary.originCount.toLocaleString()} / ${summary.destCount.toLocaleString()}`}
-          subtext="Origin starts vs destination arrivals"
-        />
-        <MetricCard
-          label="Average Delay"
-          value={`${summary.avgDelayMin.toFixed(1)} min`}
-          tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
-          subtext="Measured across calling services"
-        />
-        <MetricCard
-          label="Cancelled Calls"
-          value={`${summary.cancelRatePct.toFixed(1)}%`}
-          tone={summary.cancelRatePct >= 5 ? "bad" : "default"}
-          barPct={summary.cancelRatePct}
-          subtext={`${summary.cancelledCalls.toLocaleString()} cancelled stops`}
+        <StationBoardExplorer
+          key={`${board.station.code}-${board.boardType}-${board.selectedDate}`}
+          board={board}
         />
       </section>
 
+      {/* Section 2: Station Summary KPIs */}
+      <section aria-label="Station summary" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-serif text-xl font-semibold tracking-tight">
+            Station Summary
+          </h2>
+          <WindowTabs
+            basePath={basePath}
+            current={window}
+            archiveCoverage={archiveCoverage}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <MetricCard
+            label="Trains / day"
+            value={summary.avgCallsPerDay.toLocaleString()}
+            subtext={`${summary.totalCalls.toLocaleString()} calls in window`}
+          />
+          <MetricCard
+            label="Starting / terminating"
+            value={`${summary.originCount.toLocaleString()} / ${summary.destCount.toLocaleString()}`}
+            subtext="Origin starts / destination arrivals"
+          />
+          <MetricCard
+            label="Mean delay"
+            value={`${summary.avgDelayMin.toFixed(1)} min`}
+            tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
+            subtext="Measured across calling services"
+          />
+          <MetricCard
+            label="Cancelled"
+            value={`${summary.cancelRatePct.toFixed(1)}%`}
+            tone={summary.cancelRatePct >= 5 ? "bad" : "default"}
+            barPct={summary.cancelRatePct}
+            subtext={`${summary.cancelledCalls.toLocaleString()} cancelled calls`}
+          />
+        </div>
+      </section>
+
+      <AdSlot id="station-mid" placement="mid" />
+
+      {/* Section 3: Direct Routes & Technical Details */}
       <section className="space-y-4">
         <h2 className="font-serif text-xl font-semibold tracking-tight">
-          Direct Routes Serving {station.name}
+          Direct Routes
         </h2>
         <RouteLeaderboardTable
           caption={`Direct routes serving ${station.name}`}
           rows={routes}
           mode="delays"
         />
-      </section>
-
-      <AdSlot id="station-mid" placement="mid" />
-
-      <section className="space-y-4">
-        <h2 className="font-serif text-xl font-semibold tracking-tight">
-          Recent Calling Trains
-        </h2>
-        <StationCallsTable calls={recentCalls} />
       </section>
 
       <TechnicalDetails

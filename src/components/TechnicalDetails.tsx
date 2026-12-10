@@ -43,7 +43,7 @@ export function TechnicalDetails({
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {validItems.map((item) => (
               <div key={item.label}>
-                <dt className="editorial-kicker">
+                <dt className="text-xs font-medium text-[var(--text-muted)]">
                   {item.label}
                 </dt>
                 <dd

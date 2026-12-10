@@ -102,27 +102,23 @@ export default async function TrainClassPage({
       </div>
 
       {window === "24h" ? (
-        <div className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
-          <strong className="text-[var(--text-primary)]">
-            Today live snapshot:
-          </strong>{" "}
-          Single-day reliability figures reflect concluded runs so far today and
-          can fluctuate on small samples. Compare with{" "}
+        <p className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-2.5 text-xs text-[var(--text-muted)]">
+          24h snapshot uses small single-day samples; compare against{" "}
           <Link
             href={`/train-class/${profile.slug}?window=7d`}
             className="font-semibold text-[var(--rail-blue)] hover:underline"
           >
-            7 days
+            7d
           </Link>{" "}
           or{" "}
           <Link
             href={`/train-class/${profile.slug}?window=30d`}
             className="font-semibold text-[var(--rail-blue)] hover:underline"
           >
-            30 days
+            30d
           </Link>{" "}
-          for broader fleet trends.
-        </div>
+          for fleet trends.
+        </p>
       ) : null}
 
       <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

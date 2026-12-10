@@ -8,7 +8,12 @@ import {
   partitionTripsByNow,
   type DayCadenceSummary,
 } from "@/lib/rail/cadence";
-import { DelayRepayBadge, StatusBadge } from "./Badges";
+import {
+  DelayRepayBadge,
+  FormationBadge,
+  PlatformTag,
+  StatusBadge,
+} from "./Badges";
 import { CadenceStrip } from "./CadenceStrip";
 import { OperatorLogo } from "./OperatorLogo";
 import { SortableTable, type SortableColumn } from "./SortableTable";
@@ -152,10 +157,18 @@ export function JourneyServicesExplorer({
           >
             {formatTimeHm(r.scheduledDeparture)}
           </Link>
-          <p className="text-xs text-[var(--text-muted)]">
-            {r.serviceDate}
-            {r.headcode ? ` · ${r.headcode}` : ""}
-            {r.depPlatform ? ` · Plat ${r.depPlatform}` : ""}
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <span>{r.serviceDate}</span>
+            {r.headcode ? <span className="font-mono">· {r.headcode}</span> : null}
+            {r.depPlatform ? (
+              <>
+                <span>·</span>
+                <PlatformTag
+                  platform={r.depPlatform}
+                  source={r.depPlatformSource}
+                />
+              </>
+            ) : null}
           </p>
         </div>
       ),
@@ -203,7 +216,7 @@ export function JourneyServicesExplorer({
             <OperatorLogo tocCode={r.tocCode} size="xs" />
             <span>{r.operatorShortName}</span>
           </Link>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
             {r.trainClass ? (
               <Link
                 href={`/train-class/${trainClassToSlug(r.trainClass)}`}
@@ -211,11 +224,24 @@ export function JourneyServicesExplorer({
               >
                 {r.trainClass}
               </Link>
-            ) : (
-              "-"
-            )}
-            {r.carriageCount ? ` · ${r.carriageCount} carriages` : ""}
-          </p>
+            ) : null}
+            <FormationBadge
+              carriageCount={r.carriageCount}
+              usualCarriages={r.usualCarriages}
+              delta={r.formationDelta}
+            />
+            {r.uidPpmPct != null && (r.uidEvaluatedRuns ?? 0) > 0 ? (
+              <span
+                title={`30-day UID reliability (n = ${r.uidEvaluatedRuns})`}
+                className="font-mono text-[11px]"
+              >
+                · {r.uidPpmPct.toFixed(0)}% 30d
+              </span>
+            ) : null}
+            {!r.trainClass && r.carriageCount == null && r.uidPpmPct == null ? (
+              <span>-</span>
+            ) : null}
+          </div>
         </div>
       ),
     },

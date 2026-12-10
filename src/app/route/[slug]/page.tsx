@@ -312,20 +312,18 @@ export default async function RouteProfilePage({
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] p-5">
         <div className="flex items-center gap-4">
           <OperatorLogo tocCode={primaryOperator.code} size="md" />
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             <p className="text-sm font-semibold text-[var(--text-primary)]">
-              {primaryOperator.participatesInDelayRepay
-                ? `${primaryOperator.compensationScheme} on this route`
-                : `${primaryOperator.name}: ${primaryOperator.compensationScheme}`}
+              {primaryOperator.compensationScheme} ({primaryOperator.delayRepayMin}m+ threshold)
             </p>
             <p className="text-xs text-[var(--text-muted)]">
               {primaryOperator.participatesInDelayRepay
                 ? primaryOperator.delayRepayMin === 15
-                  ? "15-29m late: 25% single fare · 30-59m: 50% · 60-119m: 100% · 120m+: 100% return"
+                  ? "15-29m: 25% · 30-59m: 50% · 60m+: 100% single fare"
                   : primaryOperator.delayRepayMin === 30
-                    ? "30-59m late: 50% single fare · 60-119m: 100% · 120m+: 100% return"
-                    : "Compensation starts at 60+ minutes late or full cancellation"
-                : "Follows operator-specific Passenger's Charter or refund rules for cancellations and severe disruption."}
+                    ? "30-59m: 50% · 60m+: 100% single fare"
+                    : "60m+ or full cancellation"
+                : "Operator-specific refund and compensation rules apply."}
             </p>
           </div>
         </div>

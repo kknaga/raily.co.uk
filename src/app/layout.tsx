@@ -44,11 +44,11 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   applicationName: "raily.co.uk",
   title: {
-    default: "raily.co.uk | UK Rail Delays, Punctuality & Train Statistics",
+    default: "raily.co.uk | UK Train Departures, Delays & Delay Repay",
     template: "%s | raily.co.uk",
   },
   description:
-    "Public UK rail statistics from live National Rail Darwin and Network Rail Consist feeds: delays, cancellations, Delay Repay routes, journey times, train sizes, and passenger loading.",
+    "Live UK train departures, scheduled platforms, short-formation detection, Delay Repay calculations, and route reliability from National Rail Darwin and Network Rail Consist feeds.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -71,24 +71,24 @@ export const metadata: Metadata = {
     type: "website",
     siteName: "raily.co.uk",
     locale: "en_GB",
-    title: "raily.co.uk | UK Rail Delays, Punctuality & Train Statistics",
+    title: "raily.co.uk | UK Train Departures, Delays & Delay Repay",
     description:
-      "Live UK railway punctuality, Delay Repay leaderboards, fleet reliability, and route statistics.",
+      "Live UK train departures, short-formation detection, Delay Repay checks, and rail reliability.",
     url: "/",
     images: [
       {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "raily.co.uk | UK Rail Delays, Punctuality & Train Statistics",
+        alt: "raily.co.uk | UK Train Departures, Delays & Delay Repay",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "raily.co.uk | UK Rail Delays, Punctuality & Train Statistics",
+    title: "raily.co.uk | UK Train Departures, Delays & Delay Repay",
     description:
-      "Live UK railway punctuality, Delay Repay leaderboards, fleet reliability, and route statistics.",
+      "Live UK train departures, short-formation detection, Delay Repay checks, and rail reliability.",
     images: ["/og-image.png"],
   },
 };

@@ -1038,7 +1038,7 @@ export function RandomRideClient({
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {/* 1. Connections */}
               <div className="space-y-1.5">
-                <p className="editorial-kicker">
+                <p className="text-xs font-medium text-[var(--text-muted)]">
                   Connections
                 </p>
                 <div className="inline-flex flex-wrap gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-0.5">
@@ -1076,8 +1076,8 @@ export function RandomRideClient({
 
               {/* 2. Journey Length */}
               <div className="space-y-1.5">
-                <p className="editorial-kicker">
-                  Journey Length
+                <p className="text-xs font-medium text-[var(--text-muted)]">
+                  Journey length
                 </p>
                 <div className="inline-flex flex-wrap gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-0.5">
                   {DURATION_OPTIONS.map((opt) => {
@@ -1114,8 +1114,8 @@ export function RandomRideClient({
 
               {/* 3. Rail Sector */}
               <div className="space-y-1.5">
-                <p className="editorial-kicker">
-                  Rail Sector
+                <p className="text-xs font-medium text-[var(--text-muted)]">
+                  Rail sector
                 </p>
                 <div className="inline-flex flex-wrap gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-0.5">
                   {SECTOR_OPTIONS.map((opt) => {
@@ -1152,8 +1152,8 @@ export function RandomRideClient({
 
               {/* 4. Source & Seed */}
               <div className="space-y-1.5">
-                <p className="editorial-kicker">
-                  Source &amp; Seed
+                <p className="text-xs font-medium text-[var(--text-muted)]">
+                  Source &amp; seed
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <button

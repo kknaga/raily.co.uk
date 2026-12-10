@@ -43,7 +43,7 @@ export function MetricCard({
       className={`flex min-w-0 flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] border-t-2 bg-[var(--bg-surface)] p-3.5 sm:p-5 ${topRuleTone}`}
     >
       <div>
-        <p className="editorial-kicker">
+        <p className="text-xs font-medium text-[var(--text-muted)]">
           {label}
         </p>
         <p

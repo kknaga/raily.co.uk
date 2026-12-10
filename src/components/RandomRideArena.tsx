@@ -478,7 +478,7 @@ export function RandomRideArena({
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="grid flex-1 gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
                     <div>
-                      <p className="editorial-kicker">
+                      <p className="text-xs font-medium text-[var(--text-muted)]">
                         Departing
                       </p>
                       <p className="mt-0.5 font-serif text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
@@ -518,7 +518,7 @@ export function RandomRideArena({
                     </div>
 
                     <div className="sm:text-right">
-                      <p className="editorial-kicker">
+                      <p className="text-xs font-medium text-[var(--text-muted)]">
                         Destination
                       </p>
                       <p className="mt-0.5 font-serif text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">

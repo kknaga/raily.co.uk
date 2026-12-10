@@ -9,6 +9,7 @@ import {
 import { JourneyServicesExplorer } from "@/components/JourneyServicesExplorer";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
+import { PinButton } from "@/components/PinButton";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { formatArchiveCoverageNote } from "@/components/WindowTabs";
 import { formatDuration } from "@/lib/format";
@@ -19,8 +20,8 @@ import {
   type TimeWindow,
 } from "@/lib/queries/leaderboards";
 import { formatUkDateShort, parseDateParam } from "@/lib/rail/cadence";
-import { buildSocialMetadata } from "@/lib/seo";
 import { resolveStationFromQuery } from "@/lib/rail/stations";
+import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -48,8 +49,8 @@ export async function generateMetadata({
   const hasQueryParams = Boolean(from || to || date || window || dr);
 
   if (fromSt && toSt) {
-    const title = `${fromSt.name} to ${toSt.name} Train Times, Delays & Delay Repay`;
-    const description = `Check direct trains, cadence, arrival delays, punctuality, and Delay Repay compensation eligibility from ${fromSt.name} to ${toSt.name}.`;
+    const title = `${fromSt.name} to ${toSt.name} Trains, Delays & Delay Repay`;
+    const description = `Direct trains, cadence, arrival delays, and Delay Repay eligibility from ${fromSt.name} to ${toSt.name}.`;
     const url = `/journey?from=${encodeURIComponent(fromSt.crs ?? fromSt.tiploc)}&to=${encodeURIComponent(toSt.crs ?? toSt.tiploc)}`;
     return {
       title,
@@ -60,9 +61,9 @@ export async function generateMetadata({
     };
   }
 
-  const title = "Check a UK Rail Journey & Delay Repay";
+  const title = "Journey Lookup & Delay Repay";
   const description =
-    "Search any UK station-to-station journey for recent train delays, punctuality, cancellations, and Delay Repay eligibility.";
+    "Direct trains between any two Great Britain stations with arrival delays, formations, and Delay Repay thresholds.";
   return {
     title,
     description,
@@ -134,9 +135,8 @@ export default async function JourneyPage({
     lookup.from.code.toUpperCase() === lookup.to.code.toUpperCase();
 
   const finderProps = {
-    heading: "Journey & Delay Repay Lookup",
-    subtitle:
-      "Check recent direct trains between any two Great Britain stations—including intermediate stops on longer services.",
+    heading: "Journey Lookup",
+    subtitle: "",
     initialFrom: fromPre
       ? {
           code: fromPre.crs ?? fromPre.tiploc,
@@ -162,7 +162,7 @@ export default async function JourneyPage({
     lookup.date > lookup.todayUk;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-10">
       {lookup && !isSameStation ? (
         <CollapsibleJourneyFinder {...finderProps} />
       ) : (
@@ -170,49 +170,36 @@ export default async function JourneyPage({
       )}
 
       {!lookup || isSameStation ? (
-        <section className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-6 sm:p-8">
-          <div className="max-w-2xl space-y-3">
-            <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-              {isSameStation
-                ? "Select two different stations"
-                : "Find trains and check Delay Repay"}
-            </h1>
-            <p className="text-sm leading-relaxed text-[var(--text-muted)]">
-              {isSameStation
-                ? "Your departure and destination resolved to the same station. Choose a different destination above to view direct services."
-                : "Enter your departure and arrival stations above (and optionally your travel date) to inspect recent direct trains, exact arrival delays, and operator Delay Repay thresholds."}
-            </p>
-            <div className="flex flex-wrap items-center gap-2 pt-2 text-xs">
-              <span className="text-[var(--text-muted)]">Examples:</span>
-              {[
-                { from: "PAD", to: "RDG", label: "London Paddington → Reading" },
-                { from: "EUS", to: "MAN", label: "London Euston → Manchester Piccadilly" },
-                { from: "KGX", to: "YRK", label: "London King's Cross → York" },
-                { from: "EDB", to: "GLQ", label: "Edinburgh Waverley → Glasgow Queen Street" },
-              ].map((ex) => (
-                <Link
-                  key={`${ex.from}-${ex.to}`}
-                  href={`/journey?from=${ex.from}&to=${ex.to}`}
-                  className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)]"
-                >
-                  {ex.label}
-                </Link>
-              ))}
-            </div>
+        <section className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
+            {isSameStation
+              ? "Select two different stations"
+              : "Direct journey lookup"}
+          </h1>
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-[var(--text-muted)]">Examples:</span>
+            {[
+              { from: "PAD", to: "RDG", label: "London Paddington → Reading" },
+              { from: "EUS", to: "MAN", label: "London Euston → Manchester Piccadilly" },
+              { from: "KGX", to: "YRK", label: "London King's Cross → York" },
+              { from: "EDB", to: "GLQ", label: "Edinburgh Waverley → Glasgow Queen Street" },
+            ].map((ex) => (
+              <Link
+                key={`${ex.from}-${ex.to}`}
+                href={`/journey?from=${ex.from}&to=${ex.to}`}
+                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)]"
+              >
+                {ex.label}
+              </Link>
+            ))}
           </div>
         </section>
       ) : (
         <>
           {/* Header & Controls */}
-          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
-            <div className="space-y-2.5">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+            <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-                <Link href="/" className="hover:text-[var(--text-primary)]">
-                  Home
-                </Link>
-                <span>/</span>
-                <span>Journey Checker</span>
-                <span>/</span>
                 <Link
                   href={`/station/${encodeURIComponent(lookup.from.code)}`}
                   className="crs-plate hover:border-[var(--rail-blue)]"
@@ -226,6 +213,12 @@ export default async function JourneyPage({
                 >
                   {lookup.to.crs ?? lookup.to.tiploc}
                 </Link>
+                <span>·</span>
+                <span>
+                  {lookup.mode === "day" && lookup.date
+                    ? `${formatUkDateShort(lookup.date, lookup.todayUk)} (${lookup.date})`
+                    : `Last ${lookup.window}`}
+                </span>
               </div>
 
               <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-4xl">
@@ -243,18 +236,19 @@ export default async function JourneyPage({
                   {lookup.to.name}
                 </Link>
               </h1>
-
-              <p className="text-sm text-[var(--text-muted)]">
-                Direct services calling at {lookup.from.name} and{" "}
-                {lookup.to.name}
-                {lookup.mode === "day" && lookup.date
-                  ? ` on ${formatUkDateShort(lookup.date, lookup.todayUk)} (${lookup.date})`
-                  : ` over the last ${lookup.window}`}
-                .
-              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <PinButton
+                item={{
+                  kind: "journey",
+                  fromCode: lookup.from.code,
+                  fromName: lookup.from.name,
+                  toCode: lookup.to.code,
+                  toName: lookup.to.name,
+                }}
+              />
+
               <Link
                 href={buildJourneyHref({
                   from: lookup.to.code,
@@ -263,25 +257,24 @@ export default async function JourneyPage({
                   window: lookup.mode === "window" ? lookup.window : undefined,
                   dr: drOnly,
                 })}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-                Reverse direction
+                <span>Reverse</span>
               </Link>
 
               {lookup.exactRouteSlug ? (
                 <Link
                   href={`/route/${lookup.exactRouteSlug}?window=${lookup.window}${lookup.mode === "day" && lookup.date ? `&date=${encodeURIComponent(lookup.date)}` : ""}`}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--rail-blue)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--rail-blue)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
                 >
-                  <span>Full route profile</span>
+                  <span>Route profile</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               ) : null}
 
               {lookup.mode === "day" ? (
-                <div className="flex flex-wrap items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs">
-                  <span className="text-[var(--text-muted)]">History:</span>
+                <div className="flex flex-wrap items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs">
                   {WINDOWS.filter((w) => w.id !== "24h").map((w) => (
                     <Link
                       key={w.id}
@@ -299,7 +292,7 @@ export default async function JourneyPage({
                   ))}
                 </div>
               ) : (
-                <div className="flex flex-col items-start gap-1.5 sm:items-end">
+                <div className="flex flex-col items-start gap-1 sm:items-end">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       rel="nofollow"
@@ -311,7 +304,7 @@ export default async function JourneyPage({
                       })}
                       className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--rail-blue)]/40 bg-[var(--rail-blue-tint)] px-3 py-1 text-xs font-semibold text-[var(--rail-blue)] transition-colors hover:border-[var(--rail-blue)] sm:min-h-8"
                     >
-                      Today&apos;s timetable
+                      Today
                     </Link>
                     <nav
                       aria-label="Time window"
@@ -362,95 +355,10 @@ export default async function JourneyPage({
                 to: lookup.to.code,
                 dr: drOnly ? "1" : undefined,
               }}
-              modeLabel={
-                lookup.scheduleSource === "planned"
-                  ? "Advance direct timetable (NWR Schedule)"
-                  : "Single-day direct timetable"
-              }
             />
           ) : null}
 
-          {/* KPIs */}
-          <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            <MetricCard
-              label="PPM Punctuality"
-              value={`${lookup.summary.ppmPct.toFixed(1)}%`}
-              tone={lookup.summary.ppmPct >= 85 ? "good" : "default"}
-              barPct={lookup.summary.ppmPct}
-              subtext={`${lookup.summary.onTime3mPct.toFixed(1)}% within 3m · ${lookup.summary.evaluatedRuns.toLocaleString()} concluded`}
-            />
-            <MetricCard
-              label="Average Arrival Delay"
-              value={`${lookup.summary.avgDelayMin.toFixed(1)} min`}
-              tone={lookup.summary.avgDelayMin >= 5 ? "warn" : "default"}
-              subtext={`Worst: +${lookup.summary.maxDelayMin}m · Cancelled: ${lookup.summary.cancelRatePct.toFixed(1)}% (${lookup.summary.cancelledRuns} full)`}
-            />
-            <MetricCard
-              label="Delay Repay Eligible"
-              value={`${lookup.summary.drEligiblePct.toFixed(1)}%`}
-              tone={lookup.summary.drEligiblePct >= 10 ? "warn" : "default"}
-              barPct={lookup.summary.drEligiblePct}
-              subtext={`${lookup.summary.drEligibleRuns} qualifying · 15+:${lookup.summary.dr15Runs} · 30+:${lookup.summary.dr30Runs} · 60+:${lookup.summary.dr60Runs}${lookup.summary.cancelledRuns > 0 ? ` · Canc:${lookup.summary.cancelledRuns}` : ""}${lookup.summary.partCancelledRuns > 0 ? ` · Part:${lookup.summary.partCancelledRuns}` : ""}`}
-            />
-            <MetricCard
-              label="Typical Journey Time"
-              value={formatDuration(lookup.summary.avgDurationMin)}
-              subtext={
-                lookup.summary.avgScheduledDurationMin != null
-                  ? `Scheduled ${formatDuration(lookup.summary.avgScheduledDurationMin)} · ${lookup.summary.totalRuns} direct trains`
-                  : `${lookup.summary.totalRuns} direct trains matched`
-              }
-            />
-          </section>
-
-          {/* Operator Delay Repay Claim Strip */}
-          {lookup.operators.length > 0 ? (
-            <section className="space-y-3">
-              <h2 className="editorial-kicker">
-                Delay Repay Claim Rules by Operator
-              </h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {lookup.operators.map((opSummary) => (
-                  <div
-                    key={opSummary.operator.code}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] p-4 sm:p-5"
-                  >
-                    <div className="flex min-w-0 items-center gap-3.5">
-                      <OperatorLogo
-                        tocCode={opSummary.operator.code}
-                        size="md"
-                      />
-                      <div className="min-w-0 space-y-0.5">
-                        <Link
-                          href={`/operator/${opSummary.operator.code}`}
-                          className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:underline"
-                        >
-                          {opSummary.operator.name}
-                        </Link>
-                        <p className="text-xs text-[var(--text-muted)]">
-                          {opSummary.operator.compensationScheme} ·{" "}
-                          {opSummary.drEligibleRuns} of{" "}
-                          {opSummary.evaluatedRuns} concluded trains eligible
-                        </p>
-                      </div>
-                    </div>
-                    <a
-                      href={opSummary.operator.claimUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex shrink-0 items-center rounded-[3px] bg-[var(--rail-blue)] px-4 py-2 text-xs font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
-                    >
-                      Claim with {opSummary.operator.shortName} →
-                    </a>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          <AdSlot id="journey-mid" placement="mid" />
-
-          {/* Direct Services Table or Helpful Empty State */}
+          {/* Direct Services First */}
           {lookup.services.length > 0 ? (
             <section className="space-y-4">
               <h2 className="font-serif text-xl font-semibold tracking-tight">
@@ -471,11 +379,10 @@ export default async function JourneyPage({
             </section>
           ) : isFutureDayLookup ? (
             <section className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm">
-              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-                Advance timetable not yet published for {lookup.date}
-              </h2>
-              <p className="mt-1.5 text-[var(--text-muted)]">
-                Live Darwin schedules cover today and near-term departures as they activate. Multi-week advance timetables will populate automatically once the nightly Network Rail schedule feed lands. Meanwhile you can{" "}
+              <p className="font-medium text-[var(--text-primary)]">
+                No advance timetable published for {lookup.date}.
+              </p>
+              <p className="mt-1.5 text-xs text-[var(--text-muted)]">
                 <Link
                   href={buildJourneyHref({
                     from: lookup.from.code,
@@ -485,7 +392,7 @@ export default async function JourneyPage({
                   })}
                   className="font-medium text-[var(--rail-blue)] hover:underline"
                 >
-                  view today&apos;s departures
+                  View today&apos;s departures
                 </Link>{" "}
                 or{" "}
                 <Link
@@ -497,18 +404,17 @@ export default async function JourneyPage({
                   })}
                   className="font-medium text-[var(--rail-blue)] hover:underline"
                 >
-                  inspect the last 7 days
+                  last 7 days
                 </Link>
                 .
               </p>
             </section>
           ) : (
             <section className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-sm">
-              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-                No direct services found for this selection
-              </h2>
-              <p className="mt-1.5 text-[var(--text-muted)]">
-                Try switching to{" "}
+              <p className="font-medium text-[var(--text-primary)]">
+                No direct services recorded for this selection.
+              </p>
+              <p className="mt-1.5 text-xs text-[var(--text-muted)]">
                 <Link
                   href={buildJourneyHref({
                     from: lookup.from.code,
@@ -518,9 +424,9 @@ export default async function JourneyPage({
                   })}
                   className="font-medium text-[var(--rail-blue)] hover:underline"
                 >
-                  today&apos;s timetable
-                </Link>
-                , expanding to{" "}
+                  Today&apos;s timetable
+                </Link>{" "}
+                ·{" "}
                 <Link
                   href={buildJourneyHref({
                     from: lookup.from.code,
@@ -532,24 +438,86 @@ export default async function JourneyPage({
                 >
                   30 days
                 </Link>
-                , or checking individual station departures at{" "}
-                <Link
-                  href={`/station/${encodeURIComponent(lookup.from.code)}`}
-                  className="font-medium text-[var(--rail-blue)] hover:underline"
-                >
-                  {lookup.from.name}
-                </Link>{" "}
-                and{" "}
-                <Link
-                  href={`/station/${encodeURIComponent(lookup.to.code)}`}
-                  className="font-medium text-[var(--rail-blue)] hover:underline"
-                >
-                  {lookup.to.name}
-                </Link>
-                .
               </p>
             </section>
           )}
+
+          {/* KPI Strip */}
+          <section
+            aria-label="Journey summary"
+            className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+          >
+            <MetricCard
+              label="On time (PPM)"
+              value={`${lookup.summary.ppmPct.toFixed(1)}%`}
+              tone={lookup.summary.ppmPct >= 85 ? "good" : "default"}
+              barPct={lookup.summary.ppmPct}
+              subtext={`${lookup.summary.onTime3mPct.toFixed(1)}% within 3m · ${lookup.summary.evaluatedRuns.toLocaleString()} runs`}
+            />
+            <MetricCard
+              label="Mean arrival delay"
+              value={`${lookup.summary.avgDelayMin.toFixed(1)} min`}
+              tone={lookup.summary.avgDelayMin >= 5 ? "warn" : "default"}
+              subtext={`Max +${lookup.summary.maxDelayMin}m · Cancelled ${lookup.summary.cancelRatePct.toFixed(1)}%`}
+            />
+            <MetricCard
+              label="Delay Repay eligible"
+              value={`${lookup.summary.drEligiblePct.toFixed(1)}%`}
+              tone={lookup.summary.drEligiblePct >= 10 ? "warn" : "default"}
+              barPct={lookup.summary.drEligiblePct}
+              subtext={`${lookup.summary.drEligibleRuns} qualifying · 15+:${lookup.summary.dr15Runs} · 30+:${lookup.summary.dr30Runs} · 60+:${lookup.summary.dr60Runs}`}
+            />
+            <MetricCard
+              label="Duration"
+              value={formatDuration(lookup.summary.avgDurationMin)}
+              subtext={
+                lookup.summary.avgScheduledDurationMin != null
+                  ? `Sched. ${formatDuration(lookup.summary.avgScheduledDurationMin)} · ${lookup.summary.totalRuns} trains`
+                  : `${lookup.summary.totalRuns} trains`
+              }
+            />
+          </section>
+
+          {/* Compact Operator Claim Links */}
+          {lookup.operators.length > 0 ? (
+            <section
+              aria-label="Operator compensation links"
+              className="grid gap-3 sm:grid-cols-2"
+            >
+              {lookup.operators.map((opSummary) => (
+                <div
+                  key={opSummary.operator.code}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <OperatorLogo tocCode={opSummary.operator.code} size="sm" />
+                    <div className="min-w-0">
+                      <Link
+                        href={`/operator/${opSummary.operator.code}`}
+                        className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:underline"
+                      >
+                        {opSummary.operator.name}
+                      </Link>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {opSummary.operator.compensationScheme} ({opSummary.operator.delayRepayMin}m+) ·{" "}
+                        {opSummary.drEligibleRuns}/{opSummary.evaluatedRuns} eligible
+                      </p>
+                    </div>
+                  </div>
+                  <a
+                    href={opSummary.operator.claimUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center rounded-[3px] border border-[var(--border-control)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--rail-blue)] hover:text-[var(--rail-blue)]"
+                  >
+                    Claim →
+                  </a>
+                </div>
+              ))}
+            </section>
+          ) : null}
+
+          <AdSlot id="journey-mid" placement="mid" />
         </>
       )}
     </div>

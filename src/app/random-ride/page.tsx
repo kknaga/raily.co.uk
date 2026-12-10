@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { RailTrackGlyph } from "@/components/RailMotif";
 import { RandomRideClient } from "@/components/RandomRideClient";
 import type { StationOption } from "@/components/StationCombobox";
 import { getStationFrequencyLeaderboard } from "@/lib/queries/leaderboards";
@@ -99,19 +98,12 @@ export default async function RandomRidePage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:space-y-8 sm:px-6 sm:py-12">
-      <div className="space-y-2.5 border-b border-[var(--border-subtle)] pb-6 sm:space-y-3">
-        <div className="flex items-center gap-2">
-          <RailTrackGlyph className="h-2.5 w-6 text-[var(--rail-blue)]" />
-          <span className="editorial-kicker">UK Rail Roulette</span>
-        </div>
-
+      <div className="space-y-2 border-b border-[var(--border-subtle)] pb-5">
         <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
           Random Ride
         </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-muted)] sm:text-base">
-          Feeling spontaneous? Spin up a completely random UK train journey, or
-          start from any National Rail station—combining direct services and
-          multi-line connections across Great Britain.
+        <p className="max-w-2xl text-sm text-[var(--text-muted)]">
+          Direct and multi-leg route randomiser across Great Britain National Rail stations.
         </p>
       </div>
 

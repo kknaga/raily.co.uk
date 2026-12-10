@@ -184,15 +184,6 @@
     }
   }
 
-  .editorial-kicker {
-    font-family: var(--font-sans);
-    font-size: 0.6875rem;
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-  }
-
   .metric-figure {
     font-family: var(--font-serif);
     font-variant-numeric: lining-nums tabular-nums;

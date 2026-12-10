@@ -44,14 +44,13 @@ export default async function TrainsPage({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
-        <div className="space-y-2">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+        <div className="space-y-1.5">
           <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-            Train Size, Rolling Stock &amp; Fleet Reliability
+            Rolling Stock &amp; Formations
           </h1>
-          <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-            Carriage counts, seating capacity, train length, logged faults, and
-            punctuality across UK passenger rolling stock classes.
+          <p className="text-xs text-[var(--text-muted)]">
+            Carriage counts, seating capacity, logged faults, and class reliability.
           </p>
         </div>
         <WindowTabs
@@ -62,35 +61,23 @@ export default async function TrainsPage({
       </div>
 
       {window === "24h" ? (
-        <div className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
-          <strong className="text-[var(--text-primary)]">
-            Today live snapshot:
-          </strong>{" "}
-          Performance figures reflect today&apos;s concluded services so far from
-          raw Darwin and Consist feeds. Single-day class rates can swing sharply
-          on small sample sizes compared with audited quarterly{" "}
-          <Link
-            href="/about"
-            className="underline underline-offset-2 hover:text-[var(--text-primary)]"
-          >
-            ORR figures
-          </Link>
-          —compare against{" "}
+        <p className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-2.5 text-xs text-[var(--text-muted)]">
+          24h snapshot uses small single-day samples; compare against{" "}
           <Link
             href="/trains?window=7d"
             className="font-semibold text-[var(--rail-blue)] hover:underline"
           >
-            7 days
+            7d
           </Link>{" "}
           or{" "}
           <Link
             href="/trains?window=30d"
             className="font-semibold text-[var(--rail-blue)] hover:underline"
           >
-            30 days
+            30d
           </Link>{" "}
-          for steadier fleet trends.
-        </div>
+          for fleet trends.
+        </p>
       ) : null}
 
       <TrainsExplorer fleet={fleet} biggest={biggest} smallest={smallest} />

@@ -1769,7 +1769,27 @@ export async function getStationProfile(
       recentCalls,
     };
   } catch {
-    return null;
+    if (!resolved.known) return null;
+    return {
+      station: {
+        code: resolved.crs ?? resolved.tiploc,
+        tiploc: resolved.tiploc,
+        tiplocs,
+        name: resolved.name,
+        crs: resolved.crs,
+      },
+      summary: {
+        totalCalls: 0,
+        avgCallsPerDay: 0,
+        originCount: 0,
+        destCount: 0,
+        avgDelayMin: 0,
+        cancelledCalls: 0,
+        cancelRatePct: 0,
+      },
+      routes: [],
+      recentCalls: [],
+    };
   }
 }
 

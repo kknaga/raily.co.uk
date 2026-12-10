@@ -242,7 +242,7 @@ export function StationCombobox({
       {showDropdown ? (
         <div className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--rail-blue)] bg-[var(--bg-surface)] shadow-lg">
           {isShowingPopular ? (
-            <div className="editorial-kicker border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 py-1.5">
+            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)]">
               Popular stations
             </div>
           ) : null}
