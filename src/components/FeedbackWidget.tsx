@@ -64,6 +64,7 @@ export function FeedbackWidget({
   const autoCloseTimerRef = useRef<number | null>(null);
   const closingRef = useRef(false);
   const pendingOpenRef = useRef(false);
+  const openTrackedRef = useRef(false);
 
   const [dialogMounted, setDialogMounted] = useState(false);
   const [sentiment, setSentiment] = useState<Sentiment>(null);
@@ -129,6 +130,15 @@ export function FeedbackWidget({
   }, [clearAutoClose]);
 
   const openDialog = useCallback(() => {
+    if (!openTrackedRef.current) {
+      openTrackedRef.current = true;
+      void fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site, action: 'open' }),
+        keepalive: true,
+      }).catch(() => {});
+    }
     if (!dialogMounted) {
       pendingOpenRef.current = true;
       setDialogMounted(true);
@@ -142,7 +152,7 @@ export function FeedbackWidget({
     }
     resetForm();
     dialog.showModal();
-  }, [dialogMounted, resetForm]);
+  }, [dialogMounted, endpoint, resetForm, site]);
 
   useEffect(() => {
     if (!dialogMounted || !pendingOpenRef.current) return;
