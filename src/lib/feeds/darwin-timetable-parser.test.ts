@@ -66,3 +66,21 @@ test("parseDarwinTimetableStream streams gzipped XML across chunk boundaries", a
   assert.equal(results[0].rid, "202612030000002");
   assert.equal(results[0].stops.length, 2);
 });
+
+test("parseDarwinJourneyXml preserves OR/IP/DT tie-breaker order for identical timestamps", () => {
+  const xml = `<Journey rid="202612030000099" uid="A00099" trainId="2A99" ssd="2026-12-03" toc="SW" trainCat="OO">
+    <DT tpl="WATRLMN" pta="08:10" />
+    <IP tpl="CLPHMJM" pta="08:10" ptd="08:10" />
+    <OR tpl="VXHL" ptd="08:10" />
+  </Journey>`;
+  const parsed = parseDarwinJourneyXml(xml);
+  assert.ok(parsed);
+  assert.deepEqual(
+    parsed.stops.map((s) => [s.stopType, s.tiploc]),
+    [
+      ["OR", "VXHL"],
+      ["IP", "CLPHMJM"],
+      ["DT", "WATRLMN"],
+    ],
+  );
+});

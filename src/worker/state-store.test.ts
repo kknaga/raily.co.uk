@@ -688,23 +688,23 @@ test("TrainStateStore keeps authoritative Consist carriageCount against Darwin T
 
   store.applyConsistAllocations([
     {
-      allocationKey: "2026-11-28|1P10|LIVST|STANSTD",
+      allocationKey: "2026-11-28|1A10|MANPIC|EUSTON",
       serviceDate: "2026-11-28",
-      headcode: "1P10",
+      headcode: "1A10",
       coreId: null,
-      responsibleRu: "LE",
-      originTiploc: "LIVST",
-      destTiploc: "STANSTD",
+      responsibleRu: "VT",
+      originTiploc: "MANPIC",
+      destTiploc: "EUSTON",
       originDateTime: null,
       destDateTime: null,
-      unitNumbers: ["745003"],
-      fleetId: "745/0",
-      trainClass: "Class 745",
+      unitNumbers: ["390103"],
+      fleetId: "390/1",
+      trainClass: "Class 390",
       carriageCount: 11,
-      totalSeats: 704,
-      totalLengthMm: 240_000,
-      totalWeightTonnes: 400,
-      maxSpeedMph: 100,
+      totalSeats: 605,
+      totalLengthMm: 265_000,
+      totalWeightTonnes: 570,
+      maxSpeedMph: 125,
       defectCount: 0,
       defects: [],
     },
@@ -717,38 +717,37 @@ test("TrainStateStore keeps authoritative Consist carriageCount against Darwin T
         schedule: {
           rid: "202611288800010",
           uid: "L88010",
-          trainId: "1P10",
+          trainId: "1A10",
           ssd: "2026-11-28",
-          toc: "LE",
-          OR: { tpl: "LIVST", ptd: "10:00" },
-          DT: { tpl: "STANSTD", pta: "10:47" },
+          toc: "VT",
+          OR: { tpl: "MANPIC", ptd: "10:00" },
+          DT: { tpl: "EUSTON", pta: "12:07" },
         },
       },
     }),
   )!;
   store.applyDarwinEvents(sched);
 
-  // Suppose Consist has 11 cars with 704 seats; Darwin TS length=12 must NOT overwrite when totalSeats > 0
-  // And conversely if Consist has 12 cars (704 seats), Darwin TS/Formation length=12 or 11 cannot alter it.
+  // Suppose Consist swaps to a 9-car Class 390 with 439 seats; Darwin TS/Formation length=11 must NOT overwrite when totalSeats > 0
   store.applyConsistAllocations([
     {
-      allocationKey: "2026-11-28|1P10|LIVST|STANSTD",
+      allocationKey: "2026-11-28|1A10|MANPIC|EUSTON",
       serviceDate: "2026-11-28",
-      headcode: "1P10",
+      headcode: "1A10",
       coreId: null,
-      responsibleRu: "LE",
-      originTiploc: "LIVST",
-      destTiploc: "STANSTD",
+      responsibleRu: "VT",
+      originTiploc: "MANPIC",
+      destTiploc: "EUSTON",
       originDateTime: null,
       destDateTime: null,
-      unitNumbers: ["745003"],
-      fleetId: "745/0",
-      trainClass: "Class 745",
+      unitNumbers: ["390001"],
+      fleetId: "390/0",
+      trainClass: "Class 390",
       carriageCount: 9,
-      totalSeats: 704,
-      totalLengthMm: 240_000,
-      totalWeightTonnes: 400,
-      maxSpeedMph: 100,
+      totalSeats: 439,
+      totalLengthMm: 217_000,
+      totalWeightTonnes: 470,
+      maxSpeedMph: 125,
       defectCount: 0,
       defects: [],
     },
@@ -761,11 +760,11 @@ test("TrainStateStore keeps authoritative Consist carriageCount against Darwin T
         TS: {
           rid: "202611288800010",
           ssd: "2026-11-28",
-          Location: [{ tpl: "LIVST", length: "12" }],
+          Location: [{ tpl: "MANPIC", length: "11" }],
         },
         formation: {
           rid: "202611288800010",
-          coaches: [{ number: "1" }, { number: "2" }, { number: "3" }, { number: "4" }, { number: "5" }, { number: "6" }, { number: "7" }, { number: "8" }, { number: "9" }, { number: "10" }, { number: "11" }, { number: "12" }],
+          coaches: [{ number: "1" }, { number: "2" }, { number: "3" }, { number: "4" }, { number: "5" }, { number: "6" }, { number: "7" }, { number: "8" }, { number: "9" }, { number: "10" }, { number: "11" }],
         },
       },
     }),
@@ -774,7 +773,7 @@ test("TrainStateStore keeps authoritative Consist carriageCount against Darwin T
 
   const svc = store.getService("202611288800010")!;
   assert.equal(svc.carriageCount, 9);
-  assert.equal(svc.totalSeats, 704);
+  assert.equal(svc.totalSeats, 439);
 });
 
 test("TrainStateStore prevents same-day headcode cross-contamination, respects syncBackfilledConsist, ignores future loading, and preserves curtailed stop order", () => {

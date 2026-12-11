@@ -739,11 +739,15 @@ export async function backfillConsistAllocations(
   const maxCarriagesExpr = sql`CASE
     WHEN sr.toc_code = 'ES' OR ${effectiveClassExpr} = 'Class 373' THEN 20
     WHEN ${effectiveClassExpr} = 'Class 374' THEN 16
-    WHEN sr.toc_code = 'CS' OR LOWER(${effectiveClassExpr}) IN ('class 66', 'class 67', 'class 73', 'class 92', 'mark 5', 'mk5') THEN 18
+    WHEN sr.toc_code = 'CS' OR LOWER(${effectiveClassExpr}) IN ('class 66', 'class 73', 'class 92', 'mark 5', 'mk5') THEN 18
     WHEN ${effectiveClassExpr} = 'Class 139' THEN 1
-    WHEN ${effectiveClassExpr} IN ('Class 323', 'Class 717') THEN 6
+    WHEN ${effectiveClassExpr} = 'Class 484' THEN 2
+    WHEN ${effectiveClassExpr} = 'Class 231' THEN 4
+    WHEN ${effectiveClassExpr} IN ('Class 67', 'Class 68') THEN 5
+    WHEN ${effectiveClassExpr} IN ('Class 170', 'Class 185', 'Class 320', 'Class 323', 'Class 717') THEN 6
+    WHEN ${effectiveClassExpr} = 'Class 807' THEN 7
     WHEN ${effectiveClassExpr} = 'Class 345' THEN 9
-    WHEN ${effectiveClassExpr} IN ('Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 807', 'Class 810') THEN 10
+    WHEN ${effectiveClassExpr} IN ('Class 220', 'Class 221', 'Class 222', 'Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 810') THEN 10
     WHEN ${effectiveClassExpr} IN ('Class 91', 'Class 390') THEN 11
     ELSE 12
   END`;
@@ -761,7 +765,13 @@ export async function backfillConsistAllocations(
   END`;
   const plausibleConsistCond = sql`
     ca.carriage_count BETWEEN (${minCarriagesExpr}) AND (${maxCarriagesExpr})
-    AND (${effectiveClassExpr} <> 'Class 323' OR ca.carriage_count IN (3, 6))
+    AND (${effectiveClassExpr} NOT IN ('Class 185', 'Class 320', 'Class 323') OR ca.carriage_count IN (3, 6))
+    AND (${effectiveClassExpr} <> 'Class 231' OR ca.carriage_count = 4)
+    AND (${effectiveClassExpr} <> 'Class 345' OR ca.carriage_count = 9)
+    AND (${effectiveClassExpr} <> 'Class 484' OR ca.carriage_count = 2)
+    AND (${effectiveClassExpr} <> 'Class 717' OR ca.carriage_count = 6)
+    AND (${effectiveClassExpr} <> 'Class 745' OR ca.carriage_count = 12)
+    AND (${effectiveClassExpr} <> 'Class 807' OR ca.carriage_count = 7)
     AND COALESCE(ca.total_seats, 0) <= (${maxSeatsExpr})
     AND COALESCE(ca.total_seats, 0) <= ca.carriage_count * 125
     AND COALESCE(ca.total_length_mm, 0) <= (${maxLengthExpr})
@@ -808,7 +818,8 @@ export async function backfillConsistAllocations(
       END,
       total_seats = CASE
         WHEN ${plausibleSeatsCond} THEN ca.total_seats
-        ELSE sr.total_seats
+        WHEN sr.train_class IS NOT NULL AND ca.train_class IS NOT NULL AND sr.train_class = ca.train_class AND sr.carriage_count = ca.carriage_count THEN sr.total_seats
+        ELSE NULL
       END,
       total_length_mm = CASE
         WHEN ${plausibleConsistCond} THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
@@ -866,7 +877,8 @@ export async function backfillConsistAllocations(
       END,
       total_seats = CASE
         WHEN ${plausibleSeatsCond} THEN ca.total_seats
-        ELSE sr.total_seats
+        WHEN sr.train_class IS NOT NULL AND ca.train_class IS NOT NULL AND sr.train_class = ca.train_class AND sr.carriage_count = ca.carriage_count THEN sr.total_seats
+        ELSE NULL
       END,
       total_length_mm = CASE
         WHEN ${plausibleConsistCond} THEN COALESCE(ca.total_length_mm, sr.total_length_mm)
@@ -1054,11 +1066,41 @@ async function upsertConsists(
           unitNumbers: sql`excluded.unit_numbers`,
           fleetId: sql`COALESCE(excluded.fleet_id, ${consistAllocations.fleetId})`,
           trainClass: sql`COALESCE(excluded.train_class, ${consistAllocations.trainClass})`,
-          carriageCount: sql`COALESCE(excluded.carriage_count, ${consistAllocations.carriageCount})`,
-          totalSeats: sql`COALESCE(excluded.total_seats, ${consistAllocations.totalSeats})`,
-          totalLengthMm: sql`COALESCE(excluded.total_length_mm, ${consistAllocations.totalLengthMm})`,
-          totalWeightTonnes: sql`COALESCE(excluded.total_weight_tonnes, ${consistAllocations.totalWeightTonnes})`,
-          maxSpeedMph: sql`COALESCE(excluded.max_speed_mph, ${consistAllocations.maxSpeedMph})`,
+          carriageCount: sql`CASE
+            WHEN excluded.train_class IS DISTINCT FROM ${consistAllocations.trainClass}
+              OR excluded.carriage_count IS DISTINCT FROM ${consistAllocations.carriageCount}
+              OR excluded.unit_numbers IS DISTINCT FROM ${consistAllocations.unitNumbers}
+            THEN excluded.carriage_count
+            ELSE COALESCE(excluded.carriage_count, ${consistAllocations.carriageCount})
+          END`,
+          totalSeats: sql`CASE
+            WHEN excluded.train_class IS DISTINCT FROM ${consistAllocations.trainClass}
+              OR excluded.carriage_count IS DISTINCT FROM ${consistAllocations.carriageCount}
+              OR excluded.unit_numbers IS DISTINCT FROM ${consistAllocations.unitNumbers}
+            THEN excluded.total_seats
+            ELSE COALESCE(excluded.total_seats, ${consistAllocations.totalSeats})
+          END`,
+          totalLengthMm: sql`CASE
+            WHEN excluded.train_class IS DISTINCT FROM ${consistAllocations.trainClass}
+              OR excluded.carriage_count IS DISTINCT FROM ${consistAllocations.carriageCount}
+              OR excluded.unit_numbers IS DISTINCT FROM ${consistAllocations.unitNumbers}
+            THEN excluded.total_length_mm
+            ELSE COALESCE(excluded.total_length_mm, ${consistAllocations.totalLengthMm})
+          END`,
+          totalWeightTonnes: sql`CASE
+            WHEN excluded.train_class IS DISTINCT FROM ${consistAllocations.trainClass}
+              OR excluded.carriage_count IS DISTINCT FROM ${consistAllocations.carriageCount}
+              OR excluded.unit_numbers IS DISTINCT FROM ${consistAllocations.unitNumbers}
+            THEN excluded.total_weight_tonnes
+            ELSE COALESCE(excluded.total_weight_tonnes, ${consistAllocations.totalWeightTonnes})
+          END`,
+          maxSpeedMph: sql`CASE
+            WHEN excluded.train_class IS DISTINCT FROM ${consistAllocations.trainClass}
+              OR excluded.carriage_count IS DISTINCT FROM ${consistAllocations.carriageCount}
+              OR excluded.unit_numbers IS DISTINCT FROM ${consistAllocations.unitNumbers}
+            THEN excluded.max_speed_mph
+            ELSE COALESCE(excluded.max_speed_mph, ${consistAllocations.maxSpeedMph})
+          END`,
           defectCount: sql`excluded.defect_count`,
           defectsJson: sql`excluded.defects_json`,
           updatedAt: now,
@@ -1146,8 +1188,10 @@ export async function backfillStoredStationNames(): Promise<{
       r.originTiploc === r.destTiploc || origin.name === dest.name;
     if (!origin.known && !dest.known && isCircular === r.isCircular) continue;
 
+    const slugSuffix = `${r.originTiploc.toLowerCase()}-${r.destTiploc.toLowerCase()}`;
     let nextSlug = r.slug;
     const candidateSlug = buildRouteSlug(r.originTiploc, r.destTiploc);
+    const disambiguatedSlug = `${candidateSlug}-${slugSuffix}`;
     if (
       candidateSlug !== r.slug &&
       !usedSlugs.has(candidateSlug)
@@ -1155,6 +1199,14 @@ export async function backfillStoredStationNames(): Promise<{
       usedSlugs.delete(r.slug);
       usedSlugs.add(candidateSlug);
       nextSlug = candidateSlug;
+    } else if (
+      candidateSlug !== r.slug &&
+      r.slug !== disambiguatedSlug &&
+      !usedSlugs.has(disambiguatedSlug)
+    ) {
+      usedSlugs.delete(r.slug);
+      usedSlugs.add(disambiguatedSlug);
+      nextSlug = disambiguatedSlug;
     }
 
     const needsUpdate =

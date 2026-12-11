@@ -191,16 +191,26 @@ async function runApply() {
     WHERE carriage_count > (
       CASE
         WHEN train_class IN ('Class 373', 'Class 374') THEN 20
-        WHEN train_class IN ('Class 92', 'Class 73', 'Class 66', 'Class 67') THEN 18
+        WHEN train_class IN ('Class 92', 'Class 73', 'Class 66') THEN 18
         WHEN train_class IN ('Class 91', 'Class 390') THEN 11
-        WHEN train_class IN ('Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 807', 'Class 810') THEN 10
+        WHEN train_class IN ('Class 220', 'Class 221', 'Class 222', 'Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 810') THEN 10
         WHEN train_class = 'Class 345' THEN 9
-        WHEN train_class IN ('Class 323', 'Class 717') THEN 6
+        WHEN train_class = 'Class 807' THEN 7
+        WHEN train_class IN ('Class 170', 'Class 185', 'Class 320', 'Class 323', 'Class 717') THEN 6
+        WHEN train_class IN ('Class 67', 'Class 68') THEN 5
+        WHEN train_class = 'Class 231' THEN 4
+        WHEN train_class = 'Class 484' THEN 2
         WHEN train_class = 'Class 139' THEN 1
         ELSE 12
       END
     )
-       OR (train_class = 'Class 323' AND carriage_count IS NOT NULL AND carriage_count NOT IN (3, 6))
+       OR (train_class IN ('Class 185', 'Class 320', 'Class 323') AND carriage_count IS NOT NULL AND carriage_count NOT IN (3, 6))
+       OR (train_class = 'Class 231' AND carriage_count IS NOT NULL AND carriage_count <> 4)
+       OR (train_class = 'Class 345' AND carriage_count IS NOT NULL AND carriage_count <> 9)
+       OR (train_class = 'Class 484' AND carriage_count IS NOT NULL AND carriage_count <> 2)
+       OR (train_class = 'Class 717' AND carriage_count IS NOT NULL AND carriage_count <> 6)
+       OR (train_class = 'Class 745' AND carriage_count IS NOT NULL AND carriage_count <> 12)
+       OR (train_class = 'Class 807' AND carriage_count IS NOT NULL AND carriage_count <> 7)
        OR total_seats > 1400
        OR total_length_mm > 420000
   `);
@@ -208,15 +218,46 @@ async function runApply() {
     `[db:repair] Cleared implausible formation metrics on ${clearedConsistAllocations.rowCount ?? 0} consist_allocations.`,
   );
 
+  // Clear leaked Class 444/701 seats on Class 450 and orphaned CS Class 390 misjoins
+  await db.execute(sql`
+    UPDATE consist_allocations
+    SET total_seats = NULL, updated_at = NOW()
+    WHERE train_class = 'Class 450'
+      AND total_seats IN (323, 483, 540)
+  `);
+  await db.execute(sql`
+    UPDATE service_runs
+    SET total_seats = NULL, updated_at = NOW()
+    WHERE train_class = 'Class 450'
+      AND total_seats IN (323, 483, 540)
+  `);
+  await db.execute(sql`
+    UPDATE service_runs
+    SET
+      carriage_count = NULL,
+      total_seats = NULL,
+      total_length_mm = NULL,
+      fleet_id = NULL,
+      train_class = NULL,
+      unit_numbers = NULL,
+      defect_count = 0,
+      updated_at = NOW()
+    WHERE toc_code = 'CS'
+      AND train_class = 'Class 390'
+  `);
+
   // Normalize historical pre-fix carriage counts inflated by Mark 4 DVTs or FLIRT power packs
   await db.execute(sql`
     UPDATE consist_allocations
     SET
       carriage_count = CASE
         WHEN train_class = 'Class 91' AND carriage_count = 8 AND total_seats BETWEEN 380 AND 430 THEN 7
-        WHEN train_class = 'Class 67' AND carriage_count = 6 AND total_seats BETWEEN 260 AND 310 THEN 5
+        WHEN train_class = 'Class 67' AND carriage_count IN (6, 7) AND total_seats BETWEEN 260 AND 310 THEN 5
         WHEN train_class = 'Class 755' AND carriage_count = 4 AND total_seats BETWEEN 120 AND 165 THEN 3
         WHEN train_class = 'Class 755' AND carriage_count = 5 AND total_seats BETWEEN 180 AND 230 THEN 4
+        WHEN train_class = 'Class 755' AND carriage_count = 8 AND total_seats BETWEEN 270 AND 305 THEN 6
+        WHEN train_class = 'Class 755' AND carriage_count = 9 AND total_seats BETWEEN 330 AND 365 THEN 7
+        WHEN train_class = 'Class 755' AND carriage_count = 10 AND total_seats BETWEEN 385 AND 425 THEN 8
         WHEN train_class = 'Class 756' AND carriage_count = 4 AND total_seats BETWEEN 150 AND 195 THEN 3
         WHEN train_class = 'Class 756' AND carriage_count = 5 AND total_seats BETWEEN 200 AND 250 THEN 4
         WHEN train_class = 'Class 231' AND carriage_count = 5 AND total_seats BETWEEN 140 AND 195 THEN 4
@@ -224,9 +265,12 @@ async function runApply() {
       END,
       updated_at = NOW()
     WHERE (train_class = 'Class 91' AND carriage_count = 8 AND total_seats BETWEEN 380 AND 430)
-       OR (train_class = 'Class 67' AND carriage_count = 6 AND total_seats BETWEEN 260 AND 310)
+       OR (train_class = 'Class 67' AND carriage_count IN (6, 7) AND total_seats BETWEEN 260 AND 310)
        OR (train_class = 'Class 755' AND carriage_count = 4 AND total_seats BETWEEN 120 AND 165)
        OR (train_class = 'Class 755' AND carriage_count = 5 AND total_seats BETWEEN 180 AND 230)
+       OR (train_class = 'Class 755' AND carriage_count = 8 AND total_seats BETWEEN 270 AND 305)
+       OR (train_class = 'Class 755' AND carriage_count = 9 AND total_seats BETWEEN 330 AND 365)
+       OR (train_class = 'Class 755' AND carriage_count = 10 AND total_seats BETWEEN 385 AND 425)
        OR (train_class = 'Class 756' AND carriage_count = 4 AND total_seats BETWEEN 150 AND 195)
        OR (train_class = 'Class 756' AND carriage_count = 5 AND total_seats BETWEEN 200 AND 250)
        OR (train_class = 'Class 231' AND carriage_count = 5 AND total_seats BETWEEN 140 AND 195)
@@ -236,9 +280,12 @@ async function runApply() {
     SET
       carriage_count = CASE
         WHEN train_class = 'Class 91' AND carriage_count = 8 AND total_seats BETWEEN 380 AND 430 THEN 7
-        WHEN train_class = 'Class 67' AND carriage_count = 6 AND total_seats BETWEEN 260 AND 310 THEN 5
+        WHEN train_class = 'Class 67' AND carriage_count IN (6, 7) AND total_seats BETWEEN 260 AND 310 THEN 5
         WHEN train_class = 'Class 755' AND carriage_count = 4 AND total_seats BETWEEN 120 AND 165 THEN 3
         WHEN train_class = 'Class 755' AND carriage_count = 5 AND total_seats BETWEEN 180 AND 230 THEN 4
+        WHEN train_class = 'Class 755' AND carriage_count = 8 AND total_seats BETWEEN 270 AND 305 THEN 6
+        WHEN train_class = 'Class 755' AND carriage_count = 9 AND total_seats BETWEEN 330 AND 365 THEN 7
+        WHEN train_class = 'Class 755' AND carriage_count = 10 AND total_seats BETWEEN 385 AND 425 THEN 8
         WHEN train_class = 'Class 756' AND carriage_count = 4 AND total_seats BETWEEN 150 AND 195 THEN 3
         WHEN train_class = 'Class 756' AND carriage_count = 5 AND total_seats BETWEEN 200 AND 250 THEN 4
         WHEN train_class = 'Class 231' AND carriage_count = 5 AND total_seats BETWEEN 140 AND 195 THEN 4
@@ -246,9 +293,12 @@ async function runApply() {
       END,
       updated_at = NOW()
     WHERE (train_class = 'Class 91' AND carriage_count = 8 AND total_seats BETWEEN 380 AND 430)
-       OR (train_class = 'Class 67' AND carriage_count = 6 AND total_seats BETWEEN 260 AND 310)
+       OR (train_class = 'Class 67' AND carriage_count IN (6, 7) AND total_seats BETWEEN 260 AND 310)
        OR (train_class = 'Class 755' AND carriage_count = 4 AND total_seats BETWEEN 120 AND 165)
        OR (train_class = 'Class 755' AND carriage_count = 5 AND total_seats BETWEEN 180 AND 230)
+       OR (train_class = 'Class 755' AND carriage_count = 8 AND total_seats BETWEEN 270 AND 305)
+       OR (train_class = 'Class 755' AND carriage_count = 9 AND total_seats BETWEEN 330 AND 365)
+       OR (train_class = 'Class 755' AND carriage_count = 10 AND total_seats BETWEEN 385 AND 425)
        OR (train_class = 'Class 756' AND carriage_count = 4 AND total_seats BETWEEN 150 AND 195)
        OR (train_class = 'Class 756' AND carriage_count = 5 AND total_seats BETWEEN 200 AND 250)
        OR (train_class = 'Class 231' AND carriage_count = 5 AND total_seats BETWEEN 140 AND 195)
@@ -293,8 +343,8 @@ async function runApply() {
     .from(serviceRuns)
     .where(
       or(
-        inArray(serviceRuns.trainClass, ["LHC/S", "Class 501", "Class 202"]),
-        inArray(serviceRuns.fleetId, ["LHC/S", "G91/M"]),
+        inArray(serviceRuns.trainClass, ["LHC/S", "MK5/A", "MK5A", "Class 501", "Class 202"]),
+        inArray(serviceRuns.fleetId, ["LHC/S", "G91/M", "MK5/A", "MK5A"]),
       ),
     );
   for (const row of rawClassRuns) {
@@ -320,8 +370,8 @@ async function runApply() {
     .from(consistAllocations)
     .where(
       or(
-        inArray(consistAllocations.trainClass, ["LHC/S", "Class 501", "Class 202"]),
-        inArray(consistAllocations.fleetId, ["LHC/S", "G91/M"]),
+        inArray(consistAllocations.trainClass, ["LHC/S", "MK5/A", "MK5A", "Class 501", "Class 202"]),
+        inArray(consistAllocations.fleetId, ["LHC/S", "G91/M", "MK5/A", "MK5A"]),
       ),
     );
   for (const row of rawClassConsists) {

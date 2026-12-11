@@ -1,4 +1,5 @@
 import type { CoachLoadingEntry } from "@/db/schema";
+import { canonicalizeTocCode } from "@/lib/rail/operators";
 import {
   isNonRailLocation,
   isOperationalNonStation,
@@ -399,7 +400,7 @@ function parseScheduleNode(rawSched: unknown): DarwinScheduleEvent | null {
   const rid = asString(rawSched.rid);
   const uid = asString(rawSched.uid);
   const ssd = asString(rawSched.ssd);
-  const tocCode = asString(rawSched.toc)?.toUpperCase() ?? "UNK";
+  const tocCode = canonicalizeTocCode(asString(rawSched.toc));
   if (!rid || !uid || !ssd) return null;
 
   const deleted = asBool(rawSched.deleted);

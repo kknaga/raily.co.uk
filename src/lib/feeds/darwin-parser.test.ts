@@ -388,3 +388,24 @@ test("parseDarwinMessage does not mix working arrival wta with public departure 
   assert.equal(wfj.scheduledArr, null);
   assert.equal(wfj.scheduledDep?.toISOString(), "2026-12-03T00:10:00.000Z");
 });
+
+test("parseDarwinMessage canonicalizes legacy TOC aliases on schedules", () => {
+  const payload = JSON.stringify({
+    ts: "2026-12-02T17:00:00Z",
+    uR: {
+      schedule: {
+        rid: "202612026704999",
+        uid: "C04999",
+        trainId: "1P10",
+        ssd: "2026-12-02",
+        toc: "GA",
+        OR: { tpl: "NRCH", ptd: "08:00" },
+        DT: { tpl: "LIVST", pta: "09:50" },
+      },
+    },
+  });
+
+  const parsed = parseDarwinMessage(payload)!;
+  assert.equal(parsed.schedules.length, 1);
+  assert.equal(parsed.schedules[0].tocCode, "LE");
+});

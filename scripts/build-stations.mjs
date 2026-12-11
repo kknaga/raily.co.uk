@@ -64,6 +64,23 @@ const TIPLOC_OVERRIDES = {
   HROWDC: { name: "Harrow & Wealdstone", crs: "HRW", nr: true },
   WMBYDC: { name: "Wembley Central", crs: "WMB", nr: true },
   NRHFILT: { name: "Bristol Brabazon", crs: "BBZ", nr: true },
+  WDON: { name: "Wimbledon", crs: "WIM", nr: true },
+  MORFNL: { name: "Moorfields", crs: "MRF", nr: true },
+  ALERTN: { name: "Liverpool South Parkway", crs: "LPY", nr: true },
+  LVRPLSL: { name: "Liverpool Lime Street", crs: "LIV", nr: true },
+  LVRPLCL: { name: "Liverpool Central", crs: "LVC", nr: true },
+  PKHMRYC: { name: "Peckham Rye", crs: "PMR", nr: true },
+  CNNBELL: { name: "Canonbury", crs: "CNN", nr: true },
+  STFORDI: { name: "Stratford International", crs: "SFA", nr: true },
+  EBSFLTI: { name: "Ebbsfleet International", crs: "EBD", nr: true },
+  ASHFKI: { name: "Ashford International", crs: "AFK", nr: true },
+  GALTILL: { name: "Smethwick Galton Bridge", crs: "SGB", nr: true },
+  TMWTHHL: { name: "Tamworth", crs: "TAM", nr: true },
+  LCHTTVH: { name: "Lichfield Trent Valley", crs: "LTV", nr: true },
+  SHOTTHL: { name: "Shotton", crs: "SHT", nr: true },
+  WORCPHL: { name: "Worcestershire Parkway", crs: "WOP", nr: true },
+  RTFDLL: { name: "Retford", crs: "RET", nr: true },
+  ABDARAR: { name: "Aberdare", crs: "ABA", nr: true },
 };
 
 const LOWERCASE_WORDS = new Set([

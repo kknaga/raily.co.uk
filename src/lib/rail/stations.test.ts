@@ -487,4 +487,49 @@ test("station search filtering, official reasons, DST calendar arithmetic, and c
   );
   assert.equal(isPlausibleCarriageCount(1, "AW", "Class 67"), false);
   assert.equal(isPlausibleCarriageCount(5, "AW", "Class 67"), true);
+  assert.equal(isPlausibleCarriageCount(7, "AW", "Class 67"), false);
+  assert.equal(isPlausibleCarriageCount(5, "CH", "Class 68"), true);
+  assert.equal(isPlausibleCarriageCount(9, "TP", "Class 185"), false);
+  assert.equal(isPlausibleCarriageCount(6, "TP", "Class 185"), true);
+  assert.equal(isPlausibleCarriageCount(4, "SR", "Class 320"), false);
+  assert.equal(isPlausibleCarriageCount(6, "SR", "Class 320"), true);
+  assert.equal(isPlausibleCarriageCount(10, "LE", "Class 745"), false);
+  assert.equal(isPlausibleCarriageCount(12, "LE", "Class 745"), true);
+  assert.equal(isPlausibleCarriageCount(9, "EM", "Class 170"), false);
+  assert.equal(isPlausibleCarriageCount(12, "XC", "Class 220"), false);
+  assert.equal(isPlausibleCarriageCount(9, "XC", "Class 220"), true);
+  assert.equal(isPlausibleCarriageCount(11, "LE", "Class 755"), true);
+  assert.equal(isPlausibleCarriageCount(9, "SN", "Class 171"), true);
+  assert.equal(isPlausibleCarriageCount(6, "LF", "Class 222"), true);
+});
+
+test("split-station TIPLOC overrides unify HS1/Merseyrail/regional stations and reject operational points", () => {
+  const expected: Array<[string, string, string]> = [
+    ["WDON", "Wimbledon", "WIM"],
+    ["STFORDI", "Stratford International", "SFA"],
+    ["EBSFLTI", "Ebbsfleet International", "EBD"],
+    ["ASHFKI", "Ashford International", "AFK"],
+    ["MORFNL", "Moorfields", "MRF"],
+    ["ALERTN", "Liverpool South Parkway", "LPY"],
+    ["LVRPLSL", "Liverpool Lime Street", "LIV"],
+    ["LVRPLCL", "Liverpool Central", "LVC"],
+    ["PKHMRYC", "Peckham Rye", "PMR"],
+    ["CNNBELL", "Canonbury", "CNN"],
+    ["GALTILL", "Smethwick Galton Bridge", "SGB"],
+    ["TMWTHHL", "Tamworth", "TAM"],
+    ["LCHTTVH", "Lichfield Trent Valley", "LTV"],
+    ["SHOTTHL", "Shotton", "SHT"],
+    ["WORCPHL", "Worcestershire Parkway", "WOP"],
+    ["RTFDLL", "Retford", "RET"],
+    ["ABDARAR", "Aberdare", "ABA"],
+  ];
+  for (const [tiploc, name, crs] of expected) {
+    const res = resolveStation(tiploc);
+    assert.equal(res.known, true, `${tiploc} should be known`);
+    assert.equal(res.name, name);
+    assert.equal(res.crs, crs);
+  }
+  assert.equal(isOperationalNonStation("WATRLWC"), true);
+  assert.equal(isOperationalNonStation("PRNCSTG"), true);
+  assert.equal(isOperationalNonStation("STCR"), false);
 });

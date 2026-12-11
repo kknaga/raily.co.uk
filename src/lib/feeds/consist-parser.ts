@@ -189,6 +189,14 @@ export function normalizeTrainClass(
     return "Class 67";
   }
 
+  // Chiltern Explorer Mark 5A coaching rakes (Class 68 + 5 Mk5A coaches + DVT)
+  if (
+    /^MK5\/?A$/i.test(trimmedFleet) ||
+    unitNumbers.some((u) => /^CH\d{2}$/i.test(u.trim()))
+  ) {
+    return "Class 68";
+  }
+
   for (const st of specificTypes) {
     const m = /\bClass\s*0*(\d{2,3})\b/i.exec(st);
     if (m) return `Class ${Number(m[1])}`;

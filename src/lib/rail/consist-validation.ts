@@ -1,11 +1,21 @@
 const CLASS_CARRIAGE_CAPS: Record<string, number> = {
+  "Class 67": 5,
+  "Class 68": 5,
   "Class 91": 11,
   "Class 139": 1,
+  "Class 170": 6,
+  "Class 185": 6,
+  "Class 220": 10,
+  "Class 221": 10,
+  "Class 222": 10,
+  "Class 231": 4,
+  "Class 320": 6,
   "Class 323": 6,
   "Class 345": 9,
   "Class 373": 20,
   "Class 374": 16,
   "Class 390": 11,
+  "Class 484": 2,
   "Class 700": 12,
   "Class 701": 10,
   "Class 717": 6,
@@ -17,12 +27,20 @@ const CLASS_CARRIAGE_CAPS: Record<string, number> = {
   "Class 802": 10,
   "Class 803": 10,
   "Class 805": 10,
-  "Class 807": 10,
+  "Class 807": 7,
   "Class 810": 10,
 };
 
 const CLASS_VALID_CARRIAGE_COUNTS: Record<string, ReadonlySet<number>> = {
+  "Class 185": new Set([3, 6]),
+  "Class 231": new Set([4]),
+  "Class 320": new Set([3, 6]),
   "Class 323": new Set([3, 6]),
+  "Class 345": new Set([9]),
+  "Class 484": new Set([2]),
+  "Class 717": new Set([6]),
+  "Class 745": new Set([12]),
+  "Class 807": new Set([7]),
 };
 
 const CLASS_MIN_CARRIAGES: Record<string, number> = {
@@ -56,7 +74,6 @@ const LOW_SEAT_DENSITY_EXEMPT_CLASSES = new Set([
 
 const SLEEPER_OR_LOCO_CLASSES = new Set([
   "class 66",
-  "class 67",
   "class 73",
   "class 92",
   "mark 5",

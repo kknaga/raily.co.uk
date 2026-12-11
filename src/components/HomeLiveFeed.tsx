@@ -146,11 +146,12 @@ export function HomeLiveFeed({
                     <StatusBadge
                       delayMin={d.delayMin}
                       isCancelled={d.isCancelled}
+                      isPartCancelled={d.isPartCancelled}
                     />
                     <DelayRepayBadge
                       tier={d.delayRepayTier}
                       eligible={d.delayRepayEligible}
-                      isCancelled={d.isCancelled}
+                      isCancelled={d.isCancelled || d.delayRepayTier === "cancelled"}
                     />
                   </div>
                 </li>

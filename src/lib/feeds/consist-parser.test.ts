@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseConsistMessage, parseConsistXml } from "./consist-parser";
+import {
+  normalizeTrainClass,
+  parseConsistMessage,
+  parseConsistXml,
+} from "./consist-parser";
 
 test("parseConsistXml parses coupled allocations, seats, length, and defects", () => {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -684,4 +688,9 @@ test("parseConsistXml excludes Stadler FLIRT power-pack modules from carriage co
   const c756NoSeats = parseConsistXml(makeFlirtXml("756/1", "756101", [0, 0, 0, 0], true));
   assert.equal(c756NoSeats[0].trainClass, "Class 756");
   assert.equal(c756NoSeats[0].carriageCount, 4);
+});
+
+test("normalizeTrainClass maps Chiltern MK5/A rakes (CH08) to Class 68", () => {
+  assert.equal(normalizeTrainClass("MK5/A", ["CH08"], []), "Class 68");
+  assert.equal(normalizeTrainClass("MK5A", ["68020", "CH08"], []), "Class 68");
 });

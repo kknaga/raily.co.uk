@@ -114,14 +114,19 @@ async function fetchCancelledUidsForDate(
 }
 
 export async function getPlannedRunsForRouteDate(
-  routeId: number,
+  routeIds: number | number[],
   selectedDate: string,
 ): Promise<RouteProfileData["recentRuns"]> {
   const isoDow = getIsoDayOfWeek(selectedDate);
-  if (!isoDow) return [];
+  const ids = Array.isArray(routeIds) ? routeIds : [routeIds];
+  if (!isoDow || ids.length === 0) return [];
 
   try {
     const excludedTocs = sqlExcludedTocs();
+    const routeIdsSql = sql.join(
+      ids.map((id) => sql`${id}`),
+      sql`, `,
+    );
     const res = await db.execute(sql`
       SELECT
         uid,
@@ -133,7 +138,7 @@ export async function getPlannedRunsForRouteDate(
         arr_time_hhmm,
         duration_min
       FROM planned_schedules
-      WHERE route_id = ${routeId}
+      WHERE route_id IN (${routeIdsSql})
         AND stp_indicator <> 'C'
         AND start_date <= ${selectedDate}
         AND end_date >= ${selectedDate}

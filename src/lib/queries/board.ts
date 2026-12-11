@@ -12,6 +12,7 @@ import { isPlausibleFormation, isPlausibleSeatCount } from "@/lib/rail/consist-v
 import { classifyFormationDelta, type FormationDeltaStatus } from "@/lib/rail/intelligence";
 import {
   addCalendarDays,
+  canonicalizeTocCode,
   getTodayUkDateStr,
   LONG_DISTANCE_TOC_CODES,
   resolveOperator,
@@ -173,8 +174,8 @@ export async function getUidEnrichmentMap({
         )::int AS total_delay_min,
         COUNT(*) FILTER (WHERE delay_repay_eligible)::int AS dr_runs,
         PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY carriage_count)
-          FILTER (WHERE carriage_count > 0) AS usual_carriages,
-        COUNT(*) FILTER (WHERE carriage_count > 0)::int AS carriage_samples
+          FILTER (WHERE NOT is_cancelled AND carriage_count BETWEEN 1 AND (CASE WHEN toc_code = 'CS' THEN 18 ELSE 12 END)) AS usual_carriages,
+        COUNT(*) FILTER (WHERE NOT is_cancelled AND carriage_count BETWEEN 1 AND (CASE WHEN toc_code = 'CS' THEN 18 ELSE 12 END))::int AS carriage_samples
       FROM service_runs
       WHERE uid IN (${uidsSql})
         AND service_date >= ${cutoff}
@@ -201,6 +202,15 @@ export async function getUidEnrichmentMap({
               AND ps.start_date <= ${beforeDate}
               AND ps.end_date >= ${beforeDate}
               AND SUBSTRING(ps.days_mask, ${isoDow}, 1) = '1'
+              AND NOT EXISTS (
+                SELECT 1
+                FROM planned_schedules c
+                WHERE c.uid = ps.uid
+                  AND c.stp_indicator = 'C'
+                  AND c.start_date <= ${beforeDate}
+                  AND c.end_date >= ${beforeDate}
+                  AND SUBSTRING(c.days_mask, ${isoDow}, 1) = '1'
+              )
             ORDER BY
               ps.uid,
               CASE ps.stp_indicator WHEN 'O' THEN 3 WHEN 'N' THEN 2 WHEN 'P' THEN 1 ELSE 0 END DESC,
@@ -662,7 +672,16 @@ async function loadPlannedStationBoard({
     getUidEnrichmentMap({ uids: uniqueUids, beforeDate: selectedDate }),
     headcodes.length > 0
       ? db.execute(sql`
-          SELECT headcode, train_class, carriage_count, total_seats, total_length_mm
+          SELECT
+            headcode,
+            origin_tiploc,
+            dest_tiploc,
+            origin_date_time,
+            responsible_ru,
+            train_class,
+            carriage_count,
+            total_seats,
+            total_length_mm
           FROM consist_allocations
           WHERE service_date = ${selectedDate}
             AND headcode IN (${sql.join(headcodes.map((h) => sql`${h}`), sql`, `)})
@@ -670,24 +689,35 @@ async function loadPlannedStationBoard({
       : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
   ]);
 
-  const consistByHeadcode = new Map<
-    string,
-    {
-      trainClass: string | null;
-      carriageCount: number | null;
-      totalSeats: number | null;
-      totalLengthMm: number | null;
-    }
-  >();
+  interface PlannedConsistCandidate {
+    originDateTimeMs: number | null;
+    responsibleRu: string | null;
+    trainClass: string | null;
+    carriageCount: number | null;
+    totalSeats: number | null;
+    totalLengthMm: number | null;
+  }
+
+  const consistsByJoinKey = new Map<string, PlannedConsistCandidate[]>();
   for (const c of consistRes.rows as Array<Record<string, unknown>>) {
     const hc = c.headcode ? String(c.headcode).toUpperCase() : null;
-    if (!hc || consistByHeadcode.has(hc)) continue;
-    consistByHeadcode.set(hc, {
+    const orig = c.origin_tiploc ? String(c.origin_tiploc).toUpperCase() : null;
+    const dest = c.dest_tiploc ? String(c.dest_tiploc).toUpperCase() : null;
+    if (!hc || !orig || !dest) continue;
+    const key = `${hc}|${orig}|${dest}`;
+    const originDtMs = c.origin_date_time
+      ? Date.parse(String(c.origin_date_time))
+      : Number.NaN;
+    const list = consistsByJoinKey.get(key) ?? [];
+    list.push({
+      originDateTimeMs: Number.isFinite(originDtMs) ? originDtMs : null,
+      responsibleRu: c.responsible_ru ? String(c.responsible_ru) : null,
       trainClass: c.train_class ? String(c.train_class) : null,
       carriageCount: c.carriage_count != null ? Number(c.carriage_count) : null,
       totalSeats: c.total_seats != null ? Number(c.total_seats) : null,
       totalLengthMm: c.total_length_mm != null ? Number(c.total_length_mm) : null,
     });
+    consistsByJoinKey.set(key, list);
   }
 
   const mapped: StationBoardRow[] = resolved.map(({ row, uid }) => {
@@ -715,7 +745,32 @@ async function loadPlannedStationBoard({
     );
 
     const headcode = row.headcode ? String(row.headcode).toUpperCase() : null;
-    const consist = headcode ? consistByHeadcode.get(headcode) : undefined;
+    const joinKey =
+      headcode && originTiploc && destTiploc
+        ? `${headcode}|${originTiploc.toUpperCase()}|${destTiploc.toUpperCase()}`
+        : null;
+    const candidatesForRun = joinKey ? (consistsByJoinKey.get(joinKey) ?? []) : [];
+    const canonicalSvcToc = canonicalizeTocCode(tocCode);
+    const anchorMs = originAnchor?.getTime() ?? null;
+    let consist: PlannedConsistCandidate | undefined;
+    let bestDiff = Number.POSITIVE_INFINITY;
+    for (const cand of candidatesForRun) {
+      if (cand.responsibleRu && /^[A-Z]{2}$/i.test(cand.responsibleRu.trim())) {
+        if (canonicalizeTocCode(cand.responsibleRu) !== canonicalSvcToc) {
+          continue;
+        }
+      }
+      if (anchorMs != null && cand.originDateTimeMs != null) {
+        const diff = Math.abs(anchorMs - cand.originDateTimeMs);
+        if (diff > 10 * 60_000) continue;
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          consist = cand;
+        }
+      } else if (!consist) {
+        consist = cand;
+      }
+    }
     const trainClass = consist?.trainClass ?? null;
     const plausibleCars =
       consist?.carriageCount != null &&
@@ -846,7 +901,8 @@ async function loadShortFormedServices(
         FROM service_runs
         WHERE service_date >= ${cutoff}
           AND service_date < ${baselineEnd}
-          AND carriage_count > 0
+          AND NOT is_cancelled
+          AND carriage_count BETWEEN 1 AND (CASE WHEN toc_code = 'CS' THEN 18 ELSE 12 END)
           AND toc_code NOT IN (${excludedTocs})
         GROUP BY uid
         HAVING COUNT(*) >= 3
@@ -879,11 +935,12 @@ async function loadShortFormedServices(
       INNER JOIN baselines b ON b.uid = sr.uid
       LEFT JOIN routes r ON r.id = sr.route_id
       WHERE sr.service_date = ${targetDate}
+        AND NOT sr.is_cancelled
         AND sr.carriage_count > 0
         AND sr.carriage_count < b.usual_carriages
         AND sr.toc_code NOT IN (${excludedTocs})
       ORDER BY (b.usual_carriages - sr.carriage_count) DESC, sr.scheduled_departure DESC NULLS LAST
-      LIMIT ${limit}
+      LIMIT ${limit * 2}
     `);
 
     const rows: ShortFormedServiceRow[] = [];
@@ -949,7 +1006,7 @@ async function loadShortFormedServices(
       });
     }
 
-    return rows;
+    return rows.slice(0, limit);
   } catch {
     return [];
   }

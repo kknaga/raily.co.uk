@@ -520,23 +520,23 @@ async function loadJourneyLookup(
             WHERE NOT seg_cancelled
               AND arr_actual IS NOT NULL
               AND arr_delay_min >= 15
-              AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
+              AND (COALESCE(arr_scheduled, dep_scheduled) IS NULL OR COALESCE(arr_scheduled, dep_scheduled) <= NOW())
           )::int AS dr15_due_runs,
           COUNT(*) FILTER (
             WHERE NOT seg_cancelled
               AND arr_actual IS NOT NULL
               AND arr_delay_min >= 30
-              AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
+              AND (COALESCE(arr_scheduled, dep_scheduled) IS NULL OR COALESCE(arr_scheduled, dep_scheduled) <= NOW())
           )::int AS dr30_due_runs,
           COUNT(*) FILTER (
             WHERE NOT seg_cancelled
               AND arr_actual IS NOT NULL
               AND arr_delay_min >= 60
-              AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
+              AND (COALESCE(arr_scheduled, dep_scheduled) IS NULL OR COALESCE(arr_scheduled, dep_scheduled) <= NOW())
           )::int AS dr60_due_runs,
           COUNT(*) FILTER (
             WHERE seg_cancelled
-              AND (dep_scheduled IS NULL OR dep_scheduled <= NOW())
+              AND (COALESCE(arr_scheduled, dep_scheduled) IS NULL OR COALESCE(arr_scheduled, dep_scheduled) <= NOW())
           )::int AS dr_cancel_due_runs,
           COALESCE(SUM(EXTRACT(EPOCH FROM (arr_actual - dep_actual)) / 60.0) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND dep_actual IS NOT NULL AND arr_actual > dep_actual), 0)::float AS actual_dur_sum,
           COUNT(*) FILTER (WHERE NOT seg_cancelled AND arr_actual IS NOT NULL AND dep_actual IS NOT NULL AND arr_actual > dep_actual)::int AS actual_dur_cnt,

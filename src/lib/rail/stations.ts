@@ -65,6 +65,23 @@ export const TIPLOC_OVERRIDES: Record<string, StationEntry> = {
   HTRWAPT: { name: "Heathrow Terminals 2 & 3", crs: "HXX", nr: true },
   HTRWTM4: { name: "Heathrow Terminal 4", crs: "HAF", nr: true },
   HTRWTM5: { name: "Heathrow Terminal 5", crs: "HWV", nr: true },
+  WDON: { name: "Wimbledon", crs: "WIM", nr: true },
+  MORFNL: { name: "Moorfields", crs: "MRF", nr: true },
+  ALERTN: { name: "Liverpool South Parkway", crs: "LPY", nr: true },
+  LVRPLSL: { name: "Liverpool Lime Street", crs: "LIV", nr: true },
+  LVRPLCL: { name: "Liverpool Central", crs: "LVC", nr: true },
+  PKHMRYC: { name: "Peckham Rye", crs: "PMR", nr: true },
+  CNNBELL: { name: "Canonbury", crs: "CNN", nr: true },
+  STFORDI: { name: "Stratford International", crs: "SFA", nr: true },
+  EBSFLTI: { name: "Ebbsfleet International", crs: "EBD", nr: true },
+  ASHFKI: { name: "Ashford International", crs: "AFK", nr: true },
+  GALTILL: { name: "Smethwick Galton Bridge", crs: "SGB", nr: true },
+  TMWTHHL: { name: "Tamworth", crs: "TAM", nr: true },
+  LCHTTVH: { name: "Lichfield Trent Valley", crs: "LTV", nr: true },
+  SHOTTHL: { name: "Shotton", crs: "SHT", nr: true },
+  WORCPHL: { name: "Worcestershire Parkway", crs: "WOP", nr: true },
+  RTFDLL: { name: "Retford", crs: "RET", nr: true },
+  ABDARAR: { name: "Aberdare", crs: "ABA", nr: true },
 };
 
 const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
@@ -95,6 +112,23 @@ const PRIMARY_TIPLOC_BY_CRS: Record<string, string> = {
   HHY: "HGHI",
   WYB: "WEYBDGE",
   BBZ: "NRHFILT",
+  WIM: "WIMBLDN",
+  MRF: "MORFLDS",
+  LPY: "LVRPSPY",
+  LIV: "LVRPLSH",
+  LVC: "LVRPLCH",
+  PMR: "PCKHMRY",
+  CNN: "CNNB",
+  SFA: "STFODOM",
+  EBD: "EBSFDOM",
+  AFK: "ASHFKY",
+  SGB: "GALTINT",
+  TAM: "TMWTHLL",
+  LTV: "LCHTTVL",
+  SHT: "SHOTTON",
+  WOP: "WORCPWY",
+  RET: "RTFD",
+  ABA: "ABDARE",
 };
 
 const CRS_ALIASES: Record<string, string> = {
@@ -112,6 +146,18 @@ const CRS_ALIASES: Record<string, string> = {
   WJL: "WIJ",
   HII: "HHY",
   XHZ: "HHY",
+  XMR: "MRF",
+  ALE: "LPY",
+  LVL: "LIV",
+  XLV: "LVC",
+  XIC: "CNN",
+  SDI: "SFA",
+  EBF: "EBD",
+  ASI: "AFK",
+  TAH: "TAM",
+  LIF: "LTV",
+  WPH: "WOP",
+  XRO: "RET",
 };
 
 const STATION_MAP: Record<string, StationEntry> = {
@@ -130,7 +176,7 @@ const NATIONAL_RAIL_CRS_SET: Set<string> = (() => {
 })();
 
 const OPERATIONAL_NON_STATION_RE =
-  /\b(portal|sidings?|depot|yard|tmd|signal(?:box)?|headshunt|loop|turnback|wash road|c\.?s\.?d\.?|junction|jcn|jn)\b/i;
+  /\b(portal|sidings?|depot|yard|tmd|signal(?:box)?|headshunt|loop|turnback|wash road|c\.?s\.?d\.?|junction|jcn|jn|crossings?|tunnel|boundary|spur|juncton|s\.b\.|sb|l\.c\.|lc|c\.s\.|cs)\b/i;
 
 const NON_RAIL_TIPLOCS = new Set([
   "EDINAIR",
@@ -152,6 +198,27 @@ const OPERATIONAL_NON_STATION_TIPLOCS = new Set([
   "NTNB",
   "MADELEY",
   "SHRWBAF",
+  "WATRLWC",
+  "LDBRKJ",
+  "PRNCSTG",
+  "ACTONW",
+  "CVLESBY",
+  "CVLWSBY",
+  "WBRNPKS",
+  "SPNY205",
+  "SPNY201",
+  "KNGXBEL",
+  "ABCWM",
+  "BRLANJN",
+  "UPWE189",
+  "BERTWLC",
+  "FRATTNE",
+  "HLWYSJ",
+  "FLORSTN",
+  "GRIGG",
+  "SHAPSMT",
+  "TEBAY",
+  "NTNFTZN",
 ]);
 
 const TEMPORARILY_CLOSED_CRS = new Set(["RVN", "TEA", "SNT"]);

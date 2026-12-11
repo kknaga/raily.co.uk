@@ -191,7 +191,7 @@ export function parseDarwinJourneyXml(
     const tA = (a.scheduledArr ?? a.scheduledDep)?.getTime() ?? null;
     const tB = (b.scheduledArr ?? b.scheduledDep)?.getTime() ?? null;
     if (tA != null && tB != null && tA !== tB) return tA - tB;
-    return 0;
+    return orderRank(a.stopType) - orderRank(b.stopType);
   });
   stops.forEach((s, idx) => {
     s.stopSeq = idx;

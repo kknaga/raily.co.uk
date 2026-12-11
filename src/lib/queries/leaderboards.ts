@@ -1178,13 +1178,31 @@ export async function getJourneyDurationLeaderboard(
           : sql``;
 
       try {
+        const effectiveOriginCrs = effectiveStationCrsSql(
+          sql`r.origin_tiploc`,
+          sql`r.origin_crs`,
+        );
+        const effectiveDestCrs = effectiveStationCrsSql(
+          sql`r.dest_tiploc`,
+          sql`r.dest_crs`,
+        );
         const res = await db.execute(sql`
-          WITH base_stats AS (
+          WITH base_route_toc AS (
             SELECT
-              d.route_id,
+              r.id AS route_id,
+              r.slug,
+              r.origin_tiploc,
+              r.dest_tiploc,
+              r.origin_name,
+              r.dest_name,
+              ${effectiveOriginCrs} AS origin_crs,
+              ${effectiveDestCrs} AS dest_crs,
+              COALESCE(${effectiveOriginCrs}, r.origin_tiploc) AS canon_origin,
+              COALESCE(${effectiveDestCrs}, r.dest_tiploc) AS canon_dest,
+              r.is_circular,
               d.toc_code,
               SUM(d.total_runs)::int AS total_runs,
-              SUM(d.duration_runs)::int AS duration_runs,
+              SUM(d.duration_runs)::bigint AS duration_runs,
               SUM(d.total_duration_min)::bigint AS total_duration_min,
               SUM(d.sched_duration_runs)::bigint AS sched_duration_runs,
               SUM(d.sum_sched_duration_min)::bigint AS sum_sched_duration_min,
@@ -1192,28 +1210,65 @@ export async function getJourneyDurationLeaderboard(
               MIN(d.min_duration_min)::int AS min_duration_min,
               MAX(d.max_duration_min)::int AS max_duration_min
             FROM daily_route_stats d
+            INNER JOIN routes r ON r.id = d.route_id
             WHERE d.stat_date >= ${cutoff}
               AND d.stat_date <= ${today}
               AND d.toc_code NOT IN (${excludedTocs})
-            GROUP BY d.route_id, d.toc_code
+              ${circularFilter}
+            GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular, d.toc_code
+          ),
+          route_totals AS (
+            SELECT
+              route_id,
+              slug,
+              origin_tiploc,
+              dest_tiploc,
+              origin_name,
+              dest_name,
+              origin_crs,
+              dest_crs,
+              canon_origin,
+              canon_dest,
+              is_circular,
+              SUM(total_runs)::int AS total_runs,
+              SUM(duration_runs)::bigint AS duration_runs,
+              SUM(total_duration_min)::bigint AS total_duration_min,
+              SUM(sched_duration_runs)::bigint AS sched_duration_runs,
+              SUM(sum_sched_duration_min)::bigint AS sum_sched_duration_min,
+              AVG(avg_scheduled_duration_min) AS avg_scheduled_duration_min,
+              MIN(min_duration_min)::int AS min_duration_min,
+              MAX(max_duration_min)::int AS max_duration_min
+            FROM base_route_toc
+            GROUP BY route_id, slug, origin_tiploc, dest_tiploc, origin_name, dest_name, origin_crs, dest_crs, canon_origin, canon_dest, is_circular
           ),
           route_primary_toc AS (
-            SELECT DISTINCT ON (route_id)
-              route_id,
+            SELECT DISTINCT ON (canon_origin, canon_dest, is_circular)
+              canon_origin,
+              canon_dest,
+              is_circular,
               toc_code
-            FROM base_stats
-            ORDER BY route_id, total_runs DESC, toc_code ASC
+            FROM (
+              SELECT
+                canon_origin,
+                canon_dest,
+                is_circular,
+                toc_code,
+                SUM(total_runs)::int AS toc_runs
+              FROM base_route_toc
+              GROUP BY canon_origin, canon_dest, is_circular, toc_code
+            ) t
+            ORDER BY canon_origin, canon_dest, is_circular, toc_runs DESC, toc_code ASC
           )
           SELECT
-            r.id AS route_id,
-            r.slug,
-            r.origin_tiploc,
-            r.dest_tiploc,
-            r.origin_name,
-            r.dest_name,
-            r.origin_crs,
-            r.dest_crs,
-            r.is_circular,
+            (ARRAY_AGG(d.route_id ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS route_id,
+            (ARRAY_AGG(d.slug ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS slug,
+            (ARRAY_AGG(d.origin_tiploc ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS origin_tiploc,
+            (ARRAY_AGG(d.dest_tiploc ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS dest_tiploc,
+            (ARRAY_AGG(d.origin_name ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS origin_name,
+            (ARRAY_AGG(d.dest_name ORDER BY d.total_runs DESC, d.route_id ASC))[1] AS dest_name,
+            MAX(d.origin_crs) AS origin_crs,
+            MAX(d.dest_crs) AS dest_crs,
+            d.is_circular,
             MAX(rpt.toc_code) AS toc_code,
             SUM(d.total_runs)::int AS total_runs,
             SUM(d.duration_runs)::int AS duration_runs,
@@ -1227,12 +1282,13 @@ export async function getJourneyDurationLeaderboard(
             END AS avg_scheduled_duration_min,
             MIN(d.min_duration_min)::int AS min_duration_min,
             MAX(d.max_duration_min)::int AS max_duration_min
-          FROM base_stats d
-          INNER JOIN routes r ON r.id = d.route_id
-          LEFT JOIN route_primary_toc rpt ON rpt.route_id = d.route_id
+          FROM route_totals d
+          LEFT JOIN route_primary_toc rpt
+            ON rpt.canon_origin = d.canon_origin
+            AND rpt.canon_dest = d.canon_dest
+            AND rpt.is_circular = d.is_circular
           WHERE (d.duration_runs > 0 OR d.avg_scheduled_duration_min > 0)
-            ${circularFilter}
-          GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular
+          GROUP BY d.canon_origin, d.canon_dest, d.is_circular
           HAVING SUM(d.total_runs) >= ${durationMinRuns}
             AND COALESCE(
               ROUND(SUM(d.total_duration_min)::numeric / NULLIF(SUM(d.duration_runs), 0))::int,
@@ -1334,8 +1390,31 @@ export async function getTrainSizeLeaderboard(
               AND sr.service_date <= ${today}
               AND sr.toc_code NOT IN (${excludedTocs})
               AND sr.carriage_count IS NOT NULL
-              AND sr.carriage_count BETWEEN 1 AND (CASE WHEN sr.toc_code = 'ES' THEN 20 WHEN sr.toc_code = 'CS' THEN 18 ELSE 12 END)
-              AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') THEN 1400 ELSE 1250 END)
+              AND sr.carriage_count BETWEEN 1 AND (
+                CASE
+                  WHEN sr.toc_code = 'ES' OR sr.train_class = 'Class 373' THEN 20
+                  WHEN sr.train_class = 'Class 374' THEN 16
+                  WHEN sr.toc_code = 'CS' OR LOWER(COALESCE(sr.train_class, '')) IN ('class 66', 'class 73', 'class 92', 'mark 5', 'mk5') THEN 18
+                  WHEN sr.train_class = 'Class 139' THEN 1
+                  WHEN sr.train_class = 'Class 484' THEN 2
+                  WHEN sr.train_class = 'Class 231' THEN 4
+                  WHEN sr.train_class IN ('Class 67', 'Class 68') THEN 5
+                  WHEN sr.train_class IN ('Class 170', 'Class 185', 'Class 320', 'Class 323', 'Class 717') THEN 6
+                  WHEN sr.train_class = 'Class 807' THEN 7
+                  WHEN sr.train_class = 'Class 345' THEN 9
+                  WHEN sr.train_class IN ('Class 220', 'Class 221', 'Class 222', 'Class 701', 'Class 720', 'Class 730', 'Class 800', 'Class 801', 'Class 802', 'Class 803', 'Class 805', 'Class 810') THEN 10
+                  WHEN sr.train_class IN ('Class 91', 'Class 390') THEN 11
+                  ELSE 12
+                END
+              )
+              AND (COALESCE(sr.train_class, '') NOT IN ('Class 185', 'Class 320', 'Class 323') OR sr.carriage_count IN (3, 6))
+              AND (COALESCE(sr.train_class, '') <> 'Class 231' OR sr.carriage_count = 4)
+              AND (COALESCE(sr.train_class, '') <> 'Class 345' OR sr.carriage_count = 9)
+              AND (COALESCE(sr.train_class, '') <> 'Class 484' OR sr.carriage_count = 2)
+              AND (COALESCE(sr.train_class, '') <> 'Class 717' OR sr.carriage_count = 6)
+              AND (COALESCE(sr.train_class, '') <> 'Class 745' OR sr.carriage_count = 12)
+              AND (COALESCE(sr.train_class, '') <> 'Class 807' OR sr.carriage_count = 7)
+              AND COALESCE(sr.total_seats, 0) <= (CASE WHEN sr.toc_code IN ('ES', 'CS') OR sr.train_class IN ('Class 373', 'Class 374') THEN 1400 ELSE 1250 END)
               AND COALESCE(sr.total_seats, 0) <= sr.carriage_count * 125
               AND (
                 sr.actual_arrival IS NOT NULL
