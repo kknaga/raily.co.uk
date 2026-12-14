@@ -510,6 +510,7 @@ async function loadStationBoard({
             serviceDate: selectedDate,
           },
           todayUk,
+          now.getTime(),
         );
 
         rows.push({

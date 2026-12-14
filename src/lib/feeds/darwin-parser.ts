@@ -1,3 +1,5 @@
+import zlib from "node:zlib";
+import { XMLParser } from "fast-xml-parser";
 import type { CoachLoadingEntry } from "@/db/schema";
 import { canonicalizeTocCode } from "@/lib/rail/operators";
 import {
@@ -198,6 +200,9 @@ function asInt(val: unknown): number | null {
     const parsed = Number.parseInt(val.trim(), 10);
     return Number.isFinite(parsed) ? parsed : null;
   }
+  if (isObject(val)) {
+    return asInt(val["#text"] ?? val.value);
+  }
   return null;
 }
 
@@ -372,8 +377,43 @@ function extractTimeObject(
   };
 }
 
+const darwinXmlParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "",
+  removeNSPrefix: true,
+  textNodeName: "#text",
+  parseTagValue: false,
+  parseAttributeValue: false,
+  trimValues: true,
+});
+
+function parseXmlPayload(xmlText: string): JsonObject | null {
+  try {
+    const parsed = darwinXmlParser.parse(xmlText);
+    if (!isObject(parsed)) return null;
+    const root = parsed.Pport ?? parsed.pport ?? parsed;
+    return isObject(root) ? root : null;
+  } catch {
+    return null;
+  }
+}
+
 function unwrapPayload(raw: string | Buffer): JsonObject | null {
-  const text = typeof raw === "string" ? raw : raw.toString("utf8");
+  let buf: Buffer | null = null;
+  if (Buffer.isBuffer(raw)) {
+    buf =
+      raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b
+        ? zlib.gunzipSync(raw)
+        : raw;
+  }
+
+  const text = (buf ? buf.toString("utf8") : (raw as string)).trim();
+  if (!text) return null;
+
+  if (text.startsWith("<")) {
+    return parseXmlPayload(text);
+  }
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -384,12 +424,40 @@ function unwrapPayload(raw: string | Buffer): JsonObject | null {
   if (!isObject(parsed)) return null;
 
   if (typeof parsed.bytes === "string") {
+    const trimmedBytes = parsed.bytes.trim();
+    if (!trimmedBytes) return null;
+
+    if (trimmedBytes.startsWith("{")) {
+      try {
+        const inner = JSON.parse(trimmedBytes);
+        return isObject(inner) ? inner : null;
+      } catch {
+        return null;
+      }
+    }
+
+    if (trimmedBytes.startsWith("<")) {
+      return parseXmlPayload(trimmedBytes);
+    }
+
     try {
-      const inner = JSON.parse(parsed.bytes);
-      return isObject(inner) ? inner : null;
+      let decoded = Buffer.from(trimmedBytes, "base64");
+      if (decoded.length >= 2 && decoded[0] === 0x1f && decoded[1] === 0x8b) {
+        decoded = zlib.gunzipSync(decoded);
+      }
+      const decodedText = decoded.toString("utf8").trim();
+      if (decodedText.startsWith("<")) {
+        return parseXmlPayload(decodedText);
+      }
+      if (decodedText.startsWith("{")) {
+        const inner = JSON.parse(decodedText);
+        return isObject(inner) ? inner : null;
+      }
     } catch {
       return null;
     }
+
+    return null;
   }
 
   return parsed;

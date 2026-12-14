@@ -762,6 +762,7 @@ async function loadJourneyLookup(
           serviceDate: serviceDateStr,
         },
         today,
+        now.getTime(),
       );
 
       services.push({

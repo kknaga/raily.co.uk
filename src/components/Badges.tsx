@@ -5,6 +5,7 @@ export function DelayRepayBadge({
   isCancelled,
   isFuture,
   isRunning,
+  isUnconfirmed,
 }: {
   tier: string;
   eligible: boolean;
@@ -12,6 +13,7 @@ export function DelayRepayBadge({
   isCancelled?: boolean;
   isFuture?: boolean;
   isRunning?: boolean;
+  isUnconfirmed?: boolean;
 }) {
   if (isFuture) {
     return (
@@ -25,6 +27,17 @@ export function DelayRepayBadge({
     return (
       <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums">
         In progress
+      </span>
+    );
+  }
+
+  if (isUnconfirmed && !eligible && !isCancelled) {
+    return (
+      <span
+        title="Live arrival data was not reported for this service"
+        className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums"
+      >
+        Unconfirmed
       </span>
     );
   }
@@ -118,8 +131,11 @@ export function StatusBadge({
     }
     if (status === "unconfirmed") {
       return (
-        <span className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums">
-          No arrival
+        <span
+          title="Live tracking data was not reported for this service"
+          className="inline-flex items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium tracking-tight text-[var(--text-muted)] tabular-nums"
+        >
+          No live data
         </span>
       );
     }

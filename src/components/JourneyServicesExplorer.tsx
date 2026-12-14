@@ -297,6 +297,7 @@ export function JourneyServicesExplorer({
             isCancelled={r.isCancelled || r.isPartCancelled}
             isFuture={r.isFuture}
             isRunning={r.status === "running"}
+            isUnconfirmed={r.status === "unconfirmed"}
           />
           {r.delayRepayEligible && !r.isFuture ? (
             <a

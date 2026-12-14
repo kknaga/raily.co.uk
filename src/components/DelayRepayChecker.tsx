@@ -283,6 +283,7 @@ export function DelayRepayChecker({
                 thresholdMin={r.delayRepayThresholdMin}
                 isCancelled={r.isCancelled || r.isPartCancelled}
                 isRunning={r.status === "running"}
+                isUnconfirmed={r.status === "unconfirmed"}
               />
             </div>
             {est.note ? (

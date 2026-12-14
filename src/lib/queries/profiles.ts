@@ -62,9 +62,10 @@ function toEpochMs(value: Date | string | null | undefined): number | null {
 }
 
 /**
- * Converts historical `"running"` states whose expected completion is >6h in the
- * past (or on an earlier UK rail date) into `"unconfirmed"` so they render as
- * muted `"No arrival"` instead of live `"In progress"`.
+ * Converts past or stalled `"running"` and `"scheduled"` states whose expected
+ * arrival (or departure +15m) has elapsed without live arrival confirmation
+ * into `"unconfirmed"` so they render as muted `"No live data"` instead of
+ * `"In progress"` or `"Scheduled"`.
  */
 export function resolveDisplayRunStatus(
   run: {
@@ -77,20 +78,41 @@ export function resolveDisplayRunStatus(
     serviceDate: string;
   },
   today: string,
+  nowMs = Date.now(),
 ): string {
-  if (run.status !== "running" || run.isCancelled || run.isPartCancelled) {
+  if (
+    run.isCancelled ||
+    run.isPartCancelled ||
+    run.actualArrival != null
+  ) {
     return run.status;
   }
-  if (run.actualArrival != null) {
-    return run.status;
+
+  const schedArrMs = toEpochMs(run.scheduledArrival);
+  const schedDepMs = toEpochMs(run.scheduledDeparture);
+
+  if (run.status === "running") {
+    const expectedRefMs = schedArrMs ?? schedDepMs;
+    const isStale =
+      expectedRefMs != null
+        ? expectedRefMs < nowMs - 6 * 3600_000
+        : run.serviceDate < today;
+    return isStale ? "unconfirmed" : run.status;
   }
-  const expectedRefMs =
-    toEpochMs(run.scheduledArrival) ?? toEpochMs(run.scheduledDeparture);
-  const isStale =
-    expectedRefMs != null
-      ? expectedRefMs < Date.now() - 6 * 3600_000
-      : run.serviceDate < today;
-  return isStale ? "unconfirmed" : run.status;
+
+  if (run.status === "scheduled") {
+    if (schedArrMs != null && schedArrMs <= nowMs) {
+      return "unconfirmed";
+    }
+    if (schedDepMs != null && schedDepMs <= nowMs - 15 * 60_000) {
+      return "unconfirmed";
+    }
+    if (schedArrMs == null && schedDepMs == null && run.serviceDate < today) {
+      return "unconfirmed";
+    }
+  }
+
+  return run.status;
 }
 
 export interface RouteProfileData {
@@ -406,10 +428,11 @@ export async function getRouteProfile(
     const originResolved = resolveStation(route.originTiploc);
     const destResolved = resolveStation(route.destTiploc);
 
+    const nowMs = now.getTime();
     const mappedRuns = runsRes.map((run) => {
       const op = resolveOperator(run.tocCode);
       const schedDepIso = run.scheduledDeparture?.toISOString() ?? null;
-      const effectiveStatus = resolveDisplayRunStatus(run, today);
+      const effectiveStatus = resolveDisplayRunStatus(run, today, nowMs);
       const seatsValid = isPlausibleSeatCount({
         carriageCount: run.carriageCount,
         totalSeats: run.totalSeats,
@@ -904,7 +927,7 @@ export async function getTrainProfile(
         defectCount: targetRun.defectCount,
         liveLoadingPct: targetRun.liveLoadingPct,
         liveLoadingCoaches: targetRun.liveLoadingCoaches ?? [],
-        status: resolveDisplayRunStatus(targetRun, today),
+        status: resolveDisplayRunStatus(targetRun, today, nowMs),
       },
       stops: stopRows.map((s) => {
         const st = resolveStation(s.tiploc);
@@ -937,7 +960,7 @@ export async function getTrainProfile(
         delayRepayEligible: h.delayRepayEligible,
         carriageCount: h.carriageCount,
         trainClass: h.trainClass,
-        status: resolveDisplayRunStatus(h, today),
+        status: resolveDisplayRunStatus(h, today, nowMs),
       })),
       historySummary: {
         totalRuns: historyRows.length,
@@ -972,7 +995,7 @@ export async function getTrainProfile(
                 delayMin: p.delayMin,
                 isCancelled: p.isCancelled,
                 isPartCancelled: p.isPartCancelled,
-                status: resolveDisplayRunStatus(p, today),
+                status: resolveDisplayRunStatus(p, today, nowMs),
               }));
               const cadence = computeDayCadence(mappedPeers);
               const partition = partitionTripsByNow(
@@ -1336,6 +1359,7 @@ export interface StationProfileData {
     actualTime: string | null;
     delayMin: number | null;
     isCancelled: boolean;
+    status: string;
     trainClass: string | null;
   }>;
 }
@@ -1349,7 +1373,8 @@ export async function getStationProfile(
 
   const tiplocs = getTiplocsForStationCode(rawCode);
   const cutoff = getCutoffDateStr(window);
-  const today = getTodayUkDateStr();
+  const now = new Date();
+  const today = getTodayUkDateStr(now);
   const excludedTocs = sqlExcludedTocs();
 
   try {
@@ -1763,6 +1788,7 @@ export async function getStationProfile(
       }
     }
 
+    const nowMs = now.getTime();
     const recentCalls = (
       callsRes.rows as Array<Record<string, unknown>>
     ).map((row) => {
@@ -1776,12 +1802,25 @@ export async function getStationProfile(
           : row.delay_dep_min != null
             ? Number(row.delay_dep_min)
             : null;
+      const isCancelled = Boolean(row.is_cancelled);
+      const serviceDate = String(row.service_date);
+      const schedIso = sched ? new Date(String(sched)).toISOString() : null;
+      const actualIso = actual ? new Date(String(actual)).toISOString() : null;
+      const schedMs = toEpochMs(schedIso);
+      const status = isCancelled
+        ? "cancelled"
+        : actualIso != null
+          ? "completed"
+          : (schedMs != null && schedMs <= nowMs - 15 * 60_000) ||
+              (schedMs == null && serviceDate < today)
+            ? "unconfirmed"
+            : "scheduled";
 
       return {
         rid: String(row.rid),
         uid: String(row.uid),
         headcode: row.headcode ? String(row.headcode) : null,
-        serviceDate: String(row.service_date),
+        serviceDate,
         tocCode,
         operatorShortName: op.shortName,
         routeSlug: row.route_slug ? String(row.route_slug) : null,
@@ -1789,10 +1828,11 @@ export async function getStationProfile(
         destName: displayStationName(String(row.dest_tiploc), row.dest_name),
         stopType: String(row.stop_type),
         platform: row.platform ? String(row.platform) : null,
-        scheduledTime: sched ? new Date(String(sched)).toISOString() : null,
-        actualTime: actual ? new Date(String(actual)).toISOString() : null,
+        scheduledTime: schedIso,
+        actualTime: actualIso,
         delayMin: delay,
-        isCancelled: Boolean(row.is_cancelled),
+        isCancelled,
+        status,
         trainClass: row.train_class ? String(row.train_class) : null,
       };
     });
@@ -1890,6 +1930,8 @@ export interface TrainClassProfileData {
     destName: string;
     delayMin: number | null;
     isCancelled: boolean;
+    isPartCancelled: boolean;
+    status: string;
     carriageCount: number | null;
     totalSeats: number | null;
     unitNumbers: string[];
@@ -1913,7 +1955,8 @@ export async function getTrainClassProfile(
 ): Promise<TrainClassProfileData | null> {
   const cleanSlug = decodeURIComponent(slug).trim().toLowerCase();
   const cutoff = getCutoffDateStr(window);
-  const today = getTodayUkDateStr();
+  const now = new Date();
+  const today = getTodayUkDateStr(now);
   const excludedTocs = sqlExcludedTocs();
 
   try {
@@ -2185,6 +2228,8 @@ export async function getTrainClassProfile(
         SELECT
           sr.rid, sr.uid, sr.headcode, sr.service_date, sr.toc_code,
           sr.origin_tiploc, sr.dest_tiploc, sr.delay_min, sr.is_cancelled,
+          sr.is_part_cancelled, sr.status, sr.scheduled_departure,
+          sr.scheduled_arrival, sr.actual_arrival,
           sr.carriage_count, sr.total_seats, sr.unit_numbers, sr.defect_count,
           r.slug AS route_slug, r.origin_name, r.dest_name
         FROM service_runs sr
@@ -2297,18 +2342,40 @@ export async function getTrainClassProfile(
           tocCode,
           trainClass: matchedClass,
         });
+        const serviceDate = String(row.service_date);
+        const isCancelled = Boolean(row.is_cancelled);
+        const isPartCancelled = Boolean(row.is_part_cancelled);
+        const status = resolveDisplayRunStatus(
+          {
+            status: String(row.status ?? "scheduled"),
+            isCancelled,
+            isPartCancelled,
+            actualArrival: row.actual_arrival ? new Date(String(row.actual_arrival)) : null,
+            scheduledArrival: row.scheduled_arrival
+              ? new Date(String(row.scheduled_arrival))
+              : null,
+            scheduledDeparture: row.scheduled_departure
+              ? new Date(String(row.scheduled_departure))
+              : null,
+            serviceDate,
+          },
+          today,
+          now.getTime(),
+        );
         return {
           rid: String(row.rid),
           uid: String(row.uid),
           headcode: row.headcode ? String(row.headcode) : null,
-          serviceDate: String(row.service_date),
+          serviceDate,
           tocCode,
           operatorShortName: op.shortName,
           routeSlug: row.route_slug ? String(row.route_slug) : null,
           originName: displayStationName(String(row.origin_tiploc), row.origin_name),
           destName: displayStationName(String(row.dest_tiploc), row.dest_name),
           delayMin: row.delay_min != null ? Number(row.delay_min) : null,
-          isCancelled: Boolean(row.is_cancelled),
+          isCancelled,
+          isPartCancelled,
+          status,
           carriageCount,
           totalSeats: seatsValid ? rawSeats : null,
           unitNumbers: Array.isArray(row.unit_numbers) ? (row.unit_numbers as string[]) : [],

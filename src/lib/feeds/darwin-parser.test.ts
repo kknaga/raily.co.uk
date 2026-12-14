@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import zlib from "node:zlib";
 import { parseDarwinMessage, parseDarwinTime } from "./darwin-parser";
 
 test("parseDarwinMessage unwraps envelope bytes, skips passing points, and separates forecasts from actuals", () => {
@@ -408,4 +409,134 @@ test("parseDarwinMessage canonicalizes legacy TOC aliases on schedules", () => {
   const parsed = parseDarwinMessage(payload)!;
   assert.equal(parsed.schedules.length, 1);
   assert.equal(parsed.schedules[0].tocCode, "LE");
+});
+
+test("parseDarwinMessage decodes base64 PushPort v18 XML envelopes across TS, schedules, formations, loadings, and deactivations", () => {
+  const xml = `<?xml version="1.0" encoding="utf-8"?>
+<Pport xmlns:s5="http://www.thalesgroup.com/rtti/PushPort/Schedules/v5"
+       xmlns:fml="http://www.thalesgroup.com/rtti/PushPort/Formations/v1"
+       xmlns:fml3="http://www.thalesgroup.com/rtti/PushPort/Formations/v3"
+       xmlns:fc="http://www.thalesgroup.com/rtti/PushPort/Forecasts/v4"
+       ts="2026-12-14T11:36:17.5451447+00:00"
+       version="18.0"
+       xmlns="http://www.thalesgroup.com/rtti/PushPort/v18">
+  <uR updateOrigin="TD">
+    <schedule rid="202612148720517" uid="W20517" trainId="9R64" ssd="2026-12-14" toc="XR" trainCat="XX">
+      <s5:OR tpl="ABWDXR" act="TB" ptd="10:16" wtd="10:16" />
+      <s5:PP tpl="PLUMSTD" wtp="10:18" />
+      <s5:IP tpl="PADTON" pta="10:42" ptd="10:43" />
+      <s5:DT tpl="RDNGSTN" act="TF" pta="11:41" wta="11:41" />
+    </schedule>
+    <schedule rid="202612148720999" uid="W20999" ssd="2026-12-14" toc="XR" deleted="true">
+      <s5:cancelReason>112</s5:cancelReason>
+      <s5:OR tpl="ABWDXR" ptd="11:00" />
+      <s5:DT tpl="RDNGSTN" pta="12:15" />
+    </schedule>
+    <schedule rid="202612140000888" uid="E00888" ssd="2026-12-14" toc="GW" isPassengerSvc="false">
+      <s5:OR tpl="PADTON" ptd="11:00" />
+      <s5:DT tpl="RDNGSTN" pta="11:30" />
+    </schedule>
+    <TS rid="202612148720517" uid="W20517" ssd="2026-12-14">
+      <fc:LateReason>586</fc:LateReason>
+      <fc:Location tpl="ABWDXR" wtd="10:16" ptd="10:16">
+        <fc:dep at="10:17" atClass="Automatic" src="TD" />
+        <fc:plat platsrc="A" conf="true">4</fc:plat>
+        <fc:length src="CIS">9</fc:length>
+      </fc:Location>
+      <fc:Location tpl="RDNGSTN" wta="11:41" pta="11:41">
+        <fc:arr at="11:43" atClass="Automatic" src="TD" />
+        <fc:dep et="11:44" src="Darwin" />
+        <fc:plat platsup="true">2</fc:plat>
+      </fc:Location>
+      <fc:Location tpl="PADTON" wta="10:42" pta="10:42" canc="true" />
+      <fc:Location tpl="PLUMSTD" wtp="10:18">
+        <fc:pass at="10:19" src="TD" />
+      </fc:Location>
+    </TS>
+    <scheduleFormations rid="202612148720517">
+      <fml3:formation fid="202612148720517-001">
+        <fml3:coaches>
+          <fml3:coach coachNumber="1" />
+          <fml3:coach coachNumber="2" />
+          <fml3:coach coachNumber="3" />
+        </fml3:coaches>
+      </fml3:formation>
+    </scheduleFormations>
+    <formationLoading fid="202612148720517-001" rid="202612148720517" tpl="PADTON" wta="10:42" pta="10:42">
+      <fml:loading coachNumber="1">21</fml:loading>
+      <fml:loading coachNumber="2">39</fml:loading>
+    </formationLoading>
+    <formationLoading fid="202612148720517-001" rid="202612148720517" tpl="WATFDJ" />
+    <deactivated rid="202612140000777" />
+  </uR>
+</Pport>`;
+
+  const envelope = JSON.stringify({
+    messageType: "bytes",
+    bytes: Buffer.from(xml, "utf8").toString("base64"),
+  });
+
+  const parsed = parseDarwinMessage(envelope)!;
+  assert.ok(parsed);
+  assert.equal(parsed.messageTs.toISOString(), "2026-12-14T11:36:17.545Z");
+
+  assert.equal(parsed.schedules.length, 3);
+  assert.equal(parsed.schedules[0].rid, "202612148720517");
+  assert.equal(parsed.schedules[0].headcode, "9R64");
+  assert.equal(parsed.schedules[0].isPassenger, true);
+  assert.equal(parsed.schedules[0].stops.length, 3);
+  assert.equal(parsed.schedules[0].stops[0].tiploc, "ABWDXR");
+  assert.equal(parsed.schedules[0].stops[2].tiploc, "RDNGSTN");
+  assert.equal(parsed.schedules[1].deleted, true);
+  assert.equal(parsed.schedules[1].cancelReasonCode, 112);
+  assert.equal(parsed.schedules[2].isPassenger, false);
+
+  assert.equal(parsed.trainStatuses.length, 1);
+  const ts = parsed.trainStatuses[0];
+  assert.equal(ts.rid, "202612148720517");
+  assert.equal(ts.lateReasonCode, 586);
+  assert.equal(ts.maxLength, 9);
+  // Passing point PLUMSTD excluded -> 3 calling locations remain
+  assert.equal(ts.locations.length, 3);
+  assert.equal(ts.locations[0].platform, "4");
+  assert.equal(ts.locations[0].isDepActual, true);
+  assert.equal(ts.locations[0].actualDep?.toISOString(), "2026-12-14T10:17:00.000Z");
+  assert.equal(ts.locations[1].isArrActual, true);
+  assert.equal(ts.locations[1].actualArr?.toISOString(), "2026-12-14T11:43:00.000Z");
+  assert.equal(ts.locations[1].platform, null);
+  assert.equal(ts.locations[2].isCancelled, true);
+
+  assert.deepEqual(parsed.formations, [
+    { rid: "202612148720517", carriageCount: 3 },
+  ]);
+
+  assert.equal(parsed.loadings.length, 2);
+  assert.equal(parsed.loadings[0].tiploc, "PADTON");
+  assert.equal(parsed.loadings[0].totalLoadingPct, 30);
+  assert.equal(parsed.loadings[1].tiploc, "WATFDJ");
+  assert.equal(parsed.loadings[1].clear, true);
+
+  assert.deepEqual(parsed.deactivatedRids, ["202612140000777"]);
+});
+
+test("parseDarwinMessage handles raw XML strings and gzipped base64 XML envelopes", () => {
+  const xml = `<?xml version="1.0" encoding="utf-8"?><Pport ts="2026-12-14T11:40:00Z" version="18.0"><uR><TS rid="202612148905805" uid="Y05805" ssd="2026-12-14"><Location tpl="WALMER" pta="11:31" ptd="11:32"><arr at="11:36" /><plat>1</plat></Location></TS></uR></Pport>`;
+
+  const rawParsed = parseDarwinMessage(xml)!;
+  assert.ok(rawParsed);
+  assert.equal(rawParsed.trainStatuses.length, 1);
+  assert.equal(rawParsed.trainStatuses[0].rid, "202612148905805");
+  assert.equal(rawParsed.trainStatuses[0].locations[0].platform, "1");
+  assert.equal(
+    rawParsed.trainStatuses[0].locations[0].actualArr?.toISOString(),
+    "2026-12-14T11:36:00.000Z",
+  );
+
+  const gzipEnvelope = JSON.stringify({
+    messageType: "bytes",
+    bytes: zlib.gzipSync(Buffer.from(xml, "utf8")).toString("base64"),
+  });
+  const gzParsed = parseDarwinMessage(gzipEnvelope)!;
+  assert.ok(gzParsed);
+  assert.equal(gzParsed.trainStatuses[0].rid, "202612148905805");
 });

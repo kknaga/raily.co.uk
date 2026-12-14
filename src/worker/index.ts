@@ -37,6 +37,28 @@ const STOP_RETENTION_DAYS = Number.parseInt(
   10,
 );
 const PRUNE_INTERVAL_MS = 6 * 3600 * 1000;
+const DARWIN_STALE_MS = 5 * 60_000;
+const CONSIST_STALE_MS = 15 * 60_000;
+
+function computeFeedStatus(
+  lastMessageAt: Date | null,
+  lastErr: string | null,
+  flushTime: Date,
+  staleMs: number,
+  workerStartedAt: Date,
+): { status: string; lastError: string | null } {
+  if (lastErr) {
+    return { status: "degraded", lastError: lastErr };
+  }
+  const silentMs = flushTime.getTime() - (lastMessageAt ?? workerStartedAt).getTime();
+  if (silentMs > staleMs) {
+    return {
+      status: "stale",
+      lastError: `No messages received in the last ${Math.round(silentMs / 60_000)}m`,
+    };
+  }
+  return { status: "healthy", lastError: null };
+}
 
 let shuttingDown = false;
 
@@ -125,6 +147,7 @@ async function run(): Promise<void> {
   } catch (err) {
     console.warn("[worker] Snapshot hydration skipped:", err);
   }
+  const workerStartedAt = new Date();
   let darwinMessages = 0;
   let consistMessages = 0;
   let lastDarwinAt: Date | null = null;
@@ -145,7 +168,10 @@ async function run(): Promise<void> {
   });
 
   await darwinConsumer.connect();
-  await darwinConsumer.subscribe({ topic: darwinTopic, fromBeginning: false });
+  await darwinConsumer.subscribe({
+    topic: darwinTopic,
+    fromBeginning: process.env.DARWIN_FROM_BEGINNING !== "false",
+  });
 
   await consistConsumer.connect();
   await consistConsumer.subscribe({
@@ -232,22 +258,37 @@ async function run(): Promise<void> {
       const evicted = store.evictStale();
       const flushTime = new Date();
 
+      const darwinHealth = computeFeedStatus(
+        lastDarwinAt,
+        lastDarwinErr,
+        flushTime,
+        DARWIN_STALE_MS,
+        workerStartedAt,
+      );
+      const consistHealth = computeFeedStatus(
+        lastConsistAt,
+        lastConsistErr,
+        flushTime,
+        CONSIST_STALE_MS,
+        workerStartedAt,
+      );
+
       await Promise.all([
         updateHeartbeat("darwin", {
-          status: lastDarwinErr ? "degraded" : "healthy",
+          status: darwinHealth.status,
           lastMessageAt: lastDarwinAt,
           lastFlushAt: flushTime,
           messagesProcessed: darwinMessages,
           activeInMemory: store.activeCount,
-          lastError: lastDarwinErr,
+          lastError: darwinHealth.lastError,
         }),
         updateHeartbeat("consist", {
-          status: lastConsistErr ? "degraded" : "healthy",
+          status: consistHealth.status,
           lastMessageAt: lastConsistAt,
           lastFlushAt: flushTime,
           messagesProcessed: consistMessages,
           activeInMemory: store.activeCount,
-          lastError: lastConsistErr,
+          lastError: consistHealth.lastError,
         }),
       ]);
 

@@ -134,6 +134,7 @@ export function RouteRunsTable({
           isCancelled={r.isCancelled || r.delayRepayTier === "cancelled"}
           isFuture={r.isFuture}
           isRunning={r.status === "running"}
+          isUnconfirmed={r.status === "unconfirmed"}
         />
       ),
     },
@@ -153,7 +154,16 @@ export function RouteRunsTable({
   );
 }
 
-export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
+export function TrainStopsTable({
+  stops,
+  runStatus,
+  nowIso,
+}: {
+  stops: TrainStop[];
+  runStatus?: string;
+  nowIso?: string;
+}) {
+  const nowMs = nowIso ? Date.parse(nowIso) : Number.NaN;
   const columns: SortableColumn<TrainStop>[] = [
     {
       key: "seq",
@@ -234,10 +244,20 @@ export function TrainStopsTable({ stops }: { stops: TrainStop[] }) {
           s.delayArrMin != null && s.delayDepMin != null
             ? Math.max(s.delayArrMin, s.delayDepMin)
             : (s.delayArrMin ?? s.delayDepMin);
+        const stopRefIso = s.scheduledArr ?? s.scheduledDep;
+        const stopRefMs = stopRefIso ? Date.parse(stopRefIso) : Number.NaN;
+        const isPastUnconfirmed =
+          stopDelay == null &&
+          !s.isCancelled &&
+          (runStatus === "unconfirmed" ||
+            (Number.isFinite(stopRefMs) &&
+              Number.isFinite(nowMs) &&
+              stopRefMs <= nowMs - 15 * 60_000));
         return (
           <StatusBadge
             delayMin={stopDelay}
             isCancelled={s.isCancelled}
+            status={isPastUnconfirmed ? "unconfirmed" : undefined}
           />
         );
       },
@@ -355,7 +375,11 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
       mobileRole: "badge",
       sortValue: (c) => (c.isCancelled ? 9999 : (c.delayMin ?? -999)),
       render: (c) => (
-        <StatusBadge delayMin={c.delayMin} isCancelled={c.isCancelled} />
+        <StatusBadge
+          delayMin={c.delayMin}
+          isCancelled={c.isCancelled}
+          status={c.status}
+        />
       ),
     },
   ];
@@ -462,7 +486,12 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
       mobileRole: "badge",
       sortValue: (r) => (r.isCancelled ? 9999 : (r.delayMin ?? -999)),
       render: (r) => (
-        <StatusBadge delayMin={r.delayMin} isCancelled={r.isCancelled} />
+        <StatusBadge
+          delayMin={r.delayMin}
+          isCancelled={r.isCancelled}
+          isPartCancelled={r.isPartCancelled}
+          status={r.status}
+        />
       ),
     },
   ];

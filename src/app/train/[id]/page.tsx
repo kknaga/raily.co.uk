@@ -199,6 +199,7 @@ export default async function TrainProfilePage({
             }
             isFuture={isFutureLatest}
             isRunning={isRunningLatest}
+            isUnconfirmed={latestRun.status === "unconfirmed"}
           />
           {latestRun.delayRepayEligible && !isFutureLatest ? (
             <a
@@ -477,7 +478,11 @@ export default async function TrainProfilePage({
         <h2 className="font-serif text-xl font-semibold tracking-tight">
           Calling Points &amp; Timings ({latestRun.serviceDate})
         </h2>
-        <TrainStopsTable stops={stops} />
+        <TrainStopsTable
+          stops={stops}
+          runStatus={latestRun.status}
+          nowIso={routeTimetable?.nowIso ?? new Date().toISOString()}
+        />
       </section>
 
       <AdSlot id="train-mid" placement="mid" />
@@ -521,6 +526,7 @@ export default async function TrainProfilePage({
                     }
                     isFuture={isFutureService(h.serviceDate, h.scheduledDeparture)}
                     isRunning={h.status === "running"}
+                    isUnconfirmed={h.status === "unconfirmed"}
                   />
                 </div>
               </li>
