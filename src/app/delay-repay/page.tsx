@@ -157,6 +157,71 @@ export default async function DelayRepayPage({
           </table>
         </div>
       </section>
+
+      <section className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-serif text-xl font-semibold tracking-tight">
+            How UK Delay Repay Works
+          </h2>
+          <Link
+            href="/guides/delay-repay-complete-guide"
+            className="text-xs font-semibold text-[var(--rail-blue)] hover:underline"
+          >
+            Read complete Delay Repay guide →
+          </Link>
+        </div>
+
+        <div className="grid gap-6 text-sm leading-relaxed text-[var(--text-muted)] md:grid-cols-2">
+          <div className="space-y-3">
+            <h3 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+              Refund Tiers &amp; Arrival Thresholds
+            </h3>
+            <p>
+              Compensation is measured by how many minutes late you arrive at
+              your final destination compared with the scheduled timetable,
+              regardless of whether the disruption was caused by infrastructure,
+              train crew, or severe weather.
+            </p>
+            <ul className="list-disc space-y-1.5 pl-5">
+              <li>
+                <strong className="text-[var(--text-primary)]">15–29 mins</strong>{" "}
+                (Delay Repay 15 operators): 25% of single fare (12.5% of return).
+              </li>
+              <li>
+                <strong className="text-[var(--text-primary)]">30–59 mins</strong>:
+                50% of single fare (25% of return).
+              </li>
+              <li>
+                <strong className="text-[var(--text-primary)]">60–119 mins</strong>:
+                100% of single fare (50% of return).
+              </li>
+              <li>
+                <strong className="text-[var(--text-primary)]">120+ mins</strong>:
+                100% of full return ticket (both directions).
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+              Claim Window, Split Tickets &amp; Missed Connections
+            </h3>
+            <p>
+              Most National Rail operators require claims within{" "}
+              <strong className="text-[var(--text-primary)]">28 days</strong> of
+              travel. Retain your e-ticket PDF, booking confirmation, or a
+              clear photo of paper tickets until your payout is confirmed.
+            </p>
+            <p>
+              If you used split tickets or connected across multiple operators
+              and missed an onward train due to an initial delay, submit a single
+              claim to the operator that caused the first delay and attach all
+              tickets for the through journey. Use the checker above to verify
+              confirmed National Rail Darwin arrival times before submitting.
+            </p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

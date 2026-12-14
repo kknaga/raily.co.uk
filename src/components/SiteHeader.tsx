@@ -32,11 +32,18 @@ const NAV_ITEMS: Array<{
     label: "Trains",
     matchPrefixes: ["/trains", "/train-class/"],
   },
+  {
+    href: "/guides",
+    label: "Guides",
+    matchPrefixes: ["/guides"],
+  },
 ];
 
 const SECONDARY_LINKS: Array<{ href: string; label: string }> = [
   { href: "/about", label: "About" },
+  { href: "/contact", label: "Contact" },
   { href: "/privacy", label: "Privacy" },
+  { href: "/terms", label: "Terms" },
 ];
 
 function isNavItemActive(

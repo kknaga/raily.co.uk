@@ -9,6 +9,7 @@ import {
   sqlExcludedTocs,
 } from "@/lib/queries/leaderboards";
 import { getAllOperators, getTodayUkDateStr } from "@/lib/rail/operators";
+import { RAIL_GUIDES } from "@/lib/rail/guides";
 import { absoluteUrl } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,11 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
     "/delay-repay",
     "/reliability",
     "/trains",
+    "/guides",
     "/about",
+    "/contact",
+    "/privacy",
+    "/terms",
   ];
 
   const entries: MetadataRoute.Sitemap = staticPaths.map((p) => ({
@@ -37,6 +42,14 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
     changeFrequency: "hourly",
     priority: p === "/" ? 1 : 0.8,
   }));
+
+  for (const guide of RAIL_GUIDES) {
+    entries.push({
+      url: absoluteUrl(`/guides/${guide.slug}`),
+      changeFrequency: "weekly",
+      priority: 0.8,
+    });
+  }
 
   for (const op of getAllOperators()) {
     entries.push({
@@ -61,9 +74,9 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
           AND d.toc_code NOT IN (${excludedTocs})
           AND (r.origin_tiploc <> r.dest_tiploc OR r.is_circular)
         GROUP BY r.id, r.slug
-        HAVING SUM(d.total_runs) >= 10
+        HAVING SUM(d.total_runs) >= 50
         ORDER BY SUM(d.total_runs) DESC
-        LIMIT 1000
+        LIMIT 400
       `),
       db.execute(sql`
         WITH station_rows AS (
@@ -79,7 +92,7 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
           AND LEFT(effective_crs, 1) <> 'X'
         GROUP BY effective_crs
         ORDER BY SUM(total_calls) DESC
-        LIMIT 300
+        LIMIT 200
       `),
       db.execute(sql`
         SELECT DISTINCT train_class

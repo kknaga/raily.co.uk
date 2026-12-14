@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { buildSocialMetadata } from "@/lib/seo";
 
-const ABOUT_TITLE = "Methodology, Delay Repay & Open Data Licences";
+const ABOUT_TITLE = "About raily.co.uk, Methodology & Open Data Licences";
 const ABOUT_DESCRIPTION =
-  "Data sources, validation rules, punctuality and cancellation definitions, Delay Repay thresholds, and open data licences for raily.co.uk.";
+  "Who runs raily.co.uk and why, data sources, validation rules, punctuality and cancellation definitions, Delay Repay thresholds, and open data licences.";
 
 export const metadata: Metadata = {
   title: ABOUT_TITLE,
@@ -21,7 +22,7 @@ export default function AboutPage() {
     <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
       <div className="space-y-3 border-b-2 border-[var(--border-strong)] pb-5">
         <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-          Methodology &amp; Data Sources
+          About raily.co.uk &amp; Methodology
         </h1>
         <p className="max-w-[68ch] text-base leading-relaxed text-[var(--text-muted)]">
           raily.co.uk publishes public Great Britain rail performance statistics
@@ -29,6 +30,37 @@ export default function AboutPage() {
           not included.
         </p>
       </div>
+
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <h2 className="font-serif text-xl font-semibold">About raily.co.uk</h2>
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
+          raily.co.uk is an independent UK rail analytics and passenger
+          reference project. Official quarterly industry reports are published
+          months after the fact and aggregate away individual routes, train
+          classes, and daily disruption patterns. We built raily.co.uk so
+          commuters, occasional passengers, and rail enthusiasts can inspect
+          verified live arrival times, 30-day route reliability, rolling stock
+          formations, and Delay Repay eligibility in one fast, transparent place.
+        </p>
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
+          New to UK rail metrics? Read our{" "}
+          <Link
+            href="/guides"
+            className="font-medium text-[var(--rail-blue)] underline underline-offset-4 hover:opacity-80"
+          >
+            UK Rail Guides
+          </Link>{" "}
+          for plain-English explanations of PPM, delay reason codes, and Delay
+          Repay rules, or reach out via our{" "}
+          <Link
+            href="/contact"
+            className="font-medium text-[var(--rail-blue)] underline underline-offset-4 hover:opacity-80"
+          >
+            Contact page
+          </Link>
+          .
+        </p>
+      </section>
 
       <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
         <h2 className="font-serif text-xl font-semibold">1. Official Data Sources</h2>

@@ -8,6 +8,7 @@ import { OperatorLogo } from "@/components/OperatorLogo";
 import { WindowTabs } from "@/components/WindowTabs";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getOperatorProfile } from "@/lib/queries/profiles";
+import { buildOperatorEditorial } from "@/lib/rail/editorial";
 import { canonicalizeTocCode } from "@/lib/rail/operators";
 import { buildSocialMetadata } from "@/lib/seo";
 
@@ -65,6 +66,7 @@ export default async function OperatorProfilePage({
 
   const { operator, summary, topDelayedRoutes, topPunctualRoutes, reasons } =
     profile;
+  const editorialParagraphs = buildOperatorEditorial(profile, window);
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
@@ -145,6 +147,17 @@ export default async function OperatorProfilePage({
       </section>
 
       <AdSlot id="operator-mid" placement="mid" />
+
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <h2 className="font-serif text-lg font-semibold">
+          {operator.name} Performance Summary
+        </h2>
+        <div className="max-w-[75ch] space-y-2.5 text-sm leading-relaxed text-[var(--text-muted)]">
+          {editorialParagraphs.map((paragraph, idx) => (
+            <p key={idx}>{paragraph}</p>
+          ))}
+        </div>
+      </section>
 
       <section className="space-y-4">
         <h2 className="font-serif text-xl font-semibold tracking-tight">

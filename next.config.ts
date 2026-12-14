@@ -4,6 +4,21 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  async redirects() {
+    return [
+      {
+        source: "/:path*",
+        has: [
+          {
+            type: "host",
+            value: "www.raily.co.uk",
+          },
+        ],
+        destination: "https://raily.co.uk/:path*",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     const shortCache = [
       {
@@ -66,7 +81,11 @@ const nextConfig: NextConfig = {
       { source: "/random-ride", headers: pageCache },
       { source: "/sitemap.xml", headers: pageCache },
       { source: "/about", headers: staticCache },
+      { source: "/contact", headers: staticCache },
+      { source: "/terms", headers: staticCache },
       { source: "/privacy", headers: staticCache },
+      { source: "/guides", headers: staticCache },
+      { source: "/guides/:path*", headers: staticCache },
       { source: "/api/random-ride", headers: apiCache },
       { source: "/api/search", headers: apiCache },
       { source: "/api/stations", headers: apiCache },

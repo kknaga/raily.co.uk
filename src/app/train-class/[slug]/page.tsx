@@ -9,6 +9,7 @@ import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { WindowTabs } from "@/components/WindowTabs";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getTrainClassProfile } from "@/lib/queries/profiles";
+import { buildTrainClassEditorial } from "@/lib/rail/editorial";
 import {
   formatFormationBreakdown,
   formatFormationHeadline,
@@ -68,6 +69,7 @@ export default async function TrainClassPage({
   const uniqueOperators = operators.filter(
     (op, idx, arr) => arr.findIndex((other) => other.name === op.name) === idx,
   );
+  const editorialParagraphs = buildTrainClassEditorial(profile, window);
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
@@ -165,6 +167,17 @@ export default async function TrainClassPage({
           tone={summary.totalDefects > 0 ? "warn" : "good"}
           subtext={`Peak daily unique WebGemini entries across ${summary.runsWithDefects.toLocaleString()} runs (raw TOC backlog; operators vary on closing historical items)`}
         />
+      </section>
+
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <h2 className="font-serif text-lg font-semibold">
+          {trainClass} Performance &amp; Fleet Overview
+        </h2>
+        <div className="max-w-[75ch] space-y-2.5 text-sm leading-relaxed text-[var(--text-muted)]">
+          {editorialParagraphs.map((paragraph, idx) => (
+            <p key={idx}>{paragraph}</p>
+          ))}
+        </div>
       </section>
 
       <section className="space-y-4">

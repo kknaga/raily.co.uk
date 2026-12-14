@@ -13,6 +13,7 @@ import { formatDuration, trainClassToSlug } from "@/lib/format";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
 import { formatUkDateShort } from "@/lib/rail/cadence";
+import { buildRouteEditorial } from "@/lib/rail/editorial";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -87,6 +88,7 @@ export default async function RouteProfilePage({
   } = profile;
   const originCode = route.originCrs ?? route.originTiploc;
   const destCode = route.destCrs ?? route.destTiploc;
+  const editorialParagraphs = buildRouteEditorial(profile, window);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -338,6 +340,17 @@ export default async function RouteProfilePage({
       </section>
 
       <AdSlot id="route-mid" placement="mid" />
+
+      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <h2 className="font-serif text-lg font-semibold">
+          {route.originName} to {route.destName} Performance Summary
+        </h2>
+        <div className="max-w-[75ch] space-y-2.5 text-sm leading-relaxed text-[var(--text-muted)]">
+          {editorialParagraphs.map((paragraph, idx) => (
+            <p key={idx}>{paragraph}</p>
+          ))}
+        </div>
+      </section>
 
       {/* Top delay/cancel reasons */}
       {topReasons.length > 0 ? (

@@ -30,21 +30,24 @@ export function SiteFooter() {
             <Link href="/trains" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Trains
             </Link>
+            <Link href="/guides" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
+              Guides
+            </Link>
             <Link href="/random-ride" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Random Ride
             </Link>
             <Link href="/about" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               About
             </Link>
+            <Link href="/contact" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
+              Contact
+            </Link>
             <Link href="/privacy" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Privacy
             </Link>
-            <a
-              href="mailto:contact@raily.co.uk"
-              className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0"
-            >
-              Contact
-            </a>
+            <Link href="/terms" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
+              Terms
+            </Link>
           </nav>
         </div>
 
