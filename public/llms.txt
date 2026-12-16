@@ -1,0 +1,39 @@
+# raily.co.uk
+
+> raily is a free UK rail statistics site built from live Rail Data Marketplace feeds: National Rail Darwin real-time train information and Network Rail passenger train allocation and consist data. It shows delays, cancellations, punctuality and reliability by station, route and operator, plus guidance on claiming Delay Repay compensation. It is for UK rail passengers and anyone interested in how the network is actually performing. Train movements stream in continuously and the published statistics are rolled up every few minutes.
+
+The site is free to use and needs no account. Figures are derived from the live feeds described above, so very recent services may still be updating, and historical statistics only cover the period the site has been collecting data. Delay Repay pages explain the compensation rules in general terms; claims are made with the train operator, not through this site.
+
+## Stations, routes and operators
+
+- [Stations](https://raily.co.uk/stations): Browse UK stations.
+- [Station page pattern](https://raily.co.uk/station/{code}): Departures, delays and punctuality for one station, using its station code.
+- [Route page pattern](https://raily.co.uk/route/{slug}): Performance statistics for one route.
+- [Operators](https://raily.co.uk/operators): Browse train operating companies.
+- [Operator page pattern](https://raily.co.uk/operator/{toc}): Punctuality, cancellations and reliability for one operator.
+- [Trains](https://raily.co.uk/trains): Browse trains and rolling stock.
+- [Train page pattern](https://raily.co.uk/train/{id}): Details for one train service or unit.
+- [Train class page pattern](https://raily.co.uk/train-class/{slug}): Statistics for one class of train.
+
+## Performance
+
+- [Delays](https://raily.co.uk/delays): Current and recent delays across the network.
+- [Cancellations](https://raily.co.uk/cancellations): Cancelled services.
+- [Punctuality](https://raily.co.uk/punctuality): Punctuality statistics and leaderboards.
+- [Reliability](https://raily.co.uk/reliability): Reliability statistics by operator and route.
+- [Crowding](https://raily.co.uk/crowding): How busy trains are, where formation data allows.
+- [Journeys](https://raily.co.uk/journeys): Browse recorded journeys.
+- [Journey planner](https://raily.co.uk/journey): Look up a journey between stations.
+
+## Guides
+
+- [Delay Repay](https://raily.co.uk/delay-repay): How Delay Repay compensation works and how to claim.
+- [Guides](https://raily.co.uk/guides): Guides to UK rail data, punctuality and compensation. Individual guides live at https://raily.co.uk/guides/{slug}.
+
+## Optional
+
+- [Random ride](https://raily.co.uk/random-ride): A randomly chosen train journey.
+- [About](https://raily.co.uk/about): About the site and its data sources.
+- [Contact](https://raily.co.uk/contact): Contact details.
+- [Privacy](https://raily.co.uk/privacy): Privacy policy.
+- [Terms](https://raily.co.uk/terms): Terms of use.
