@@ -296,7 +296,9 @@ export function LiveTrainView({
               ? "Cancelled"
               : pct != null
                 ? `${pct}% overall`
-                : "No carriage reading at this stop"}
+                : !previewStop.isPassed
+                  ? "Not reached yet"
+                  : "No carriage reading at this stop"}
           </div>
           <div
             className="relative pb-[3px]"
@@ -304,7 +306,9 @@ export function LiveTrainView({
             aria-label={
               pct != null
                 ? `At ${previewStop.stationName}, ${pct}% full`
-                : `At ${previewStop.stationName}, no carriage reading`
+                : !previewStop.isPassed
+                  ? `At ${previewStop.stationName}, not reached yet`
+                  : `At ${previewStop.stationName}, no carriage reading`
             }
           >
             <div
