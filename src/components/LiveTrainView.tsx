@@ -6,6 +6,7 @@ import type {
   LiveCoachReading,
   LiveTripLocation,
   LiveTripSnapshot,
+  LiveTripStop,
 } from "@/lib/queries/live-trips";
 import { SaveTripButton } from "./SaveTripButton";
 
@@ -123,12 +124,96 @@ export function LiveTrainView({
   trip,
   nowMs,
   size = "md",
+  previewStop,
 }: {
   trip: LiveTripSnapshot;
   nowMs?: number;
   size?: "sm" | "md";
+  previewStop?: LiveTripStop | null;
 }) {
   const isCompact = size === "sm";
+
+  // 0. Past/Preview stop state (muted gray, non-live)
+  if (previewStop && !previewStop.isCurrent) {
+    const pct =
+      previewStop.liveLoadingPct != null
+        ? Math.max(0, Math.min(100, previewStop.liveLoadingPct))
+        : null;
+    const barHeight = isCompact ? "h-9" : "h-11";
+    const timeLabel =
+      formatTimeHm(previewStop.actualTime ?? previewStop.scheduledTime) !== "-"
+        ? formatTimeHm(previewStop.actualTime ?? previewStop.scheduledTime)
+        : null;
+
+    return (
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
+              aria-hidden="true"
+            />
+            <span>
+              At {previewStop.stationName}
+              {previewStop.isPassed ? " (past stop)" : ""}
+            </span>
+          </span>
+          {timeLabel ? (
+            <span className="font-mono tabular-nums text-[var(--text-muted)]">
+              {timeLabel}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="space-y-1.5 opacity-80">
+          <div className="flex items-baseline justify-between gap-2 text-xs">
+            <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              {previewStop.isPassed ? "Snapshot" : "Scheduled stop"}
+              {trip.carriageCount ? ` · ${trip.carriageCount} coaches` : ""}
+            </span>
+            <span className="flex items-baseline gap-2 font-mono tabular-nums">
+              {pct != null ? (
+                <span className="text-sm font-semibold text-[var(--text-muted)]">
+                  {pct}%
+                </span>
+              ) : (
+                <span className="font-sans text-xs text-[var(--text-muted)]">
+                  {previewStop.isCancelled ? "Cancelled" : "No sensor reading"}
+                </span>
+              )}
+            </span>
+          </div>
+
+          <div
+            className="relative pb-[3px]"
+            role="img"
+            aria-label={
+              pct != null
+                ? `At ${previewStop.stationName}, ${pct}% full`
+                : `At ${previewStop.stationName}, no sensor reading`
+            }
+          >
+            <div
+              className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[18px] rounded-bl-[4px] rounded-tr-[10px] rounded-br-[4px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${barHeight}`}
+            >
+              {pct != null ? (
+                <div
+                  className="h-full bg-[var(--text-muted)]/45 transition-[width] duration-200"
+                  style={{
+                    width: pct === 0 ? "0%" : `${Math.max(4, pct)}%`,
+                  }}
+                />
+              ) : null}
+            </div>
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // 1. Live Per-Carriage View (NO overall percentage number)
   if (trip.status === "live" && trip.liveCoaches.length > 0) {

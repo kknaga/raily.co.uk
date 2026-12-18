@@ -96,6 +96,15 @@ export function TripLiveAndHistoryView({
 
   const liveTrip = streamPayload.trip ?? initialLive;
 
+  // Interactive stop preview (hover or click any stop to inspect its past/scheduled state)
+  const [hoveredStopSeq, setHoveredStopSeq] = useState<number | null>(null);
+  const [selectedStopSeq, setSelectedStopSeq] = useState<number | null>(null);
+  const activePreviewSeq = hoveredStopSeq ?? selectedStopSeq;
+  const previewStop =
+    activePreviewSeq != null && liveTrip?.stops
+      ? liveTrip.stops.find((s) => s.stopSeq === activePreviewSeq) ?? null
+      : null;
+
   // History state & filtering
   const [history, setHistory] = useState<TripCrowdingHistoryResult | null>(
     initialHistory,
@@ -318,7 +327,11 @@ export function TripLiveAndHistoryView({
           className="space-y-8"
         >
           <section className="space-y-4">
-            <LiveTrainView trip={liveTrip} nowMs={nowMs} />
+            <LiveTrainView
+              trip={liveTrip}
+              nowMs={nowMs}
+              previewStop={previewStop}
+            />
 
             {delayRepayEligible ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
@@ -344,21 +357,36 @@ export function TripLiveAndHistoryView({
                 Calling points ({liveTrip.serviceDate})
               </h2>
               <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                <ul className="divide-y divide-[var(--border-subtle)]">
+                <ul
+                  className="divide-y divide-[var(--border-subtle)]"
+                  onMouseLeave={() => setHoveredStopSeq(null)}
+                >
                   {liveTrip.stops.map((st) => {
                     const schedHm = formatTimeHm(st.scheduledTime);
                     const actHm = formatTimeHm(st.actualTime);
                     const isDelayed =
                       !st.isCancelled && st.delayMin != null && st.delayMin > 1;
+                    const isPreviewing =
+                      previewStop?.stopSeq === st.stopSeq && !st.isCurrent;
                     return (
                       <li
                         key={`${st.stopSeq}-${st.tiploc}`}
-                        className={`flex items-center justify-between gap-3 px-4 py-2.5 text-xs ${
-                          st.isCurrent
-                            ? "bg-[var(--signal-green-tint)]"
-                            : st.isPassed
-                              ? "opacity-65"
-                              : ""
+                        onMouseEnter={() => setHoveredStopSeq(st.stopSeq)}
+                        onClick={() =>
+                          setSelectedStopSeq((prev) =>
+                            prev === st.stopSeq || st.isCurrent
+                              ? null
+                              : st.stopSeq,
+                          )
+                        }
+                        className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-xs transition-colors ${
+                          isPreviewing
+                            ? "bg-[var(--border-subtle)]/50"
+                            : st.isCurrent
+                              ? "bg-[var(--signal-green-tint)]"
+                              : st.isPassed
+                                ? "opacity-65 hover:bg-[var(--bg-page)]"
+                                : "hover:bg-[var(--bg-page)]"
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
