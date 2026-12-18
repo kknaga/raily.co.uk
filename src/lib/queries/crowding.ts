@@ -276,6 +276,7 @@ export interface CorridorHistoryResult {
     busiestCoachPct: number | null;
     quietestCoachPct: number | null;
     sampleCount: number;
+    coaches: Array<{ coachNumber: string; avgPct: number }>;
   }>;
   byDayOfWeek: Array<{
     dow: number;
@@ -1467,7 +1468,13 @@ export async function getCorridorCrowdingHistory({
 
   const timeBuckets = new Map<
     number,
-    { samples: number; sumPct: number; cSums: number[]; cCnts: number[] }
+    {
+      samples: number;
+      sumPct: number;
+      labels: string[] | null;
+      cSums: number[];
+      cCnts: number[];
+    }
   >();
   const dowBuckets = new Map<number, { samples: number; sumPct: number }>();
   const monthBuckets = new Map<string, { samples: number; sumPct: number }>();
@@ -1501,11 +1508,13 @@ export async function getCorridorCrowdingHistory({
       const tb = timeBuckets.get(s) ?? {
         samples: 0,
         sumPct: 0,
+        labels: null,
         cSums: new Array(dominantCoachCount).fill(0),
         cCnts: new Array(dominantCoachCount).fill(0),
       };
       tb.samples += samples;
       tb.sumPct += sumPct;
+      const labels = parsePgTextArray(r.coach_labels);
       const cSumArr = parsePgIntArray(r.coach_sum_pct);
       const cCntArr = parsePgIntArray(r.coach_sample_cnt);
       if (
@@ -1514,6 +1523,9 @@ export async function getCorridorCrowdingHistory({
         cCntArr &&
         cSumArr.length === dominantCoachCount
       ) {
+        if (!tb.labels && labels && labels.length === dominantCoachCount) {
+          tb.labels = labels;
+        }
         for (let i = 0; i < dominantCoachCount; i++) {
           tb.cSums[i] += cSumArr[i];
           tb.cCnts[i] += cCntArr[i];
@@ -1563,6 +1575,13 @@ export async function getCorridorCrowdingHistory({
     .sort((a, b) => a[0] - b[0])
     .filter(([slot]) => slot >= 10) // 05:00+
     .map(([slot, b]) => {
+      const hasCoaches = b.cCnts.some((c) => c > 0);
+      const coaches = hasCoaches
+        ? b.cSums.map((sum, idx) => ({
+            coachNumber: b.labels?.[idx] ?? coachLabels?.[idx] ?? String(idx + 1),
+            avgPct: b.cCnts[idx] > 0 ? Math.round(sum / b.cCnts[idx]) : 0,
+          }))
+        : [];
       const coachAvgs = b.cCnts
         .map((c, idx) => (c > 0 ? Math.round(b.cSums[idx] / c) : null))
         .filter((v): v is number => v != null);
@@ -1573,6 +1592,7 @@ export async function getCorridorCrowdingHistory({
         busiestCoachPct: coachAvgs.length > 0 ? Math.max(...coachAvgs) : null,
         quietestCoachPct: coachAvgs.length > 0 ? Math.min(...coachAvgs) : null,
         sampleCount: b.samples,
+        coaches,
       };
     });
 

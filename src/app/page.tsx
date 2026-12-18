@@ -28,8 +28,14 @@ export default async function HomePage() {
 
   let initialSeedEntry: HomeLineEntry | null = null;
   let initialPayload:
-    | { kind: "corridor"; data: NonNullable<Awaited<ReturnType<typeof getCorridorLiveCrowding>>> }
-    | { kind: "station"; data: NonNullable<Awaited<ReturnType<typeof getStationLiveCrowding>>> }
+    | {
+        kind: "corridor";
+        data: NonNullable<Awaited<ReturnType<typeof getCorridorLiveCrowding>>>;
+      }
+    | {
+        kind: "station";
+        data: NonNullable<Awaited<ReturnType<typeof getStationLiveCrowding>>>;
+      }
     | null = null;
 
   if (savedCookie?.kind === "corridor") {
@@ -75,16 +81,11 @@ export default async function HomePage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-16 px-4 py-8 sm:px-6 sm:py-14">
+    <div className="mx-auto max-w-4xl px-4 pb-12 pt-4 sm:px-6 sm:pt-8">
       <CommuterHomeDashboard
         initialSeedEntry={initialSeedEntry}
         initialPayload={initialPayload}
       />
-
-      <p className="pt-8 text-xs leading-relaxed text-[var(--text-muted)]">
-        Live National Rail per-carriage and whole-train passenger crowding,
-        station busyness, and historical commute patterns across Great Britain.
-      </p>
     </div>
   );
 }

@@ -11,21 +11,23 @@ import {
   X,
 } from "lucide-react";
 import { formatTimeHm } from "@/lib/format";
-import type {
-  CorridorLiveCrowdingResult,
-  StationLiveCrowdingResult,
-} from "@/lib/queries/crowding";
 import {
   buildCorridorSlug,
   getHomeLines,
   readSavedRailItems,
+  readVisitedRailItems,
   removeVisitedRailItem,
   SAVED_CHANGE_EVENT,
   savedItemKey,
   toggleSavedRailItem,
   type HomeLineEntry,
 } from "@/lib/saved-rail";
+import type {
+  CorridorLiveCrowdingResult,
+  StationLiveCrowdingResult,
+} from "@/lib/queries/crowding";
 import { resolveFirstStationMatch } from "./HomeFinderHero";
+import { RailyLogo } from "./RailyLogo";
 import { StationCombobox, type StationOption } from "./StationCombobox";
 import { TrainSilhouette } from "./CarriageStrip";
 
@@ -40,7 +42,8 @@ function matchesInitialPayload(
   if (!payload) return false;
   if (entry.item.kind === "journey" && payload.kind === "corridor") {
     return (
-      payload.data.from.code.toUpperCase() === entry.item.fromCode.toUpperCase() &&
+      payload.data.from.code.toUpperCase() ===
+        entry.item.fromCode.toUpperCase() &&
       payload.data.to.code.toUpperCase() === entry.item.toCode.toUpperCase()
     );
   }
@@ -50,6 +53,38 @@ function matchesInitialPayload(
     );
   }
   return false;
+}
+
+function deriveRecentStations(entries: HomeLineEntry[]): StationOption[] {
+  const seen = new Set<string>();
+  const out: StationOption[] = [];
+  const push = (code: string, name: string) => {
+    const key = code.trim().toUpperCase();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      code: key,
+      name,
+      crs: key.length === 3 ? key : null,
+    });
+  };
+  for (const e of entries) {
+    if (e.item.kind === "journey") {
+      push(e.item.fromCode, e.item.fromName);
+      push(e.item.toCode, e.item.toName);
+    } else {
+      push(e.item.code, e.item.name);
+    }
+  }
+  for (const v of readVisitedRailItems()) {
+    if (v.item.kind === "journey") {
+      push(v.item.fromCode, v.item.fromName);
+      push(v.item.toCode, v.item.toName);
+    } else {
+      push(v.item.code, v.item.name);
+    }
+  }
+  return out.slice(0, 6);
 }
 
 function HomeLineRow({
@@ -70,7 +105,6 @@ function HomeLineRow({
 
   const entryKey = savedItemKey(entry.item);
 
-  // Target codes (handling reversed corridor toggle)
   const item = entry.item;
   const isCorridor = item.kind === "journey";
   const fromCode =
@@ -180,20 +214,17 @@ function HomeLineRow({
     : activeService.isCancelled
       ? "Cancelled"
       : isLive && activeService.weighedAtName
-        ? `Live · ${activeService.weighedAtName}${
+        ? `Live · weighed at ${activeService.weighedAtName}${
             activeService.weighedAtAgoMin != null
               ? activeService.weighedAtAgoMin === 0
-                ? " now"
+                ? " just now"
                 : ` ${activeService.weighedAtAgoMin}m ago`
               : ""
           }`
-        : isTypical
-          ? "Typical"
-          : null;
+        : null;
 
   return (
     <article className="space-y-3 py-5 first:pt-0">
-      {/* Line title & quiet controls */}
       <div className="flex items-center justify-between gap-2">
         <Link
           href={titleHref}
@@ -212,24 +243,22 @@ function HomeLineRow({
               }}
               aria-label="Reverse direction"
               title="Reverse direction"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
-              <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             </button>
           ) : null}
 
           <button
             type="button"
-            onClick={() => {
-              toggleSavedRailItem(displayedItem);
-            }}
+            onClick={() => toggleSavedRailItem(displayedItem)}
             aria-label={pinned ? "Remove from saved lines" : "Save line"}
             aria-pressed={pinned}
             title={pinned ? "Saved" : "Save line"}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <Star
-              className={`h-3.5 w-3.5 ${pinned ? "fill-current text-[var(--text-primary)]" : ""}`}
+              className={`h-4 w-4 ${pinned ? "fill-current text-[var(--text-primary)]" : ""}`}
               aria-hidden="true"
             />
           </button>
@@ -239,14 +268,13 @@ function HomeLineRow({
             onClick={() => removeVisitedRailItem(entry.item)}
             aria-label="Dismiss line from home"
             title="Dismiss"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* Active train line + prev/next cycler */}
       {activeService ? (
         <>
           <div className="flex items-center justify-between gap-2">
@@ -285,7 +313,7 @@ function HomeLineRow({
                   onClick={() => setTrainIdx((i) => Math.max(0, i - 1))}
                   disabled={safeIdx === 0}
                   aria-label="Earlier train"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-30 sm:h-7 sm:w-7"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-30 sm:h-8 sm:w-8"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -299,7 +327,7 @@ function HomeLineRow({
                   }
                   disabled={safeIdx >= services.length - 1}
                   aria-label="Next train"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-30 sm:h-7 sm:w-7"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-30 sm:h-8 sm:w-8"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -311,6 +339,7 @@ function HomeLineRow({
             <TrainSilhouette
               coaches={activeService.coaches}
               overallPct={activeService.overallPct}
+              typicalOverallPct={activeService.typicalOverallPct}
               carriageCount={activeService.carriageCount}
               isTypical={isTypical}
               isCancelled={activeService.isCancelled}
@@ -364,11 +393,14 @@ export function CommuterHomeDashboard({
     initialSeedEntry ? [initialSeedEntry] : [],
   );
   const [savedKeys, setSavedKeys] = useState<Set<string>>(() => new Set());
+  const [recentStations, setRecentStations] = useState<StationOption[]>([]);
 
   useEffect(() => {
     const sync = () => {
-      setHomeLines(getHomeLines(4));
+      const nextLines = getHomeLines(4);
+      setHomeLines(nextLines);
       setSavedKeys(new Set(readSavedRailItems().map(savedItemKey)));
+      setRecentStations(deriveRecentStations(nextLines));
     };
     sync();
     window.addEventListener(SAVED_CHANGE_EVENT, sync);
@@ -395,7 +427,7 @@ export function CommuterHomeDashboard({
     const rawTo = toQuery.trim();
 
     if (!rawFrom) {
-      setFromError("Select a station");
+      setFromError("Select a departure station");
       fromInputRef.current?.focus();
       return;
     }
@@ -437,11 +469,113 @@ export function CommuterHomeDashboard({
   const hasLines = homeLines.length > 0;
 
   return (
-    <div className={hasLines ? "space-y-10" : "pt-6 sm:pt-12"}>
+    <div className="space-y-12">
+      {/* Centered Logo + Concise Hero + Wide Aligned Search always on top */}
+      <section
+        aria-label="Find train crowding"
+        className={hasLines ? "space-y-6 pt-2 sm:pt-4" : "space-y-8 pt-10 sm:pt-16"}
+      >
+        <div className="flex flex-col items-center space-y-2 text-center">
+          <RailyLogo variant="full" size="lg" />
+          <h1 className="font-sans text-sm font-normal text-[var(--text-muted)] sm:text-base">
+            Live UK train &amp; carriage crowding
+          </h1>
+        </div>
+
+        <form onSubmit={handleSearchSubmit} noValidate className="space-y-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)_auto] sm:items-end">
+            <div className="sm:order-1">
+              <StationCombobox
+                name="from"
+                label="From"
+                placeholder="Departure station"
+                value={fromStation}
+                query={fromQuery}
+                onQueryChange={(v) => {
+                  setFromQuery(v);
+                  if (fromError) setFromError(null);
+                }}
+                onSelect={(st) => {
+                  setFromStation(st);
+                  setFromError(null);
+                }}
+                popularStations={recentStations}
+                recentLabel="Recent stations"
+                error={fromError}
+                hideErrorInline
+                enterKeyHint="next"
+                inputRef={fromInputRef}
+                required
+                heightClass="h-12"
+              />
+            </div>
+
+            <div className="hidden sm:order-2 sm:block">
+              <button
+                type="button"
+                onClick={handleSwapInputs}
+                aria-label="Swap stations"
+                title="Swap"
+                className="inline-flex h-12 w-12 items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
+              >
+                <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="sm:order-3">
+              <StationCombobox
+                name="to"
+                label="To (optional)"
+                placeholder="Destination station"
+                value={toStation}
+                query={toQuery}
+                onQueryChange={setToQuery}
+                onSelect={setToStation}
+                popularStations={recentStations}
+                recentLabel="Recent stations"
+                enterKeyHint="go"
+                inputRef={toInputRef}
+                heightClass="h-12"
+              />
+            </div>
+
+            <div className="flex items-center gap-2.5 sm:order-4">
+              <button
+                type="button"
+                onClick={handleSwapInputs}
+                aria-label="Swap stations"
+                title="Swap"
+                className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:hidden"
+              >
+                <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="submit"
+                disabled={searching}
+                className="inline-flex h-12 flex-1 items-center justify-center rounded-[3px] bg-[var(--train-ink)] px-6 text-sm font-medium text-[var(--bg-page)] transition-opacity hover:opacity-85 disabled:opacity-55 sm:flex-none"
+              >
+                {searching ? "Checking…" : "Check"}
+              </button>
+            </div>
+          </div>
+
+          {fromError ? (
+            <p
+              role="alert"
+              className="text-xs font-medium text-[var(--signal-crimson)]"
+            >
+              {fromError}
+            </p>
+          ) : null}
+        </form>
+      </section>
+
+      {/* Saved / Recently Visited Lines appear cleanly below search */}
       {hasLines ? (
         <section
           aria-label="Your lines"
-          className="divide-y divide-[var(--border-subtle)] border-b border-[var(--border-subtle)] pb-2"
+          className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)] pt-4"
         >
           {homeLines.map((entry) => (
             <HomeLineRow
@@ -453,74 +587,6 @@ export function CommuterHomeDashboard({
           ))}
         </section>
       ) : null}
-
-      <section aria-label="Search station or route" className="space-y-4">
-        {!hasLines ? (
-          <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            Train crowding
-          </h1>
-        ) : null}
-
-        <form
-          onSubmit={handleSearchSubmit}
-          noValidate
-          className="grid gap-3 sm:grid-cols-[1fr_auto_1fr_auto] sm:items-end"
-        >
-          <StationCombobox
-            name="from"
-            label="From"
-            placeholder="Station"
-            value={fromStation}
-            query={fromQuery}
-            onQueryChange={(v) => {
-              setFromQuery(v);
-              if (fromError) setFromError(null);
-            }}
-            onSelect={(st) => {
-              setFromStation(st);
-              setFromError(null);
-            }}
-            error={fromError}
-            enterKeyHint="next"
-            inputRef={fromInputRef}
-            required
-            compact
-          />
-
-          <div className="flex sm:pb-0.5">
-            <button
-              type="button"
-              onClick={handleSwapInputs}
-              aria-label="Swap stations"
-              title="Swap"
-              className="inline-flex min-h-10 w-full items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:min-h-11 sm:w-10"
-            >
-              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <StationCombobox
-            name="to"
-            label="To (optional)"
-            placeholder="Destination"
-            value={toStation}
-            query={toQuery}
-            onQueryChange={setToQuery}
-            onSelect={setToStation}
-            enterKeyHint="go"
-            inputRef={toInputRef}
-            compact
-          />
-
-          <button
-            type="submit"
-            disabled={searching}
-            className="inline-flex min-h-11 items-center justify-center rounded-[3px] bg-[var(--train-ink)] px-5 text-sm font-medium text-[var(--bg-page)] transition-opacity hover:opacity-85 disabled:opacity-55"
-          >
-            {searching ? "…" : "Check"}
-          </button>
-        </form>
-      </section>
     </div>
   );
 }

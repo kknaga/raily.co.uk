@@ -8,17 +8,21 @@ import { formatTimeHm } from "@/lib/format";
 export function TrainSilhouette({
   coaches,
   overallPct,
+  typicalOverallPct = null,
   carriageCount = null,
   isTypical = false,
   isCancelled = false,
   size = "md",
+  showLegend = false,
 }: {
   coaches: CoachCrowdingPoint[];
   overallPct: number | null;
+  typicalOverallPct?: number | null;
   carriageCount?: number | null;
   isTypical?: boolean;
   isCancelled?: boolean;
   size?: "sm" | "md";
+  showLegend?: boolean;
 }) {
   const boxHeight = size === "sm" ? "h-8 sm:h-9" : "h-10 sm:h-11";
 
@@ -50,35 +54,90 @@ export function TrainSilhouette({
   // Whole-train fallback: ONE continuous undivided silhouette filled bottom-up
   if (coaches.length === 0 && overallPct != null) {
     const clamped = Math.max(0, Math.min(100, overallPct));
+    const typicalClamped =
+      !isTypical && typicalOverallPct != null
+        ? Math.max(0, Math.min(100, typicalOverallPct))
+        : null;
+    const hasBoth = typicalClamped != null;
+
     return (
       <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+          <span>
+            Whole train{carriageCount ? ` · ${carriageCount} cars` : ""}
+          </span>
+          {hasBoth || showLegend ? (
+            <span className="inline-flex items-center gap-3 font-mono text-[10px]">
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-block h-2 w-2 bg-[var(--train-ink)]" aria-hidden="true" />
+                Live
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span
+                  className="inline-block h-2 w-2 border border-[var(--train-typical-line)]/50 bg-[var(--train-typical)]"
+                  aria-hidden="true"
+                />
+                Usual
+              </span>
+            </span>
+          ) : null}
+        </div>
+
         <div
           className="relative pb-[3px]"
           role="img"
-          aria-label={`Whole train ${clamped}%${isTypical ? " typical" : ""} crowding${carriageCount ? ` across ${carriageCount} carriages` : ""}`}
+          aria-label={`Whole train ${clamped}%${isTypical ? " typical" : " live"}${typicalClamped != null ? `, usually ${typicalClamped}%` : ""}`}
         >
           <div
-            className={`flex w-full items-end overflow-hidden rounded-tl-[18px] rounded-bl-[3px] rounded-tr-[8px] rounded-br-[3px] border-[1.5px] border-[var(--train-border)] bg-[var(--train-empty)] ${boxHeight}`}
+            className={`relative flex w-full items-end overflow-hidden rounded-tl-[18px] rounded-bl-[3px] rounded-tr-[8px] rounded-br-[3px] border-[1.5px] border-[var(--train-border)] bg-[var(--train-empty)] ${boxHeight}`}
           >
-            <div
-              className={`w-full bg-[var(--train-ink)] transition-[height] duration-200 ${
-                isTypical ? "opacity-45" : ""
-              }`}
-              style={{ height: clamped === 0 ? "0%" : `${Math.max(3, clamped)}%` }}
-            />
+            {isTypical ? (
+              <div
+                className="w-full border-t-[1.5px] border-[var(--train-ink)]/70 bg-[var(--train-typical)] transition-[height] duration-200"
+                style={{ height: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%` }}
+              />
+            ) : (
+              <>
+                {typicalClamped != null ? (
+                  <div
+                    className="pointer-events-none absolute inset-x-0 bottom-0 border-t border-dashed border-[var(--train-typical-line)] bg-[var(--train-typical)]"
+                    style={{
+                      height:
+                        typicalClamped === 0 ? "0%" : `${Math.max(4, typicalClamped)}%`,
+                    }}
+                  />
+                ) : null}
+                <div
+                  className={`relative bg-[var(--train-ink)] transition-[height] duration-200 ${
+                    typicalClamped != null ? "mx-[4px] w-[calc(100%-8px)]" : "w-full"
+                  }`}
+                  style={{ height: clamped === 0 ? "0%" : `${Math.max(3, clamped)}%` }}
+                />
+                {typicalClamped != null && clamped > typicalClamped && typicalClamped >= 6 ? (
+                  <div
+                    className="pointer-events-none absolute inset-x-[4px] border-t border-dashed border-[var(--bg-page)]/80"
+                    style={{ bottom: `${typicalClamped}%` }}
+                  />
+                ) : null}
+              </>
+            )}
           </div>
           <div
             className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/35"
             aria-hidden="true"
           />
         </div>
+
         <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
           <span className="font-semibold text-[var(--text-primary)]">
             {clamped}%
           </span>
           <span className="text-[var(--text-muted)]">
-            whole train{isTypical ? " (typical)" : ""}
-            {carriageCount ? ` · ${carriageCount} cars` : ""}
+            {isTypical
+              ? "typical"
+              : typicalClamped != null
+                ? `live · usually ${typicalClamped}%`
+                : "live"}
           </span>
         </div>
       </div>
@@ -87,9 +146,14 @@ export function TrainSilhouette({
 
   // Per-carriage mode: segmented horizontal train on rail with exact % beneath every carriage
   const isWide = coaches.length > 10;
+  const hasAnyTypicalOverlay =
+    !isTypical && coaches.some((c) => c.typicalPct != null);
+  const firstCoach = coaches[0]?.coachNumber ?? "1";
+  const lastCoach = coaches[coaches.length - 1]?.coachNumber ?? String(coaches.length);
+
   const gridStyle = {
     gridTemplateColumns: isWide
-      ? `repeat(${coaches.length}, minmax(30px, 1fr))`
+      ? `repeat(${coaches.length}, minmax(32px, 1fr))`
       : `repeat(${coaches.length}, minmax(0, 1fr))`,
   };
 
@@ -112,6 +176,10 @@ export function TrainSilhouette({
         <div className="grid items-end gap-[4px]" style={gridStyle}>
           {coaches.map((c, idx) => {
             const clamped = Math.max(0, Math.min(100, c.loadingPct));
+            const typicalClamped =
+              !isTypical && c.typicalPct != null
+                ? Math.max(0, Math.min(100, c.typicalPct))
+                : null;
             const isFirst = idx === 0;
             const isLast = idx === coaches.length - 1 && coaches.length > 1;
             const shapeClass = isFirst
@@ -123,8 +191,12 @@ export function TrainSilhouette({
               c.coachClass && c.coachClass.toLowerCase().includes("first");
             const hasAccToilet =
               c.toiletType && c.toiletType.toLowerCase().includes("access");
-            const titleText = `Carriage ${c.coachNumber}: ${c.loadingPct}%${
-              c.typicalPct != null && !isTypical ? ` (typical ${c.typicalPct}%)` : ""
+            const titleText = `Coach ${c.coachNumber}: ${c.loadingPct}%${
+              isTypical
+                ? " typical"
+                : c.typicalPct != null
+                  ? ` live (usually ${c.typicalPct}%)`
+                  : " live"
             }${isFirstClass ? " · First Class" : ""}${
               hasAccToilet ? " · Accessible WC" : ""
             }`;
@@ -136,16 +208,48 @@ export function TrainSilhouette({
                 title={titleText}
               >
                 <div
-                  className={`flex w-full items-end overflow-hidden border-[1.5px] border-[var(--train-border)] bg-[var(--train-empty)] ${shapeClass} ${boxHeight}`}
+                  className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--train-border)] bg-[var(--train-empty)] ${shapeClass} ${boxHeight}`}
                 >
-                  <div
-                    className={`w-full bg-[var(--train-ink)] transition-[height] duration-200 ${
-                      isTypical ? "opacity-45" : ""
-                    }`}
-                    style={{
-                      height: clamped === 0 ? "0%" : `${Math.max(3, clamped)}%`,
-                    }}
-                  />
+                  {isTypical ? (
+                    <div
+                      className="w-full border-t-[1.5px] border-[var(--train-ink)]/70 bg-[var(--train-typical)] transition-[height] duration-200"
+                      style={{
+                        height: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
+                      }}
+                    />
+                  ) : (
+                    <>
+                      {typicalClamped != null ? (
+                        <div
+                          className="pointer-events-none absolute inset-x-0 bottom-0 border-t border-dashed border-[var(--train-typical-line)] bg-[var(--train-typical)]"
+                          style={{
+                            height:
+                              typicalClamped === 0
+                                ? "0%"
+                                : `${Math.max(4, typicalClamped)}%`,
+                          }}
+                        />
+                      ) : null}
+                      <div
+                        className={`relative bg-[var(--train-ink)] transition-[height] duration-200 ${
+                          typicalClamped != null
+                            ? "mx-[2px] w-[calc(100%-4px)]"
+                            : "w-full"
+                        }`}
+                        style={{
+                          height: clamped === 0 ? "0%" : `${Math.max(3, clamped)}%`,
+                        }}
+                      />
+                      {typicalClamped != null &&
+                      clamped > typicalClamped &&
+                      typicalClamped >= 6 ? (
+                        <div
+                          className="pointer-events-none absolute inset-x-[2px] border-t border-dashed border-[var(--bg-page)]/80"
+                          style={{ bottom: `${typicalClamped}%` }}
+                        />
+                      ) : null}
+                    </>
+                  )}
                 </div>
                 {idx < coaches.length - 1 ? (
                   <span
@@ -177,22 +281,49 @@ export function TrainSilhouette({
     </div>
   );
 
-  if (isWide) {
-    return (
-      <div
-        tabIndex={0}
-        role="region"
-        aria-label={`All ${coaches.length} carriages crowding`}
-        className="no-scrollbar overflow-x-auto pb-1"
-      >
-        {innerTrain}
-      </div>
-    );
-  }
-
   return (
-    <div aria-label={`All ${coaches.length} carriages crowding`}>
-      {innerTrain}
+    <div className="space-y-1.5" aria-label={`All ${coaches.length} carriages crowding`}>
+      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+        <span>
+          Front ← · Coaches {firstCoach}–{lastCoach}
+        </span>
+        {hasAnyTypicalOverlay || showLegend ? (
+          <span className="inline-flex items-center gap-3 font-mono text-[10px]">
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block h-2 w-2 bg-[var(--train-ink)]" aria-hidden="true" />
+              Live
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span
+                className="inline-block h-2 w-2 border border-[var(--train-typical-line)]/50 bg-[var(--train-typical)]"
+                aria-hidden="true"
+              />
+              Usual
+            </span>
+          </span>
+        ) : isTypical ? (
+          <span className="inline-flex items-center gap-1 font-mono text-[10px]">
+            <span
+              className="inline-block h-2 w-2 border border-[var(--train-ink)]/60 bg-[var(--train-typical)]"
+              aria-hidden="true"
+            />
+            Typical
+          </span>
+        ) : null}
+      </div>
+
+      {isWide ? (
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={`All ${coaches.length} carriages crowding`}
+          className="no-scrollbar overflow-x-auto pb-1"
+        >
+          {innerTrain}
+        </div>
+      ) : (
+        innerTrain
+      )}
     </div>
   );
 }
@@ -250,16 +381,14 @@ export function TrainCrowdingRow({
   const metaNote = service.isCancelled
     ? null
     : isLive && service.weighedAtName
-      ? `Live · ${service.weighedAtName}${
+      ? `Live · weighed at ${service.weighedAtName}${
           service.weighedAtAgoMin != null
             ? service.weighedAtAgoMin === 0
-              ? " now"
+              ? " just now"
               : ` ${service.weighedAtAgoMin}m ago`
             : ""
         }`
-      : isTypical && service.coaches.length > 0
-        ? "Typical by carriage"
-        : null;
+      : null;
 
   const rowHeader = (
     <div className="space-y-2.5">
@@ -311,6 +440,7 @@ export function TrainCrowdingRow({
       <TrainSilhouette
         coaches={service.coaches}
         overallPct={service.overallPct}
+        typicalOverallPct={service.typicalOverallPct}
         carriageCount={service.carriageCount}
         isTypical={isTypical}
         isCancelled={service.isCancelled}
@@ -353,7 +483,7 @@ export function TrainCrowdingRow({
                 >
                   <div className="min-w-0">
                     <span className="font-mono font-medium text-[var(--text-primary)]">
-                      Car {c.coachNumber}
+                      Coach {c.coachNumber}
                     </span>
                     {attrs.length > 0 ? (
                       <p className="truncate text-[10px] text-[var(--text-muted)]">
@@ -361,7 +491,7 @@ export function TrainCrowdingRow({
                       </p>
                     ) : c.typicalPct != null && !isTypical ? (
                       <p className="text-[10px] text-[var(--text-muted)]">
-                        typ {c.typicalPct}%
+                        usually {c.typicalPct}%
                       </p>
                     ) : null}
                   </div>

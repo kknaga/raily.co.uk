@@ -19,11 +19,14 @@ interface StationComboboxProps {
   onQueryChange: (nextQuery: string) => void;
   onSelect: (station: StationOption | null) => void;
   popularStations?: StationOption[];
+  recentLabel?: string;
   error?: string | null;
+  hideErrorInline?: boolean;
   enterKeyHint?: "next" | "search" | "go" | "done";
   inputRef?: RefObject<HTMLInputElement | null>;
   required?: boolean;
   compact?: boolean;
+  heightClass?: string;
 }
 
 export function StationCombobox({
@@ -36,11 +39,14 @@ export function StationCombobox({
   onQueryChange,
   onSelect,
   popularStations = [],
+  recentLabel = "Popular stations",
   error = null,
+  hideErrorInline = false,
   enterKeyHint = "search",
   inputRef,
   required = false,
   compact = false,
+  heightClass,
 }: StationComboboxProps) {
   const generatedId = useId();
   const inputId = id ?? `${generatedId}-input`;
@@ -50,53 +56,58 @@ export function StationCombobox({
   const resolvedRef = inputRef ?? localRef;
 
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<StationOption[]>([]);
+  const [fetchedQuery, setFetchedQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
 
   const trimmed = query.trim();
+  const needsSearch =
+    trimmed.length >= 2 && !(value && value.name === trimmed);
+  const isFetchingForQuery = needsSearch && fetchedQuery !== trimmed;
+
   const isShowingPopular = trimmed.length < 2 && popularStations.length > 0;
-  const displayOptions = isShowingPopular ? popularStations.slice(0, 6) : results;
+  const displayOptions = isShowingPopular
+    ? popularStations.slice(0, 6)
+    : results;
   const showDropdown =
     open && (isShowingPopular || trimmed.length >= 2);
 
   useEffect(() => {
-    if (trimmed.length < 2 || (value && value.name === trimmed)) {
+    if (!needsSearch) {
       return;
     }
 
     const controller = new AbortController();
+    const targetQuery = trimmed;
     const timer = setTimeout(async () => {
-      setLoading(true);
       try {
         const res = await fetch(
-          `/api/stations?q=${encodeURIComponent(trimmed)}`,
+          `/api/stations?q=${encodeURIComponent(targetQuery)}`,
           { signal: controller.signal },
         );
-        if (res.ok) {
+        if (res.ok && !controller.signal.aborted) {
           const data = (await res.json()) as { stations?: StationOption[] };
           const next = data.stations ?? [];
           setResults(next);
+          setFetchedQuery(targetQuery);
           setActiveIndex(next.length > 0 ? 0 : -1);
         }
       } catch {
         // Ignore request aborts
-      } finally {
-        setLoading(false);
       }
-    }, 140);
+    }, 80);
 
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [trimmed, value]);
+  }, [trimmed, needsSearch]);
 
   function handlePick(station: StationOption) {
     onSelect(station);
     onQueryChange(station.name);
     setResults([]);
-    setLoading(false);
+    setFetchedQuery(station.name);
     setOpen(false);
     setActiveIndex(-1);
   }
@@ -105,11 +116,13 @@ export function StationCombobox({
     onSelect(null);
     onQueryChange("");
     setResults([]);
-    setLoading(false);
+    setFetchedQuery("");
     setActiveIndex(-1);
     setOpen(true);
     resolvedRef.current?.focus();
   }
+
+  const inputSizeClass = heightClass ?? (compact ? "min-h-11" : "min-h-12");
 
   return (
     <div className="relative flex flex-col gap-1.5">
@@ -120,11 +133,7 @@ export function StationCombobox({
         {label}
       </label>
 
-      <input
-        type="hidden"
-        name={name}
-        value={value?.code ?? trimmed}
-      />
+      <input type="hidden" name={name} value={value?.code ?? trimmed} />
 
       <div className="relative flex items-center">
         <MapPin
@@ -145,7 +154,7 @@ export function StationCombobox({
               : undefined
           }
           aria-invalid={error ? "true" : undefined}
-          aria-describedby={error ? errorId : undefined}
+          aria-describedby={error && !hideErrorInline ? errorId : undefined}
           required={required}
           value={query}
           placeholder={placeholder}
@@ -161,7 +170,7 @@ export function StationCombobox({
             }
           }}
           onBlur={() => {
-            setTimeout(() => setOpen(false), 150);
+            setTimeout(() => setOpen(false), 160);
           }}
           onChange={(e) => {
             const nextVal = e.target.value;
@@ -170,7 +179,7 @@ export function StationCombobox({
             }
             if (nextVal.trim().length < 2) {
               setResults([]);
-              setLoading(false);
+              setFetchedQuery("");
             }
             onQueryChange(nextVal);
             setOpen(true);
@@ -211,22 +220,18 @@ export function StationCombobox({
               }
             }
           }}
-          className={`${compact ? "min-h-11" : "min-h-12"} w-full rounded-[3px] border ${
+          className={`${inputSizeClass} w-full rounded-[3px] border ${
             error
               ? "border-[var(--signal-crimson)]"
               : "border-[var(--border-control)] focus:border-[var(--rail-blue)]"
-          } bg-[var(--bg-page)] pl-10 ${
+          } bg-[var(--bg-surface)] pl-10 ${
             value?.crs || query.length > 0 ? "pr-20" : "pr-3.5"
-          } text-base sm:text-sm text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]`}
+          } text-base sm:text-sm text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]`}
         />
 
         {(value?.crs || query.length > 0) && (
           <div className="absolute right-2 flex items-center gap-1">
-            {value?.crs ? (
-              <span className="crs-plate">
-                {value.crs}
-              </span>
-            ) : null}
+            {value?.crs ? <span className="crs-plate">{value.crs}</span> : null}
             <button
               type="button"
               onClick={handleClear}
@@ -240,20 +245,18 @@ export function StationCombobox({
       </div>
 
       {showDropdown ? (
-        <div className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--rail-blue)] bg-[var(--bg-surface)] shadow-lg">
+        <div className="absolute left-0 right-0 top-full z-50 mt-1.5 overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-lg">
           {isShowingPopular ? (
-            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 py-1.5 text-xs font-medium text-[var(--text-muted)]">
-              Popular stations
+            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-3.5 py-1.5 text-[11px] font-medium text-[var(--text-muted)]">
+              {recentLabel}
             </div>
           ) : null}
 
-          {loading && displayOptions.length === 0 ? (
+          {displayOptions.length === 0 ? (
             <div className="px-4 py-3 text-xs text-[var(--text-muted)]">
-              Searching UK stations...
-            </div>
-          ) : displayOptions.length === 0 ? (
-            <div className="px-4 py-3 text-xs text-[var(--text-muted)]">
-              No matching UK passenger stations found.
+              {isFetchingForQuery
+                ? "Searching stations…"
+                : "No matching UK passenger stations found."}
             </div>
           ) : (
             <ul
@@ -270,7 +273,7 @@ export function StationCombobox({
                     id={`${listboxId}-${idx}`}
                     role="option"
                     aria-selected={isActive}
-                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => handlePick(st)}
                     className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm transition-colors sm:py-2.5 ${
@@ -291,7 +294,7 @@ export function StationCombobox({
         </div>
       ) : null}
 
-      {error ? (
+      {error && !hideErrorInline ? (
         <p
           id={errorId}
           role="alert"

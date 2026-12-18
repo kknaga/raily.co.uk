@@ -68,7 +68,6 @@ const nextConfig: NextConfig = {
           },
         ],
       },
-      { source: "/", headers: shortCache },
       { source: "/station/:path*", headers: shortCache },
       { source: "/journey", headers: shortCache },
       { source: "/reliability", headers: pageCache },

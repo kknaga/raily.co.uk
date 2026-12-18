@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorCrowdingExplorer } from "@/components/CorridorCrowdingExplorer";
+import { HourlyCrowdingScrubber } from "@/components/HourlyCrowdingScrubber";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
 import { PinButton } from "@/components/PinButton";
@@ -122,47 +123,21 @@ export default async function StationProfilePage({
         />
       ) : null}
 
-      {/* Station Hourly Crowding Curve (monochrome, progressive disclosure clean) */}
+      {/* Station Hourly Crowding Scrubber */}
       {stationCrowding && stationCrowding.hourlyCurve.length > 0 ? (
         <section
           aria-label="Station crowding by hour"
-          className="space-y-3 border-t border-[var(--border-subtle)] pt-8"
+          className="border-t border-[var(--border-subtle)] pt-8"
         >
-          <div className="flex items-baseline justify-between gap-2">
-            <h2 className="text-sm font-medium text-[var(--text-primary)]">
-              Station crowding by hour
-            </h2>
-            {stationCrowding.livePct != null ? (
-              <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-                {stationCrowding.livePct}% live
-              </span>
-            ) : null}
-          </div>
-
-          <div className="no-scrollbar flex items-end gap-1 overflow-x-auto pb-1">
-            {stationCrowding.hourlyCurve.map((pt) => (
-              <div
-                key={pt.hour}
-                className="flex min-w-[20px] flex-1 flex-col items-center"
-                title={`${pt.label}: ${pt.pct}%`}
-              >
-                <span className="font-mono text-[9px] tabular-nums text-[var(--text-muted)]">
-                  {pt.pct}
-                </span>
-                <div className="mt-1 flex h-14 w-2.5 items-end overflow-hidden rounded-[1px] bg-[var(--train-track)]">
-                  <div
-                    className="w-full bg-[var(--train-ink)]"
-                    style={{
-                      height: pt.pct === 0 ? "0%" : `${Math.max(4, pt.pct)}%`,
-                    }}
-                  />
-                </div>
-                <span className="mt-1 font-mono text-[9px] text-[var(--text-muted)]">
-                  {pt.hour % 3 === 0 ? pt.hour : ""}
-                </span>
-              </div>
-            ))}
-          </div>
+          <HourlyCrowdingScrubber
+            title="Station crowding by hour"
+            liveBadgePct={stationCrowding.livePct}
+            items={stationCrowding.hourlyCurve.map((pt) => ({
+              hour: pt.hour,
+              label: pt.label,
+              avgPct: pt.pct,
+            }))}
+          />
         </section>
       ) : null}
 

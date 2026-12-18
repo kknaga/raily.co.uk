@@ -101,6 +101,22 @@ test("searchStations matches CRS and station name prefixes", () => {
 
   assert.equal(resolveStationFromQuery("London Paddington")?.crs, "PAD");
   assert.equal(resolveStationFromQuery("EUS")?.crs, "EUS");
+  assert.equal(
+    searchStations("Southall station", 5, { passengerOnly: true })[0]?.crs,
+    "STL",
+  );
+  assert.equal(
+    searchStations("Liverpool Street Station", 5, { passengerOnly: true })[0]?.crs,
+    "LST",
+  );
+  assert.equal(
+    searchStations("London Liverpool Street", 5, { passengerOnly: true })[0]?.crs,
+    "LST",
+  );
+  assert.equal(
+    searchStations("lon liv", 5, { passengerOnly: true })[0]?.crs,
+    "LST",
+  );
 });
 
 test("computeDelayRepay enforces TOC-specific thresholds", () => {

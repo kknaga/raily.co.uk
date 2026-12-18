@@ -403,18 +403,25 @@ const PRIMARY_BY_CRS_INDEX: Map<string, IndexedStation> = new Map(
   ]),
 );
 
-export function getStationMatchRank(
-  station: Pick<ResolvedStation, "name" | "crs" | "tiploc">,
-  query: string,
-  passengerOnly = false,
+export function cleanStationQuery(text: string): string {
+  const norm = normalizeStationSearch(text);
+  if (!norm) return "";
+  const stripped = norm
+    .replace(/\b(station|railway|train|rail|stn)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return stripped || norm;
+}
+
+function scoreStationMatch(
+  normName: string,
+  words: string[],
+  crsLower: string,
+  tiplocLower: string,
+  qNorm: string,
+  passengerOnly: boolean,
 ): number | null {
-  const qNorm = normalizeStationSearch(query);
   if (!qNorm) return null;
-
-  const normName = normalizeStationSearch(station.name);
-  const crsLower = station.crs?.toLowerCase() ?? "";
-  const tiplocLower = station.tiploc.toLowerCase();
-
   if (crsLower === qNorm || (!passengerOnly && tiplocLower === qNorm)) {
     return 0;
   }
@@ -428,12 +435,60 @@ export function getStationMatchRank(
   ) {
     return 2;
   }
-  const words = normName.split(/[\s-]+/).filter(Boolean);
   if (words.some((w) => w.startsWith(qNorm))) {
     return 3;
   }
-  if (normName.includes(qNorm) || (!passengerOnly && tiplocLower.includes(qNorm))) {
+  const qTokens = qNorm.split(/[\s-]+/).filter(Boolean);
+  if (
+    qTokens.length >= 2 &&
+    qTokens.every(
+      (tok) => words.some((w) => w.startsWith(tok)) || crsLower === tok,
+    )
+  ) {
+    return 3;
+  }
+  if (
+    normName.includes(qNorm) ||
+    (!passengerOnly && tiplocLower.includes(qNorm))
+  ) {
     return 4;
+  }
+  return null;
+}
+
+export function getStationMatchRank(
+  station: Pick<ResolvedStation, "name" | "crs" | "tiploc">,
+  query: string,
+  passengerOnly = false,
+): number | null {
+  const qNorm = normalizeStationSearch(query);
+  if (!qNorm) return null;
+
+  const normName = normalizeStationSearch(station.name);
+  const words = normName.split(/[\s-]+/).filter(Boolean);
+  const crsLower = station.crs?.toLowerCase() ?? "";
+  const tiplocLower = station.tiploc.toLowerCase();
+
+  const direct = scoreStationMatch(
+    normName,
+    words,
+    crsLower,
+    tiplocLower,
+    qNorm,
+    passengerOnly,
+  );
+  if (direct !== null) return direct;
+
+  const cleaned = cleanStationQuery(query);
+  if (cleaned !== qNorm) {
+    return scoreStationMatch(
+      normName,
+      words,
+      crsLower,
+      tiplocLower,
+      cleaned,
+      passengerOnly,
+    );
   }
   return null;
 }
@@ -445,6 +500,7 @@ export function searchStations(
 ): ResolvedStation[] {
   const qNorm = normalizeStationSearch(query);
   if (!qNorm) return [];
+  const qClean = cleanStationQuery(query);
 
   const passengerOnly = Boolean(options?.passengerOnly);
   const scored: Array<{
@@ -455,27 +511,26 @@ export function searchStations(
   for (const st of DEDUPED_STATIONS) {
     if (passengerOnly) {
       if (st.isOperational || !st.isNationalRail) continue;
-      if (st.isXCrs && st.crsLower !== qNorm) continue;
+      if (st.isXCrs && st.crsLower !== qNorm && st.crsLower !== qClean) continue;
     }
 
-    let matchRank: number | null = null;
-    if (st.crsLower === qNorm || (!passengerOnly && st.tiplocLower === qNorm)) {
-      matchRank = 0;
-    } else if (st.normName === qNorm || st.normName === `london ${qNorm}`) {
-      matchRank = 1;
-    } else if (
-      st.normName.startsWith(qNorm) ||
-      st.normName.startsWith(`london ${qNorm}`) ||
-      (qNorm.length >= 2 && st.crsLower.startsWith(qNorm))
-    ) {
-      matchRank = 2;
-    } else if (st.words.some((w) => w.startsWith(qNorm))) {
-      matchRank = 3;
-    } else if (
-      st.normName.includes(qNorm) ||
-      (!passengerOnly && st.tiplocLower.includes(qNorm))
-    ) {
-      matchRank = 4;
+    let matchRank = scoreStationMatch(
+      st.normName,
+      st.words,
+      st.crsLower,
+      st.tiplocLower,
+      qNorm,
+      passengerOnly,
+    );
+    if (matchRank === null && qClean !== qNorm) {
+      matchRank = scoreStationMatch(
+        st.normName,
+        st.words,
+        st.crsLower,
+        st.tiplocLower,
+        qClean,
+        passengerOnly,
+      );
     }
 
     if (matchRank !== null) {

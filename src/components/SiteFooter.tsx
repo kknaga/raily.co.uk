@@ -3,8 +3,8 @@ import { RailyLogo } from "./RailyLogo";
 
 export function SiteFooter() {
   return (
-    <footer className="mt-12 border-t-2 border-[var(--border-strong)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom,0px)] sm:mt-16">
-      <div className="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-6 sm:py-10">
+    <footer className="mt-16 border-t border-[var(--border-subtle)] bg-transparent pb-[env(safe-area-inset-bottom,0px)]">
+      <div className="mx-auto max-w-4xl space-y-5 px-4 py-8 sm:px-6 sm:py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <Link
             href="/"

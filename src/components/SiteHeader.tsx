@@ -167,40 +167,39 @@ export function SiteHeader() {
     }
   }, [pathname]);
 
+  const isHome = pathname === "/";
+
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)]">
-      <div className="rail-stripe" aria-hidden="true" />
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-6">
-          <Link
-            href="/"
-            aria-label="raily.co.uk"
-            aria-current={pathname === "/" ? "page" : undefined}
-            className="inline-flex shrink-0 items-center rounded-[2px] py-0.5 transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
-          >
-            <RailyLogo
-              variant="full"
-              size="md"
-              decorative
-              className="h-7 w-auto"
-            />
-          </Link>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <ThemeToggle />
-
+    <header className="w-full bg-transparent pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)] pt-[env(safe-area-inset-top,0px)]">
+      <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={openDrawer}
             aria-expanded={drawerOpen}
             aria-controls="mobile-nav-drawer"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+            aria-label="Open navigation menu"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
           >
-            <Menu className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Menu</span>
+            <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
+
+          {!isHome ? (
+            <Link
+              href="/"
+              aria-label="raily.co.uk"
+              className="inline-flex shrink-0 items-center rounded-[2px] py-0.5 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
+            >
+              <RailyLogo
+                variant="full"
+                size="sm"
+                decorative
+              />
+            </Link>
+          ) : null}
         </div>
+
+        <ThemeToggle />
       </div>
 
       <dialog
