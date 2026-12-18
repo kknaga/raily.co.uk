@@ -22,8 +22,8 @@ module.exports = {
     },
     {
       name: "raily-worker",
-      script: "node_modules/.bin/tsx",
-      args: "src/worker/index.ts",
+      script: "node",
+      args: "--import tsx src/worker/index.ts",
       cwd: __dirname,
       instances: 1,
       exec_mode: "fork",

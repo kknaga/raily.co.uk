@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildSnapshotFromRunAndStops,
   computeBatchHash,
   computeLiveSnapshotHash,
   deriveLiveTripStatusAndLocation,
@@ -284,4 +285,69 @@ test("computeLiveSnapshotHash and computeBatchHash are deterministic and change-
   const b2 = computeBatchHash([{ ...base, versionHash: h3 }]);
   assert.notEqual(b1, b2);
   assert.equal(computeBatchHash([]), "empty");
+});
+
+test("buildSnapshotFromRunAndStops does not leak origin actualDeparture or run delayMin onto unreached intermediate stops", () => {
+  const now = new Date("2026-12-18T21:36:00.000Z");
+  const snap = buildSnapshotFromRunAndStops({
+    tripKey: "t:PAD:RDG:21:47:W20493",
+    uid: "W20493",
+    depTimeHm: "21:47",
+    fromInfo: { code: "PAD", name: "London Paddington", crs: "PAD" },
+    toInfo: { code: "RDG", name: "Reading", crs: "RDG" },
+    runRow: {
+      rid: "202612188720493",
+      service_date: "2026-12-18",
+      toc_code: "XR",
+      origin_tiploc: "ABWDXR",
+      dest_tiploc: "RDNGSTN",
+      scheduled_departure: "2026-12-18T21:16:00.000Z",
+      actual_departure: "2026-12-18T21:16:00.000Z",
+      scheduled_arrival: "2026-12-18T22:41:00.000Z",
+      actual_arrival: "2026-12-18T22:44:00.000Z",
+      delay_min: 3,
+      status: "running",
+      is_cancelled: false,
+      is_part_cancelled: false,
+      carriage_count: 9,
+      train_class: "Class 345",
+    },
+    rawStops: [
+      makeStop({
+        stopSeq: 0,
+        tiploc: "ABWDXR",
+        stationName: "Abbey Wood",
+        scheduledDep: "2026-12-18T21:16:00.000Z",
+        actualDep: "2026-12-18T21:16:00.000Z",
+        delayDepMin: 0,
+      }),
+      makeStop({
+        stopSeq: 1,
+        tiploc: "PADTLL",
+        stationName: "London Paddington",
+        scheduledDep: "2026-12-18T21:47:00.000Z",
+        actualDep: null,
+        actualArr: null,
+        delayDepMin: null,
+        platform: "B",
+      }),
+      makeStop({
+        stopSeq: 2,
+        tiploc: "RDNGSTN",
+        stationName: "Reading",
+        scheduledArr: "2026-12-18T22:41:00.000Z",
+        actualArr: null,
+        actualDep: null,
+      }),
+    ],
+    fromSeq: 1,
+    toSeq: 2,
+    includeStops: false,
+    now,
+  });
+
+  assert.equal(snap.scheduledDeparture, "2026-12-18T21:47:00.000Z");
+  assert.equal(snap.actualDeparture, null);
+  assert.equal(snap.actualArrival, null);
+  assert.equal(snap.depDelayMin, null);
 });

@@ -10,6 +10,7 @@ import {
   computeHistoryHeadline,
   computeLiveAdjustedBoarding,
   mapHubOperatorSnapshotRows,
+  pickPreferredStationProfileSource,
   resolveCorridorFromSlug,
   type RollupSlotRow,
 } from "./crowding";
@@ -279,4 +280,49 @@ test("mapHubOperatorSnapshotRows maps tiers and filters excluded operators", () 
   assert.equal(mapped[0]?.avgPct, 58);
   assert.equal(mapped[1]?.tocCode, "GW");
   assert.equal(mapped[1]?.tier, "Whole-train");
+});
+
+test("pickPreferredStationProfileSource falls back from low-peak tfl_baseline to rdm_rollups", () => {
+  assert.equal(
+    pickPreferredStationProfileSource({
+      hasNumbat: true,
+      hasTflBaseline: true,
+      tflBaselineMaxPct: 12,
+      hasRdmRollups: true,
+      hasDarwinStops: true,
+    }),
+    "tfl_numbat",
+  );
+  // Paddington-like case: raw LU baseline peaks at 12% while RDM rollups exist
+  assert.equal(
+    pickPreferredStationProfileSource({
+      hasNumbat: false,
+      hasTflBaseline: true,
+      tflBaselineMaxPct: 12,
+      hasRdmRollups: true,
+      hasDarwinStops: true,
+    }),
+    "rdm_rollups",
+  );
+  // High-peak TfL baseline (>=25%) stays preferred when NUMBAT is absent
+  assert.equal(
+    pickPreferredStationProfileSource({
+      hasNumbat: false,
+      hasTflBaseline: true,
+      tflBaselineMaxPct: 45,
+      hasRdmRollups: true,
+      hasDarwinStops: false,
+    }),
+    "tfl_baseline",
+  );
+  assert.equal(
+    pickPreferredStationProfileSource({
+      hasNumbat: false,
+      hasTflBaseline: false,
+      tflBaselineMaxPct: 0,
+      hasRdmRollups: false,
+      hasDarwinStops: true,
+    }),
+    "darwin_stops",
+  );
 });

@@ -7,7 +7,7 @@ import {
   isExcludedToc,
 } from "@/lib/rail/operators";
 import { displayStationName, resolveStation } from "@/lib/rail/stations";
-import { sqlExcludedTocs } from "./leaderboards";
+import { sqlExcludedTocs, sqlValidStatDateClause } from "./leaderboards";
 import { buildCorridorSlug } from "./crowding";
 
 export interface MacroCubeRow {
@@ -471,6 +471,7 @@ export async function refreshNetworkCrowdingStats(): Promise<{
       FROM daily_operator_stats
       WHERE stat_date >= ${since30d}
         AND stat_date <= ${todayUk}
+        AND ${sqlValidStatDateClause(sql`stat_date`, todayUk)}
         AND toc_code NOT IN (${excludedTocs})
       GROUP BY toc_code
     `),
@@ -483,6 +484,7 @@ export async function refreshNetworkCrowdingStats(): Promise<{
       FROM daily_operator_stats
       WHERE stat_date >= ${since30d}
         AND stat_date <= ${todayUk}
+        AND ${sqlValidStatDateClause(sql`stat_date`, todayUk)}
         AND toc_code NOT IN (${excludedTocs})
       GROUP BY 1
       ORDER BY 1 ASC
@@ -500,6 +502,7 @@ export async function refreshNetworkCrowdingStats(): Promise<{
       FROM daily_station_stats
       WHERE stat_date >= ${since30d}
         AND stat_date <= ${todayUk}
+        AND ${sqlValidStatDateClause(sql`stat_date`, todayUk)}
       GROUP BY tiploc
       HAVING SUM(evaluated_calls) >= 3000
     `),

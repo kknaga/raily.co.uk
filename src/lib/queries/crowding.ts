@@ -87,6 +87,38 @@ export interface StationCrowdingSnapshot {
   }>;
 }
 
+export type StationProfileSource =
+  | "tfl_numbat"
+  | "tfl_baseline"
+  | "rdm_rollups"
+  | "darwin_stops"
+  | null;
+
+export function pickPreferredStationProfileSource({
+  hasNumbat,
+  hasTflBaseline,
+  tflBaselineMaxPct,
+  hasRdmRollups,
+  hasDarwinStops,
+}: {
+  hasNumbat: boolean;
+  hasTflBaseline: boolean;
+  tflBaselineMaxPct: number;
+  hasRdmRollups: boolean;
+  hasDarwinStops: boolean;
+}): StationProfileSource {
+  if (hasNumbat) return "tfl_numbat";
+  if (hasTflBaseline) {
+    if (tflBaselineMaxPct < 25 && hasRdmRollups) {
+      return "rdm_rollups";
+    }
+    return "tfl_baseline";
+  }
+  if (hasRdmRollups) return "rdm_rollups";
+  if (hasDarwinStops) return "darwin_stops";
+  return null;
+}
+
 export interface StationCrowdingDetailResult {
   station: { code: string; name: string; crs: string | null };
   filters: {
@@ -995,15 +1027,24 @@ export async function getStationCrowdingSummary(
     slotMap.set(s15, prev);
   }
 
-  const chosenSource = bySource.has("tfl_numbat")
-    ? "tfl_numbat"
-    : bySource.has("tfl_baseline")
-      ? "tfl_baseline"
-      : bySource.has("rdm_rollups")
-        ? "rdm_rollups"
-        : bySource.has("darwin_stops")
-          ? "darwin_stops"
-          : null;
+  const tflBaselineMax = (() => {
+    const map = bySource.get("tfl_baseline");
+    if (!map) return 0;
+    let maxVal = 0;
+    for (const entry of map.values()) {
+      if (entry.weight > 0) {
+        maxVal = Math.max(maxVal, entry.sumWeighted / entry.weight);
+      }
+    }
+    return maxVal;
+  })();
+  const chosenSource = pickPreferredStationProfileSource({
+    hasNumbat: bySource.has("tfl_numbat"),
+    hasTflBaseline: bySource.has("tfl_baseline"),
+    tflBaselineMaxPct: tflBaselineMax,
+    hasRdmRollups: bySource.has("rdm_rollups"),
+    hasDarwinStops: bySource.has("darwin_stops"),
+  });
 
   const slotMap = chosenSource ? bySource.get(chosenSource)! : new Map();
   const slotPct = (s: number): number | null => {
@@ -3381,18 +3422,25 @@ export async function getStationCrowdingDetail({
           ).sort((a, b) => b.localeCompare(a))
         : [];
 
+      let tflBaselineMaxPct = 0;
+      for (const r of allRows) {
+        if (String(r.source) === "tfl_baseline") {
+          tflBaselineMaxPct = Math.max(
+            tflBaselineMaxPct,
+            Number(r.avg_crowding_pct ?? 0),
+          );
+        }
+      }
       const activeCurveSource =
         month !== "all" && monthSource
           ? monthSource
-          : sourcesPresent.has("tfl_numbat")
-            ? "tfl_numbat"
-            : sourcesPresent.has("tfl_baseline")
-              ? "tfl_baseline"
-              : sourcesPresent.has("rdm_rollups")
-                ? "rdm_rollups"
-                : sourcesPresent.has("darwin_stops")
-                  ? "darwin_stops"
-                  : null;
+          : pickPreferredStationProfileSource({
+              hasNumbat: sourcesPresent.has("tfl_numbat"),
+              hasTflBaseline: sourcesPresent.has("tfl_baseline"),
+              tflBaselineMaxPct,
+              hasRdmRollups: sourcesPresent.has("rdm_rollups"),
+              hasDarwinStops: sourcesPresent.has("darwin_stops"),
+            });
 
       const stepMinutes: 15 | 30 | 60 =
         activeCurveSource === "rdm_rollups" ? 30 : 15;

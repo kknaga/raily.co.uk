@@ -260,6 +260,9 @@ export function isValidServiceForDb(
   if (svc.stops.length < 2) return false;
   if (isExcludedToc(svc.tocCode)) return false;
   if (svc.originTiploc === svc.destTiploc && svc.stops.length < 3) return false;
+  const origin = resolveStation(svc.originTiploc);
+  const dest = resolveStation(svc.destTiploc);
+  if (!origin.crs || !dest.crs) return false;
   return true;
 }
 
@@ -306,6 +309,7 @@ export function buildMissingRouteRows(
     if (routeIdByPair.has(key)) continue;
     const origin = resolveStation(pair.originTiploc);
     const dest = resolveStation(pair.destTiploc);
+    if (!origin.crs || !dest.crs) continue;
     let slug = buildRouteSlug(pair.originTiploc, pair.destTiploc);
     if (existingSlugs.has(slug)) {
       slug = `${slug}-${pair.originTiploc.toLowerCase()}-${pair.destTiploc.toLowerCase()}`;
@@ -449,12 +453,16 @@ export async function flushBatchToDb(
         ? (last.actualArr ?? last.actualDep)
         : null;
       const schedArr = last.scheduledArr ?? last.scheduledDep;
-      svc.delayMin =
+      const rawDelayMin =
         !svc.isCancelled && !last.isCancelled && svc.actualArrival && schedArr
           ? Math.trunc(
               (svc.actualArrival.getTime() - schedArr.getTime()) / 60_000,
             )
           : null;
+      svc.delayMin =
+        rawDelayMin != null && svc.tocCode !== "CS" && rawDelayMin < -45
+          ? null
+          : rawDelayMin;
       let maxStopDelay: number | null = null;
       for (const s of cleanedStops) {
         if (s.isCancelled) continue;

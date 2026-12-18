@@ -464,7 +464,7 @@ export function deriveLiveTripStatusAndLocation({
   };
 }
 
-function buildSnapshotFromRunAndStops({
+export function buildSnapshotFromRunAndStops({
   tripKey,
   uid,
   depTimeHm,
@@ -530,25 +530,27 @@ function buildSnapshotFromRunAndStops({
       : rawStops[rawStops.length - 1];
 
   const schedDep =
-    fromStop?.scheduledDep ??
-    fromStop?.scheduledArr ??
-    toIso(runRow.scheduled_departure);
+    fromStop != null
+      ? (fromStop.scheduledDep ?? fromStop.scheduledArr)
+      : toIso(runRow.scheduled_departure);
   const actDep =
-    fromStop?.actualDep ??
-    fromStop?.actualArr ??
-    toIso(runRow.actual_departure);
+    fromStop != null
+      ? (fromStop.actualDep ?? fromStop.actualArr)
+      : toIso(runRow.actual_departure);
   const schedArr =
-    toStop?.scheduledArr ??
-    toStop?.scheduledDep ??
-    toIso(runRow.scheduled_arrival);
+    toStop != null
+      ? (toStop.scheduledArr ?? toStop.scheduledDep)
+      : toIso(runRow.scheduled_arrival);
   const actArr =
-    toStop?.actualArr ??
-    toStop?.actualDep ??
-    toIso(runRow.actual_arrival);
+    toStop != null
+      ? (toStop.actualArr ?? toStop.actualDep)
+      : toIso(runRow.actual_arrival);
   const depDelayMin =
-    fromStop?.delayDepMin ??
-    fromStop?.delayArrMin ??
-    (runRow.delay_min != null ? Number(runRow.delay_min) : null);
+    fromStop != null
+      ? (fromStop.delayDepMin ?? fromStop.delayArrMin)
+      : runRow.delay_min != null
+        ? Number(runRow.delay_min)
+        : null;
 
   const cancelReasonCode =
     runRow.cancel_reason_code != null

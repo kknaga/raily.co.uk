@@ -387,3 +387,34 @@ test("actualDurationMinutes rejects short berth-artefact runs (WNC -> SLO 3m vs 
   );
   assert.ok(Math.abs(eff - 1.3) < 1e-6);
 });
+
+test("isValidServiceForDb and buildMissingRouteRows reject operational TIPLOCs without CRS", () => {
+  assert.equal(
+    isValidServiceForDb({
+      tocCode: "SW",
+      originTiploc: "FARNSLJ",
+      destTiploc: "ALTON",
+      stops: [makeStop(0, "FARNSLJ", "OR"), makeStop(1, "ALTON", "DT")],
+    }),
+    false,
+  );
+  assert.equal(
+    isValidServiceForDb({
+      tocCode: "GW",
+      originTiploc: "SOMEGF",
+      destTiploc: "ACTONML",
+      stops: [makeStop(0, "SOMEGF", "OR"), makeStop(1, "ACTONML", "DT")],
+    }),
+    false,
+  );
+
+  const pairMap = collectUniqueRoutePairs([
+    { originTiploc: "FARNSLJ", destTiploc: "ALTON" },
+    { originTiploc: "SOMEGF", destTiploc: "ACTONML" },
+    { originTiploc: "PADTON", destTiploc: "RDNGSTN" },
+  ]);
+  const missing = buildMissingRouteRows(pairMap, new Map(), new Set());
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].originTiploc, "PADTON");
+  assert.equal(missing[0].destTiploc, "RDNGSTN");
+});

@@ -22,7 +22,24 @@ export function getRecentDates(days = 2, now: Date = new Date()): string[] {
   return dates;
 }
 
+export async function finalizeStaleRunningServices(): Promise<number> {
+  const res = await db.execute(sql`
+    UPDATE service_runs
+    SET
+      status = CASE WHEN is_cancelled THEN 'cancelled' ELSE 'completed' END,
+      live_loading_pct = NULL,
+      live_loading_coaches = NULL,
+      live_loading_tiploc = NULL,
+      live_loading_updated_at = NULL,
+      updated_at = NOW()
+    WHERE status = 'running'
+      AND COALESCE(scheduled_arrival, scheduled_departure, updated_at) < NOW() - INTERVAL '6 hours'
+  `);
+  return Number(res.rowCount ?? 0);
+}
+
 export async function refreshDailyRollups(dates: string[]): Promise<void> {
+  await finalizeStaleRunningServices();
   const longDistSql = sql.join(
     LONG_DISTANCE_TOC_CODES.map((c) => sql`${c}`),
     sql`, `,

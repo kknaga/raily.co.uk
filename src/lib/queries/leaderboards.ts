@@ -61,6 +61,23 @@ export function sqlExcludedTocs(): SQL {
   );
 }
 
+/**
+ * Excludes historical partial-outage days where fewer than 35% of network
+ * services had evaluated actuals (preventing pre-planned schedule cancellations
+ * from spiking KPI cancellation rates), while always keeping `today`.
+ */
+export function sqlValidStatDateClause(dateColumn: SQL, today: string): SQL {
+  const excludedTocs = sqlExcludedTocs();
+  return sql`(${dateColumn} = ${today} OR ${dateColumn} IN (
+    SELECT _vd.stat_date
+    FROM daily_operator_stats _vd
+    WHERE _vd.stat_date <= ${today}
+      AND _vd.toc_code NOT IN (${excludedTocs})
+    GROUP BY _vd.stat_date
+    HAVING SUM(_vd.evaluated_runs)::float / NULLIF(SUM(_vd.total_runs), 0) >= 0.35
+  ))`;
+}
+
 export function effectiveStationCrsSql(columnRef: SQL = sql`tiploc`, crsRef: SQL = sql`crs`): SQL {
   const whenClauses = Object.entries(TIPLOC_OVERRIDES)
     .filter(([, entry]) => Boolean(entry.crs))
@@ -489,6 +506,7 @@ export async function getNetworkSummary(
             FROM daily_operator_stats
             WHERE stat_date >= ${cutoff}
               AND stat_date <= ${today}
+              AND ${sqlValidStatDateClause(sql`stat_date`, today)}
               AND toc_code NOT IN (${excludedTocs})
           `),
           db.execute(sql`
@@ -496,6 +514,7 @@ export async function getNetworkSummary(
             FROM daily_route_stats
             WHERE stat_date >= ${cutoff}
               AND stat_date <= ${today}
+              AND ${sqlValidStatDateClause(sql`stat_date`, today)}
               AND toc_code NOT IN (${excludedTocs})
           `),
         ]);
@@ -652,6 +671,7 @@ export async function getRouteLeaderboard(
             INNER JOIN routes r ON r.id = d.route_id
             WHERE d.stat_date >= ${cutoff}
               AND d.stat_date <= ${today}
+              AND ${sqlValidStatDateClause(sql`d.stat_date`, today)}
               AND d.toc_code NOT IN (${excludedTocs})
             GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular, d.toc_code
           ),
@@ -918,6 +938,7 @@ export async function getOperatorLeaderboard(
           FROM daily_operator_stats
           WHERE stat_date >= ${cutoff}
             AND stat_date <= ${today}
+            AND ${sqlValidStatDateClause(sql`stat_date`, today)}
             AND toc_code NOT IN (${excludedTocs})
           GROUP BY toc_code
           HAVING SUM(evaluated_runs) >= ${havingMinRuns}
@@ -1213,6 +1234,7 @@ export async function getJourneyDurationLeaderboard(
             INNER JOIN routes r ON r.id = d.route_id
             WHERE d.stat_date >= ${cutoff}
               AND d.stat_date <= ${today}
+              AND ${sqlValidStatDateClause(sql`d.stat_date`, today)}
               AND d.toc_code NOT IN (${excludedTocs})
               ${circularFilter}
             GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular, d.toc_code
@@ -2153,6 +2175,7 @@ export async function getArchiveCoverage(): Promise<ArchiveCoverage> {
             COUNT(DISTINCT stat_date)::int AS active_days
           FROM daily_operator_stats
           WHERE stat_date <= ${today}
+            AND ${sqlValidStatDateClause(sql`stat_date`, today)}
         `);
         const row = res.rows[0] as
           | {

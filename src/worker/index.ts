@@ -164,14 +164,14 @@ async function run(): Promise<void> {
 
   const darwinConsumer: Consumer = kafka.consumer({
     groupId: darwinGroup,
-    sessionTimeout: 30_000,
-    heartbeatInterval: 3_000,
+    sessionTimeout: 60_000,
+    heartbeatInterval: 5_000,
   });
 
   const consistConsumer: Consumer = kafka.consumer({
     groupId: consistGroup,
-    sessionTimeout: 30_000,
-    heartbeatInterval: 3_000,
+    sessionTimeout: 60_000,
+    heartbeatInterval: 5_000,
   });
 
   await darwinConsumer.connect();

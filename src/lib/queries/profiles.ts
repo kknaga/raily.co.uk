@@ -48,6 +48,7 @@ import {
   getCutoffDateStr,
   mapRouteLeaderboardRow,
   sqlExcludedTocs,
+  sqlValidStatDateClause,
   windowToDays,
   type DailyStationTotalRow,
   type ReasonBreakdownRow,
@@ -300,6 +301,7 @@ export async function getRouteProfile(
         WHERE route_id IN (${siblingIdsSql})
           AND stat_date >= ${cutoff}
           AND stat_date <= ${today}
+          AND ${sqlValidStatDateClause(sql`stat_date`, today)}
           AND toc_code NOT IN (${excludedTocs})
       `),
       db.execute(sql`
@@ -1218,6 +1220,7 @@ export async function getOperatorProfile(
         WHERE toc_code IN (${tocCodesSql})
           AND stat_date >= ${cutoff}
           AND stat_date <= ${today}
+          AND ${sqlValidStatDateClause(sql`stat_date`, today)}
       `),
       queryOperatorRoutes(sql`ORDER BY SUM(d.delayed_runs) DESC, SUM(d.total_delay_min) DESC`),
       queryOperatorRoutes(sql`ORDER BY (SUM(d.ppm_runs)::float / GREATEST(SUM(d.evaluated_runs), 1)) DESC, SUM(d.evaluated_runs) DESC`),

@@ -1232,10 +1232,14 @@ export class TrainStateStore {
       : null;
 
     if (!svc.isCancelled && !last.isCancelled && svc.actualArrival != null) {
-      svc.delayMin = diffMinutes(
+      const rawDelayMin = diffMinutes(
         svc.actualArrival,
         last.scheduledArr ?? last.scheduledDep,
       );
+      svc.delayMin =
+        rawDelayMin != null && svc.tocCode !== "CS" && rawDelayMin < -45
+          ? null
+          : rawDelayMin;
     } else {
       svc.delayMin = null;
     }
@@ -1307,8 +1311,8 @@ export class TrainStateStore {
   }
 
   evictStale(nowMs = Date.now()): number {
-    const fourHoursMs = 4 * 3600 * 1000;
-    const thirtySixHoursMs = 36 * 3600 * 1000;
+    const ninetyMinutesMs = 90 * 60 * 1000;
+    const twelveHoursMs = 12 * 3600 * 1000;
     let evicted = 0;
 
     for (const [rid, svc] of this.services.entries()) {
@@ -1320,7 +1324,7 @@ export class TrainStateStore {
 
       const isTerminal =
         svc.status === "completed" || svc.status === "cancelled";
-      if ((isTerminal && ageMs > fourHoursMs) || ageMs > thirtySixHoursMs) {
+      if ((isTerminal && ageMs > ninetyMinutesMs) || ageMs > twelveHoursMs) {
         this.services.delete(rid);
         const joinKey = buildBaseJoinKey(
           svc.serviceDate,
@@ -1337,7 +1341,7 @@ export class TrainStateStore {
       const kept = list.filter((pending) => {
         const refMs =
           pending.originDateTime?.getTime() ?? pending.destDateTime?.getTime();
-        return refMs == null || nowMs - refMs <= thirtySixHoursMs;
+        return refMs == null || nowMs - refMs <= twelveHoursMs;
       });
       if (kept.length === 0) {
         this.pendingConsistsByJoinKey.delete(key);
