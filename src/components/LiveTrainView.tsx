@@ -133,12 +133,6 @@ export function LiveTrainView({
   // 1. Live Per-Carriage View (NO overall percentage number)
   if (trip.status === "live" && trip.liveCoaches.length > 0) {
     const coaches = trip.liveCoaches;
-    const minPct = Math.min(...coaches.map((c) => c.loadingPct));
-    const maxPct = Math.max(...coaches.map((c) => c.loadingPct));
-    const showQuietest = coaches.length > 1 && maxPct - minPct >= 10;
-    const quietest = showQuietest
-      ? coaches.find((c) => c.loadingPct === minPct) ?? null
-      : null;
 
     const isWide = coaches.length > 10;
     const gridStyle = {
@@ -152,11 +146,6 @@ export function LiveTrainView({
       <div className={isWide ? "min-w-max space-y-1.5" : "w-full space-y-1.5"}>
         <div className="flex items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
           <span>← Front</span>
-          {quietest ? (
-            <span className="font-sans text-[11px] font-medium text-[var(--crowd-quiet)]">
-              Quietest: Coach {quietest.coachNumber}
-            </span>
-          ) : null}
           <span>Rear →</span>
         </div>
 
@@ -183,8 +172,6 @@ export function LiveTrainView({
             {coaches.map((c: LiveCoachReading, idx: number) => {
               const clamped = Math.max(0, Math.min(100, c.loadingPct));
               const tone = getCapacityTone(clamped);
-              const isQuietestCell =
-                showQuietest && c.loadingPct === minPct;
               const isFirst = idx === 0;
               const isLast = idx === coaches.length - 1 && coaches.length > 1;
               const shapeClass = isFirst
@@ -200,11 +187,7 @@ export function LiveTrainView({
                   title={`Coach ${c.coachNumber}: ${clamped}% (${tone.label})`}
                 >
                   <div
-                    className={`relative flex w-full items-end overflow-hidden border-[1.5px] bg-[var(--bg-page)] ${shapeClass} ${carHeight} ${
-                      isQuietestCell
-                        ? "border-[var(--crowd-quiet)] ring-1 ring-[var(--crowd-quiet)]/35"
-                        : "border-[var(--train-border)]"
-                    }`}
+                    className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--train-border)] bg-[var(--bg-page)] ${shapeClass} ${carHeight}`}
                   >
                     <div
                       className="w-full transition-[height] duration-300"
@@ -235,15 +218,10 @@ export function LiveTrainView({
         <div className="grid gap-1 pt-0.5" style={gridStyle}>
           {coaches.map((c: LiveCoachReading, idx: number) => {
             const clamped = Math.max(0, Math.min(100, c.loadingPct));
-            const isQuietestCell = showQuietest && c.loadingPct === minPct;
             return (
               <span
                 key={`pct-${c.coachNumber}-${idx}`}
-                className={`text-center font-mono text-xs font-semibold leading-none tabular-nums ${
-                  isQuietestCell
-                    ? "text-[var(--crowd-quiet)]"
-                    : "text-[var(--text-primary)]"
-                }`}
+                className="text-center font-mono text-xs font-semibold leading-none tabular-nums text-[var(--text-primary)]"
               >
                 {clamped}%
               </span>
@@ -255,6 +233,11 @@ export function LiveTrainView({
 
     return (
       <div className="space-y-2.5">
+        <LiveLocationFooter
+          location={trip.currentLocation}
+          updatedAt={trip.liveUpdatedAt}
+          nowMs={nowMs}
+        />
         <div aria-label={`Live crowding across ${coaches.length} carriages`}>
           {isWide ? (
             <div
@@ -269,11 +252,6 @@ export function LiveTrainView({
             trainBody
           )}
         </div>
-        <LiveLocationFooter
-          location={trip.currentLocation}
-          updatedAt={trip.liveUpdatedAt}
-          nowMs={nowMs}
-        />
       </div>
     );
   }
