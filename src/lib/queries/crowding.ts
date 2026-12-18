@@ -56,6 +56,12 @@ export interface StationCrowdingSnapshot {
   pmPeakBand: string | null;
   source: "tfl_live" | "tfl_numbat" | "tfl_baseline" | "darwin_stops" | null;
   hourlyCurve: Array<{ hour: number; label: string; pct: number }>;
+  quarterHourCurve: Array<{
+    slot15m: number;
+    minuteOfDay: number;
+    label: string;
+    pct: number;
+  }>;
 }
 
 export interface CorridorServiceCrowding {
@@ -526,6 +532,24 @@ export async function getStationCrowdingSummary(
     }
   }
 
+  const quarterHourCurve: Array<{
+    slot15m: number;
+    minuteOfDay: number;
+    label: string;
+    pct: number;
+  }> = [];
+  for (let s15 = 20; s15 <= 95; s15++) {
+    const pct = avgVals(slotMap.get(s15));
+    if (pct == null) continue;
+    const minuteOfDay = s15 * 15;
+    quarterHourCurve.push({
+      slot15m: s15,
+      minuteOfDay,
+      label: `${String(Math.floor(minuteOfDay / 60)).padStart(2, "0")}:${String(minuteOfDay % 60).padStart(2, "0")}`,
+      pct,
+    });
+  }
+
   return {
     code,
     name: st.name,
@@ -539,6 +563,7 @@ export async function getStationCrowdingSummary(
     pmPeakBand: liveRow?.pm_peak_band ? String(liveRow.pm_peak_band) : null,
     source: livePct != null ? "tfl_live" : (chosenSource as StationCrowdingSnapshot["source"]),
     hourlyCurve,
+    quarterHourCurve,
   };
 }
 

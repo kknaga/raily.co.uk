@@ -76,14 +76,14 @@
   --crowd-very-busy-tint-dark: #311c1f;
 
   /* Monochrome UK platform-screen train tokens */
-  --train-ink-light: #111317;
-  --train-ink-dark: #f2f0ea;
+  --train-ink-light: #000000;
+  --train-ink-dark: #ffffff;
   --train-empty-light: #ffffff;
-  --train-empty-dark: #15191f;
+  --train-empty-dark: #111418;
   --train-track-light: #e9e6de;
   --train-track-dark: #232a33;
-  --train-border-light: #181c22;
-  --train-border-dark: #c9cdd4;
+  --train-border-light: #111111;
+  --train-border-dark: #e5e7eb;
   --train-typical-light: #d6d3cb;
   --train-typical-dark: #333b47;
   --train-typical-line-light: #525866;

@@ -1,7 +1,5 @@
 "use client";
 
-import { useId } from "react";
-
 type LogoSize = "sm" | "md" | "lg";
 
 const ICON_SIZE_CLASSES: Record<LogoSize, string> = {
@@ -22,43 +20,47 @@ const TLD_SIZE_CLASSES: Record<LogoSize, string> = {
   lg: "text-[0.875rem]",
 };
 
-function PlateEmblem({ clipId }: { clipId: string }) {
+function MonochromeTrainEmblem() {
   return (
-    <g style={{ forcedColorAdjust: "none" }}>
-      <g clipPath={`url(#${clipId})`}>
-        <rect width="48" height="48" fill="#0C3B66" />
-        <rect width="48" height="5" fill="#B4232A" />
-        <path
-          fillRule="evenodd"
-          d="M13.5 11.2H25.2C30.2 11.2 32.8 13.4 32.8 16.9C32.8 19.8 30.8 21.8 27.6 22.5L32.8 31.3C33.3 32.1 33.9 32.4 35.2 32.5V34H29.0L23.5 23.4H20.4V31.5C20.4 32.2 20.9 32.5 22.8 32.5V34H13.5V32.5C15.4 32.5 16.0 32.2 16.0 31.5V13.7C16.0 13.0 15.4 12.7 13.5 12.7ZM20.4 13.1V21.4H24.5C27.0 21.4 28.4 19.7 28.4 17.1C28.4 14.5 27.0 13.1 24.4 13.1Z"
-          fill="#F6F4EE"
-        />
-        <rect
-          x="10"
-          y="38.2"
-          width="28"
-          height="1.8"
-          fill="#F6F4EE"
-          fillOpacity="0.92"
-        />
-        <rect
-          x="10"
-          y="41.8"
-          width="28"
-          height="1.2"
-          fill="#F6F4EE"
-          fillOpacity="0.52"
-        />
-      </g>
-      <rect
-        x="0.5"
-        y="0.5"
-        width="47"
-        height="47"
-        rx="2.5"
-        stroke="#FFFFFF"
-        strokeOpacity="0.14"
+    <g>
+      <rect width="48" height="48" rx="10" fill="var(--train-ink)" />
+      {/* Carriage 1 (lead cab nose, ~40% loaded) */}
+      <path
+        d="M12.5 13H15.5C16.3 13 17 13.7 17 14.5V29.5C17 30.3 16.3 31 15.5 31H8.5C7.7 31 7 30.3 7 29.5V18.5C7 15.46 9.46 13 12.5 13Z"
+        stroke="var(--bg-page)"
+        strokeWidth="2.2"
+        fill="none"
       />
+      <rect x="7" y="23.5" width="10" height="7.5" rx="1" fill="var(--bg-page)" />
+
+      {/* Carriage 2 (middle, ~80% loaded) */}
+      <rect
+        x="19.5"
+        y="13"
+        width="9"
+        height="18"
+        rx="1.5"
+        stroke="var(--bg-page)"
+        strokeWidth="2.2"
+        fill="none"
+      />
+      <rect x="19.5" y="16.8" width="9" height="14.2" rx="1" fill="var(--bg-page)" />
+
+      {/* Carriage 3 (rear, ~55% loaded) */}
+      <rect
+        x="31"
+        y="13"
+        width="10"
+        height="18"
+        rx="1.5"
+        stroke="var(--bg-page)"
+        strokeWidth="2.2"
+        fill="none"
+      />
+      <rect x="31" y="20.8" width="10" height="10.2" rx="1" fill="var(--bg-page)" />
+
+      {/* Crisp rail track beneath */}
+      <rect x="7" y="34.5" width="34" height="2.6" rx="1.3" fill="var(--bg-page)" />
     </g>
   );
 }
@@ -72,9 +74,6 @@ export function RailyIcon({
   decorative?: boolean;
   className?: string;
 }) {
-  const uid = useId().replace(/:/g, "");
-  const clipId = `raily-plate-clip-${uid}`;
-
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -85,12 +84,7 @@ export function RailyIcon({
       aria-label={decorative ? undefined : "raily.co.uk"}
       className={`shrink-0 ${ICON_SIZE_CLASSES[size]} ${className}`.trim()}
     >
-      <defs>
-        <clipPath id={clipId}>
-          <rect width="48" height="48" rx="3" />
-        </clipPath>
-      </defs>
-      <PlateEmblem clipId={clipId} />
+      <MonochromeTrainEmblem />
     </svg>
   );
 }

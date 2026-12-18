@@ -4,8 +4,9 @@ import { useMemo, useState } from "react";
 import type { CorridorHistoryResult } from "@/lib/queries/crowding";
 import { TrainSilhouette } from "./CarriageStrip";
 import {
+  formatMinutesHm,
   HourlyCrowdingScrubber,
-  type HourlyCrowdingBar,
+  type CrowdingTimeBar,
 } from "./HourlyCrowdingScrubber";
 
 const DOW_OPTIONS = [
@@ -31,7 +32,7 @@ function formatMonthLabel(ym: string): string {
   }).format(dt);
 }
 
-interface AggregatedHourEntry extends HourlyCrowdingBar {
+interface SlotBarEntry extends CrowdingTimeBar {
   coaches: Array<{ coachNumber: string; avgPct: number }>;
 }
 
@@ -45,79 +46,32 @@ export function CorridorCrowdingHistory({
   const [month, setMonth] = useState(initialData.filters.month);
   const [loading, setLoading] = useState(false);
 
-  const hourlyEntries = useMemo<AggregatedHourEntry[]>(() => {
-    const byHour = new Map<
-      number,
-      {
-        samples: number;
-        sumPct: number;
-        coachNums: string[];
-        cSums: number[];
-        cSamples: number[];
-      }
-    >();
-
-    for (const slot of data.byTimeOfDay) {
-      const hour = Math.floor(slot.slot30m / 2);
-      if (hour < 5 || hour > 23) continue;
-      let b = byHour.get(hour);
-      if (!b) {
-        b = {
-          samples: 0,
-          sumPct: 0,
-          coachNums: slot.coaches.map((c) => c.coachNumber),
-          cSums: new Array(slot.coaches.length).fill(0),
-          cSamples: new Array(slot.coaches.length).fill(0),
-        };
-        byHour.set(hour, b);
-      }
-      b.samples += slot.sampleCount;
-      b.sumPct += slot.avgPct * slot.sampleCount;
-      if (
-        slot.coaches.length > 0 &&
-        (b.coachNums.length === 0 || b.coachNums.length === slot.coaches.length)
-      ) {
-        if (b.coachNums.length === 0) {
-          b.coachNums = slot.coaches.map((c) => c.coachNumber);
-          b.cSums = new Array(slot.coaches.length).fill(0);
-          b.cSamples = new Array(slot.coaches.length).fill(0);
-        }
-        for (let i = 0; i < slot.coaches.length; i++) {
-          b.cSums[i] += slot.coaches[i].avgPct * slot.sampleCount;
-          b.cSamples[i] += slot.sampleCount;
-        }
-      }
-    }
-
-    return Array.from(byHour.entries())
-      .sort((a, b) => a[0] - b[0])
-      .map(([hour, b]) => ({
-        hour,
-        label: `${String(hour).padStart(2, "0")}:00`,
-        avgPct: b.samples > 0 ? Math.round(b.sumPct / b.samples) : 0,
-        sampleCount: b.samples,
-        coaches: b.coachNums.map((num, idx) => ({
-          coachNumber: num,
-          avgPct:
-            b.cSamples[idx] > 0
-              ? Math.round(b.cSums[idx] / b.cSamples[idx])
-              : 0,
-        })),
+  const slotEntries = useMemo<SlotBarEntry[]>(() => {
+    return data.byTimeOfDay
+      .filter((s) => s.slot30m >= 10 && s.slot30m <= 47)
+      .sort((a, b) => a.slot30m - b.slot30m)
+      .map((s) => ({
+        slot: s.slot30m,
+        minuteOfDay: s.slot30m * 30,
+        label: s.label,
+        avgPct: s.avgPct,
+        sampleCount: s.sampleCount,
+        coaches: s.coaches,
       }));
   }, [data.byTimeOfDay]);
 
-  const [selectedHour, setSelectedHour] = useState<number | null>(() => {
-    if (hourlyEntries.length === 0) return null;
-    const peak = hourlyEntries.reduce(
+  const [selectedSlot, setSelectedSlot] = useState<number | null>(() => {
+    if (slotEntries.length === 0) return null;
+    const peak = slotEntries.reduce(
       (best, cur) => (cur.avgPct > best.avgPct ? cur : best),
-      hourlyEntries[0],
+      slotEntries[0],
     );
-    return peak.hour;
+    return peak.slot;
   });
 
-  const activeHourEntry =
-    hourlyEntries.find((h) => h.hour === selectedHour) ??
-    hourlyEntries[0] ??
+  const activeSlotEntry =
+    slotEntries.find((h) => h.slot === selectedSlot) ??
+    slotEntries[0] ??
     null;
 
   async function applyFilters(next: { dow?: string; month?: string }) {
@@ -145,17 +99,20 @@ export function CorridorCrowdingHistory({
   }
 
   const hasTrainHistory = data.totalSamples > 0;
-  const hasOriginStation = data.originStation.hourlyCurve.length > 0;
-  const hasDestStation = data.destStation.hourlyCurve.length > 0;
+  const hasOriginStation =
+    data.originStation.quarterHourCurve.length > 0 ||
+    data.originStation.hourlyCurve.length > 0;
+  const hasDestStation =
+    data.destStation.quarterHourCurve.length > 0 ||
+    data.destStation.hourlyCurve.length > 0;
 
   if (!hasTrainHistory && !hasOriginStation && !hasDestStation) {
     return null;
   }
 
-  // Coaches to display on linked historical train silhouette: prefer selected hour coaches -> overall mean coaches
   const linkedCoaches =
-    activeHourEntry && activeHourEntry.coaches.length > 0
-      ? activeHourEntry.coaches.map((c) => ({
+    activeSlotEntry && activeSlotEntry.coaches.length > 0
+      ? activeSlotEntry.coaches.map((c) => ({
           coachNumber: c.coachNumber,
           loadingPct: c.avgPct,
         }))
@@ -165,7 +122,7 @@ export function CorridorCrowdingHistory({
         }));
 
   const linkedOverallPct =
-    activeHourEntry?.avgPct ?? data.overallAvgPct ?? null;
+    activeSlotEntry?.avgPct ?? data.overallAvgPct ?? null;
 
   return (
     <section
@@ -222,39 +179,30 @@ export function CorridorCrowdingHistory({
         ) : null}
       </div>
 
-      {/* Interactive Hour Scrubber + Linked Historical Train Silhouette */}
-      {hourlyEntries.length > 0 ? (
+      {/* Interactive 30-min Slot Scrubber + Linked Historical Train Silhouette */}
+      {slotEntries.length > 0 ? (
         <div className="space-y-6">
           <HourlyCrowdingScrubber
-            title="By hour of day"
-            items={hourlyEntries}
-            selectedHour={activeHourEntry?.hour ?? null}
-            onSelectHour={setSelectedHour}
+            title="By time of day"
+            items={slotEntries}
+            stepMinutes={30}
+            selectedSlot={activeSlotEntry?.slot ?? null}
+            onSelectSlot={setSelectedSlot}
           />
 
           {linkedCoaches.length > 0 || linkedOverallPct != null ? (
             <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-              <div className="flex items-baseline justify-between gap-2 text-xs">
-                <span className="font-medium text-[var(--text-primary)]">
-                  {activeHourEntry && activeHourEntry.coaches.length > 0
-                    ? `Typical train at ${activeHourEntry.label}`
-                    : activeHourEntry
-                      ? `Typical train load at ${activeHourEntry.label}`
-                      : "Average carriage profile"}
-                </span>
-                {activeHourEntry &&
-                activeHourEntry.coaches.length === 0 &&
-                data.carriages.length > 0 ? (
-                  <span className="text-[11px] text-[var(--text-muted)]">
-                    All-day carriage averages below
-                  </span>
-                ) : null}
-              </div>
+              {activeSlotEntry ? (
+                <p className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                  {activeSlotEntry.label}–
+                  {formatMinutesHm(activeSlotEntry.minuteOfDay + 30)}
+                </p>
+              ) : null}
 
               <TrainSilhouette
                 coaches={
-                  activeHourEntry && activeHourEntry.coaches.length > 0
-                    ? activeHourEntry.coaches.map((c) => ({
+                  activeSlotEntry && activeSlotEntry.coaches.length > 0
+                    ? activeSlotEntry.coaches.map((c) => ({
                         coachNumber: c.coachNumber,
                         loadingPct: c.avgPct,
                       }))
@@ -272,7 +220,7 @@ export function CorridorCrowdingHistory({
         </div>
       ) : null}
 
-      {/* NN/G & Tufte Horizontal Bar Charts: Day of Week & Month */}
+      {/* Horizontal Bar Charts: Day of Week & Month */}
       {hasTrainHistory ? (
         <div className="grid gap-8 border-t border-[var(--border-subtle)] pt-6 md:grid-cols-2">
           <div className="space-y-3">
@@ -360,23 +308,35 @@ export function CorridorCrowdingHistory({
         </div>
       ) : null}
 
-      {/* Station Hourly Crowding Scrubbers */}
+      {/* Station 15-min Crowding Scrubbers (aligned side-by-side) */}
       {hasOriginStation || hasDestStation ? (
-        <div className="grid gap-8 border-t border-[var(--border-subtle)] pt-6 md:grid-cols-2">
-          {[data.originStation, data.destStation].map((st) =>
-            st.hourlyCurve.length > 0 ? (
-              <HourlyCrowdingScrubber
-                key={st.code}
-                title={`${st.name} station`}
-                liveBadgePct={st.livePct}
-                items={st.hourlyCurve.map((pt) => ({
-                  hour: pt.hour,
+        <div className="grid items-stretch gap-8 border-t border-[var(--border-subtle)] pt-6 md:grid-cols-2">
+          {[data.originStation, data.destStation].map((st) => {
+            const has15m = st.quarterHourCurve.length > 0;
+            const items: CrowdingTimeBar[] = has15m
+              ? st.quarterHourCurve.map((pt) => ({
+                  slot: pt.slot15m,
+                  minuteOfDay: pt.minuteOfDay,
                   label: pt.label,
                   avgPct: pt.pct,
-                }))}
+                }))
+              : st.hourlyCurve.map((pt) => ({
+                  slot: pt.hour,
+                  minuteOfDay: pt.hour * 60,
+                  label: pt.label,
+                  avgPct: pt.pct,
+                }));
+            if (items.length === 0) return null;
+            return (
+              <HourlyCrowdingScrubber
+                key={st.code}
+                title={st.name}
+                liveBadgePct={st.livePct}
+                stepMinutes={has15m ? 15 : 60}
+                items={items}
               />
-            ) : null,
-          )}
+            );
+          })}
         </div>
       ) : null}
     </section>

@@ -123,20 +123,33 @@ export default async function StationProfilePage({
         />
       ) : null}
 
-      {/* Station Hourly Crowding Scrubber */}
-      {stationCrowding && stationCrowding.hourlyCurve.length > 0 ? (
+      {/* Station Crowding Scrubber (15-min resolution when available) */}
+      {stationCrowding &&
+      (stationCrowding.quarterHourCurve.length > 0 ||
+        stationCrowding.hourlyCurve.length > 0) ? (
         <section
-          aria-label="Station crowding by hour"
+          aria-label="Station crowding by time of day"
           className="border-t border-[var(--border-subtle)] pt-8"
         >
           <HourlyCrowdingScrubber
-            title="Station crowding by hour"
+            title="Station crowding by time of day"
             liveBadgePct={stationCrowding.livePct}
-            items={stationCrowding.hourlyCurve.map((pt) => ({
-              hour: pt.hour,
-              label: pt.label,
-              avgPct: pt.pct,
-            }))}
+            stepMinutes={stationCrowding.quarterHourCurve.length > 0 ? 15 : 60}
+            items={
+              stationCrowding.quarterHourCurve.length > 0
+                ? stationCrowding.quarterHourCurve.map((pt) => ({
+                    slot: pt.slot15m,
+                    minuteOfDay: pt.minuteOfDay,
+                    label: pt.label,
+                    avgPct: pt.pct,
+                  }))
+                : stationCrowding.hourlyCurve.map((pt) => ({
+                    slot: pt.hour,
+                    minuteOfDay: pt.hour * 60,
+                    label: pt.label,
+                    avgPct: pt.pct,
+                  }))
+            }
           />
         </section>
       ) : null}

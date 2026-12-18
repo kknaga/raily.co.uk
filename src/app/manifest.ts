@@ -2,15 +2,15 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "raily.co.uk | UK Rail Delays & Punctuality",
+    name: "raily.co.uk | UK Train & Carriage Crowding",
     short_name: "raily",
     description:
-      "Public UK rail statistics from live National Rail Darwin and Network Rail Consist feeds: delays, cancellations, Delay Repay routes, and train loading.",
+      "Live UK train and per-carriage crowding, exact carriage fill percentages, historical busyness, and departures.",
     start_url: "/",
     scope: "/",
     display: "standalone",
     background_color: "#111418",
-    theme_color: "#0C3B66",
+    theme_color: "#111418",
     categories: ["travel", "utilities"],
     icons: [
       {
