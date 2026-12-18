@@ -422,7 +422,7 @@ export function LiveTripCard({
   const tripHref = `/train/${encodeURIComponent(tripId)}?from=${encodeURIComponent(trip.from.code)}&to=${encodeURIComponent(trip.to.code)}`;
 
   return (
-    <article className="group relative space-y-3 rounded-md py-4 transition-colors hover:bg-[var(--bg-subtle,rgba(0,0,0,0.02))]">
+    <article className="group relative -mx-3 space-y-3 rounded-md px-3 py-4 transition-colors hover:bg-[var(--bg-subtle,rgba(0,0,0,0.02))]">
       <Link
         href={tripHref}
         className="absolute inset-0 z-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
