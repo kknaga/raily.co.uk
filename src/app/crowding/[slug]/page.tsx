@@ -10,6 +10,7 @@ import {
   buildCorridorSlug,
   getCorridorCrowdingHistory,
   getCorridorLiveCrowding,
+  getStationCrowdingDetail,
   resolveCorridorFromSlug,
 } from "@/lib/queries/crowding";
 import { buildSocialMetadata, serializeJsonLd, absoluteUrl } from "@/lib/seo";
@@ -52,7 +53,7 @@ export default async function CorridorCrowdingPage({
   const fromCode = resolved.from.crs ?? resolved.from.tiploc;
   const toCode = resolved.to.crs ?? resolved.to.tiploc;
 
-  const [live, history] = await Promise.all([
+  const [live, history, originDetail, destDetail] = await Promise.all([
     getCorridorLiveCrowding({
       fromQuery: fromCode,
       toQuery: toCode,
@@ -64,6 +65,8 @@ export default async function CorridorCrowdingPage({
       fromQuery: fromCode,
       toQuery: toCode,
     }),
+    getStationCrowdingDetail({ stationQuery: fromCode }),
+    getStationCrowdingDetail({ stationQuery: toCode }),
   ]);
 
   if (!live) notFound();
@@ -153,6 +156,8 @@ export default async function CorridorCrowdingPage({
       <CorridorCrowdingExplorer
         initialLive={live}
         initialHistory={history}
+        initialOriginDetail={originDetail}
+        initialDestDetail={destDetail}
         initialDate={date ?? null}
         initialAtTime={at ?? null}
       />

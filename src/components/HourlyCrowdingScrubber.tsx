@@ -6,6 +6,8 @@ export interface CrowdingTimeBar {
   slot: number;
   minuteOfDay: number;
   label: string;
+  rangeLabel?: string;
+  tickLabel?: string;
   avgPct: number;
   livePct?: number | null;
   sampleCount?: number;
@@ -25,6 +27,8 @@ export function HourlyCrowdingScrubber({
   selectedSlot: controlledSlot,
   onSelectSlot,
   liveBadgePct = null,
+  hideHeader = false,
+  ariaLabel,
 }: {
   title?: string;
   items: CrowdingTimeBar[];
@@ -32,6 +36,8 @@ export function HourlyCrowdingScrubber({
   selectedSlot?: number | null;
   onSelectSlot?: (slot: number) => void;
   liveBadgePct?: number | null;
+  hideHeader?: boolean;
+  ariaLabel?: string;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [uncontrolledSlot, setUncontrolledSlot] = useState<number | null>(
@@ -72,6 +78,8 @@ export function HourlyCrowdingScrubber({
   };
 
   const endLabel = formatMinutesHm(activeItem.minuteOfDay + stepMinutes);
+  const activeRangeText =
+    activeItem.rangeLabel ?? `${activeItem.label}–${endLabel}`;
   const gapClass =
     items.length > 40
       ? "gap-[1px]"
@@ -82,46 +90,45 @@ export function HourlyCrowdingScrubber({
 
   return (
     <div className="flex h-full flex-col justify-between gap-2.5">
-      {/* Fixed 2-row header so side-by-side charts always align pixel-for-pixel */}
-      <div className="space-y-1">
-        <div className="flex min-h-5 items-baseline justify-between gap-2">
-          {title ? (
-            <h3 className="min-w-0 truncate text-sm font-medium text-[var(--text-primary)]">
-              {title}
-            </h3>
-          ) : (
-            <span />
-          )}
-          {liveBadgePct != null ? (
-            <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
-              {liveBadgePct}% live
-            </span>
-          ) : null}
-        </div>
+      {!hideHeader ? (
+        <div className="space-y-1">
+          <div className="flex min-h-5 items-baseline justify-between gap-2">
+            {title ? (
+              <h3 className="min-w-0 truncate text-sm font-medium text-[var(--text-primary)]">
+                {title}
+              </h3>
+            ) : (
+              <span />
+            )}
+            {liveBadgePct != null ? (
+              <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+                {liveBadgePct}% live
+              </span>
+            ) : null}
+          </div>
 
-        <p
-          aria-live="polite"
-          className="font-mono text-xs tabular-nums text-[var(--text-primary)]"
-        >
-          <span className="text-[var(--text-muted)]">
-            {activeItem.label}–{endLabel}
-          </span>
-          {" · "}
-          <span className="font-semibold">{activeItem.avgPct}%</span>
-          {activeItem.livePct != null ? (
-            <span className="text-[var(--text-muted)]">
-              {" "}
-              · Live {activeItem.livePct}%
-            </span>
-          ) : null}
-        </p>
-      </div>
+          <p
+            aria-live="polite"
+            className="font-mono text-xs tabular-nums text-[var(--text-primary)]"
+          >
+            <span className="text-[var(--text-muted)]">{activeRangeText}</span>
+            {" · "}
+            <span className="font-semibold">{activeItem.avgPct}%</span>
+            {activeItem.livePct != null ? (
+              <span className="text-[var(--text-muted)]">
+                {" "}
+                · Live {activeItem.livePct}%
+              </span>
+            ) : null}
+          </p>
+        </div>
+      ) : null}
 
       {/* Histogram region with reference lines, enlarged column hit areas, and keyboard navigation */}
       <div
         role="region"
         tabIndex={0}
-        aria-label={title ? `${title} crowding` : "Crowding chart"}
+        aria-label={ariaLabel ?? (title ? `${title} crowding` : "Crowding chart")}
         onKeyDown={(e) => {
           const curIdx = items.findIndex((i) => i.slot === activeItem.slot);
           if (e.key === "ArrowRight" && curIdx < items.length - 1) {
@@ -209,19 +216,26 @@ export function HourlyCrowdingScrubber({
           </div>
         </div>
 
-        {/* Evenly positioned 3-hour X-axis ticks */}
+        {/* Evenly positioned X-axis ticks */}
         <div className="relative mt-1.5 mr-8 h-4">
-          {items.map((item, idx) =>
-            item.minuteOfDay % 180 === 0 ? (
+          {items.map((item, idx) => {
+            const tick =
+              item.tickLabel !== undefined
+                ? item.tickLabel
+                : item.minuteOfDay % 180 === 0
+                  ? item.label
+                  : "";
+            if (!tick) return null;
+            return (
               <span
                 key={`x-${item.slot}`}
                 style={{ left: `${((idx + 0.5) / items.length) * 100}%` }}
-                className="absolute -translate-x-1/2 font-mono text-[10px] text-[var(--text-muted)]"
+                className="absolute -translate-x-1/2 whitespace-nowrap font-mono text-[10px] text-[var(--text-muted)]"
               >
-                {item.label}
+                {tick}
               </span>
-            ) : null,
-          )}
+            );
+          })}
         </div>
       </div>
     </div>

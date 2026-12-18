@@ -338,12 +338,14 @@ export interface CorridorHistoryResult {
     label: string;
     avgPct: number;
     sampleCount: number;
+    coaches: Array<{ coachNumber: string; avgPct: number }>;
   }>;
   byMonth: Array<{
     yearMonth: string;
     label: string;
     avgPct: number;
     sampleCount: number;
+    coaches: Array<{ coachNumber: string; avgPct: number }>;
   }>;
   originStation: StationCrowdingSnapshot;
   destStation: StationCrowdingSnapshot;
@@ -1647,7 +1649,10 @@ export async function getCorridorCrowdingHistory({
     return Number.isFinite(parsedSlot) ? slot === parsedSlot : true;
   };
 
-  const matchesMonth = (ym: string) => month === "all" || ym === month;
+  const matchesMonth = (ym: string) =>
+    month === "all" || (month.length === 4 ? ym.startsWith(`${month}-`) : ym === month);
+  const matchesMonthOverview = (ym: string) =>
+    month.length === 4 ? ym.startsWith(`${month}-`) : true;
 
   let totalSamples = 0;
   let totalSumPct = 0;
@@ -1673,18 +1678,50 @@ export async function getCorridorCrowdingHistory({
   const coachCnts = new Array<number>(dominantCoachCount).fill(0);
   const coachHighs = new Array<number>(dominantCoachCount).fill(0);
 
-  const timeBuckets = new Map<
-    number,
-    {
-      samples: number;
-      sumPct: number;
-      labels: string[] | null;
-      cSums: number[];
-      cCnts: number[];
+  type CoachBucket = {
+    samples: number;
+    sumPct: number;
+    labels: string[] | null;
+    cSums: number[];
+    cCnts: number[];
+  };
+  const makeCoachBucket = (): CoachBucket => ({
+    samples: 0,
+    sumPct: 0,
+    labels: null,
+    cSums: new Array(dominantCoachCount).fill(0),
+    cCnts: new Array(dominantCoachCount).fill(0),
+  });
+  const addRowToCoachBucket = (
+    bucket: CoachBucket,
+    r: Record<string, unknown>,
+    samples: number,
+    sumPct: number,
+  ) => {
+    bucket.samples += samples;
+    bucket.sumPct += sumPct;
+    const labels = parsePgTextArray(r.coach_labels);
+    const cSumArr = parsePgIntArray(r.coach_sum_pct);
+    const cCntArr = parsePgIntArray(r.coach_sample_cnt);
+    if (
+      Number(r.coach_count) === dominantCoachCount &&
+      cSumArr &&
+      cCntArr &&
+      cSumArr.length === dominantCoachCount
+    ) {
+      if (!bucket.labels && labels && labels.length === dominantCoachCount) {
+        bucket.labels = labels;
+      }
+      for (let i = 0; i < dominantCoachCount; i++) {
+        bucket.cSums[i] += cSumArr[i];
+        bucket.cCnts[i] += cCntArr[i];
+      }
     }
-  >();
-  const dowBuckets = new Map<number, { samples: number; sumPct: number }>();
-  const monthBuckets = new Map<string, { samples: number; sumPct: number }>();
+  };
+
+  const timeBuckets = new Map<number, CoachBucket>();
+  const dowBuckets = new Map<number, CoachBucket>();
+  const monthBuckets = new Map<string, CoachBucket>();
 
   for (const r of allRows) {
     const ym = String(r.year_month);
@@ -1694,50 +1731,24 @@ export async function getCorridorCrowdingHistory({
     const sumPct = Number(r.sum_pct ?? 0);
     if (samples <= 0) continue;
 
-    // Month series (respects dow & timeBand)
-    if (matchesDow(d) && matchesTime(s)) {
-      const mb = monthBuckets.get(ym) ?? { samples: 0, sumPct: 0 };
-      mb.samples += samples;
-      mb.sumPct += sumPct;
+    // Month series (respects dow, timeBand & optional year filter)
+    if (matchesDow(d) && matchesTime(s) && matchesMonthOverview(ym)) {
+      const mb = monthBuckets.get(ym) ?? makeCoachBucket();
+      addRowToCoachBucket(mb, r, samples, sumPct);
       monthBuckets.set(ym, mb);
     }
 
     // DoW series (respects month & timeBand)
     if (matchesMonth(ym) && matchesTime(s)) {
-      const dbkt = dowBuckets.get(d) ?? { samples: 0, sumPct: 0 };
-      dbkt.samples += samples;
-      dbkt.sumPct += sumPct;
+      const dbkt = dowBuckets.get(d) ?? makeCoachBucket();
+      addRowToCoachBucket(dbkt, r, samples, sumPct);
       dowBuckets.set(d, dbkt);
     }
 
     // Time-of-day series (respects month & dow)
     if (matchesMonth(ym) && matchesDow(d)) {
-      const tb = timeBuckets.get(s) ?? {
-        samples: 0,
-        sumPct: 0,
-        labels: null,
-        cSums: new Array(dominantCoachCount).fill(0),
-        cCnts: new Array(dominantCoachCount).fill(0),
-      };
-      tb.samples += samples;
-      tb.sumPct += sumPct;
-      const labels = parsePgTextArray(r.coach_labels);
-      const cSumArr = parsePgIntArray(r.coach_sum_pct);
-      const cCntArr = parsePgIntArray(r.coach_sample_cnt);
-      if (
-        Number(r.coach_count) === dominantCoachCount &&
-        cSumArr &&
-        cCntArr &&
-        cSumArr.length === dominantCoachCount
-      ) {
-        if (!tb.labels && labels && labels.length === dominantCoachCount) {
-          tb.labels = labels;
-        }
-        for (let i = 0; i < dominantCoachCount; i++) {
-          tb.cSums[i] += cSumArr[i];
-          tb.cCnts[i] += cCntArr[i];
-        }
-      }
+      const tb = timeBuckets.get(s) ?? makeCoachBucket();
+      addRowToCoachBucket(tb, r, samples, sumPct);
       timeBuckets.set(s, tb);
     }
 
@@ -1803,6 +1814,14 @@ export async function getCorridorCrowdingHistory({
       };
     });
 
+  const buildBucketCoaches = (b: CoachBucket | undefined) => {
+    if (!b || !b.cCnts.some((c) => c > 0)) return [];
+    return b.cSums.map((sum, idx) => ({
+      coachNumber: b.labels?.[idx] ?? coachLabels?.[idx] ?? String(idx + 1),
+      avgPct: b.cCnts[idx] > 0 ? Math.round(sum / b.cCnts[idx]) : 0,
+    }));
+  };
+
   const dowLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const byDayOfWeek = [0, 1, 2, 3, 4, 5, 6].map((d) => {
     const b = dowBuckets.get(d);
@@ -1811,6 +1830,7 @@ export async function getCorridorCrowdingHistory({
       label: dowLabels[d],
       avgPct: b && b.samples > 0 ? Math.round(b.sumPct / b.samples) : 0,
       sampleCount: b?.samples ?? 0,
+      coaches: buildBucketCoaches(b),
     };
   });
 
@@ -1821,6 +1841,7 @@ export async function getCorridorCrowdingHistory({
       label: ym,
       avgPct: b.samples > 0 ? Math.round(b.sumPct / b.samples) : 0,
       sampleCount: b.samples,
+      coaches: buildBucketCoaches(b),
     }));
 
   return {
@@ -1983,8 +2004,12 @@ export async function getStationCrowdingDetail({
         const dows = DAY_KEY_TO_DOWS[dg];
         if (!dows || !Number.isFinite(pct) || s15 < 20 || s15 > 95) continue;
 
-        // Month breakdown (from monthSource, respects dow & timeBand)
-        if (src === monthSource && /^\d{4}-\d{2}$/.test(pk)) {
+        // Month breakdown (from monthSource, respects dow, timeBand & optional year filter)
+        if (
+          src === monthSource &&
+          /^\d{4}-\d{2}$/.test(pk) &&
+          (month.length === 4 ? pk.startsWith(`${month}-`) : true)
+        ) {
           if (
             matchesSlot15mTimeBand(s15, timeBand) &&
             dows.some((d) => matchesStationDowFilter(d, dow))
@@ -1997,7 +2022,12 @@ export async function getStationCrowdingDetail({
         }
 
         if (src !== activeCurveSource) continue;
-        if (month !== "all" && pk !== month) continue;
+        if (
+          month !== "all" &&
+          (month.length === 4 ? !pk.startsWith(`${month}-`) : pk !== month)
+        ) {
+          continue;
+        }
 
         // Day-of-week breakdown (respects month & timeBand)
         if (matchesSlot15mTimeBand(s15, timeBand)) {

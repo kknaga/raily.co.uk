@@ -1,357 +1,347 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type {
   CorridorHistoryResult,
+  StationCrowdingDetailResult,
   StationCrowdingSnapshot,
 } from "@/lib/queries/crowding";
 import { TrainSilhouette } from "./CarriageStrip";
+import { TrainGlyph } from "./CrowdingGlyphs";
 import {
   formatMinutesHm,
   HourlyCrowdingScrubber,
   type CrowdingTimeBar,
 } from "./HourlyCrowdingScrubber";
 import { StationCrowdingPanel } from "./StationCrowdingPanel";
-
-const DOW_OPTIONS = [
-  { id: "all", label: "All days" },
-  { id: "weekday", label: "Weekdays" },
-  { id: "0", label: "Monday" },
-  { id: "1", label: "Tuesday" },
-  { id: "2", label: "Wednesday" },
-  { id: "3", label: "Thursday" },
-  { id: "4", label: "Friday" },
-  { id: "5", label: "Saturday" },
-  { id: "6", label: "Sunday" },
-];
-
-function formatMonthLabel(ym: string): string {
-  const match = /^(\d{4})-(\d{2})$/.exec(ym);
-  if (!match) return ym;
-  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
-  return new Intl.DateTimeFormat("en-GB", {
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(dt);
-}
-
-interface SlotBarEntry extends CrowdingTimeBar {
-  coaches: Array<{ coachNumber: string; avgPct: number }>;
-}
+import {
+  CHART_VIEW_OPTIONS,
+  DOW_FILTER_OPTIONS,
+  INLINE_SELECT_CLASS,
+  TIME_BAND_FILTER_OPTIONS,
+  type CrowdingChartView,
+  extractAvailableYears,
+  formatMonthTickLabel,
+  formatYearMonthLabel,
+} from "./crowdingChartHelpers";
 
 export function CorridorCrowdingHistory({
   initialData,
   liveOriginStation,
   liveDestStation,
+  initialOriginDetail = null,
+  initialDestDetail = null,
 }: {
   initialData: CorridorHistoryResult;
   liveOriginStation?: StationCrowdingSnapshot;
   liveDestStation?: StationCrowdingSnapshot;
+  initialOriginDetail?: StationCrowdingDetailResult | null;
+  initialDestDetail?: StationCrowdingDetailResult | null;
 }) {
-  const [data, setData] = useState<CorridorHistoryResult>(initialData);
+  const [data, setData] = useState(initialData);
+  const [view, setView] = useState<CrowdingChartView>("day");
   const [dow, setDow] = useState(initialData.filters.dow);
-  const [month, setMonth] = useState(initialData.filters.month);
-  const [showAllMonths, setShowAllMonths] = useState(false);
+  const [timeBand, setTimeBand] = useState(initialData.filters.timeBand);
+  const [year, setYear] = useState(initialData.filters.month);
   const [loading, setLoading] = useState(false);
+  const [selection, setSelection] = useState<{
+    view: CrowdingChartView;
+    slot: number | null;
+  }>({ view: "day", slot: null });
+  const reqSeqRef = useRef(0);
 
-  const originSnapshot = liveOriginStation ?? data.originStation;
-  const destSnapshot = liveDestStation ?? data.destStation;
-
-  const slotEntries = useMemo<SlotBarEntry[]>(() => {
-    return data.byTimeOfDay
-      .filter((s) => s.slot30m >= 10 && s.slot30m <= 47)
-      .sort((a, b) => a.slot30m - b.slot30m)
-      .map((s) => ({
-        slot: s.slot30m,
-        minuteOfDay: s.slot30m * 30,
-        label: s.label,
-        avgPct: s.avgPct,
-        sampleCount: s.sampleCount,
-        coaches: s.coaches,
-      }));
-  }, [data.byTimeOfDay]);
-
-  const [selectedSlot, setSelectedSlot] = useState<number | null>(() => {
-    if (slotEntries.length === 0) return null;
-    const peak = slotEntries.reduce(
-      (best, cur) => (cur.avgPct > best.avgPct ? cur : best),
-      slotEntries[0],
-    );
-    return peak.slot;
-  });
-
-  const activeSlotEntry =
-    slotEntries.find((h) => h.slot === selectedSlot) ??
-    slotEntries[0] ??
-    null;
-
-  async function applyFilters(next: { dow?: string; month?: string }) {
-    const nextDow = next.dow ?? dow;
-    const nextMonth = next.month ?? month;
+  async function applyFilters(
+    nextDow: string,
+    nextTimeBand: string,
+    nextYear: string,
+  ) {
+    const seq = ++reqSeqRef.current;
     setDow(nextDow);
-    setMonth(nextMonth);
+    setTimeBand(nextTimeBand);
+    setYear(nextYear);
     setLoading(true);
     try {
       const sp = new URLSearchParams({
         from: data.from.code,
         to: data.to.code,
         dow: nextDow,
-        timeBand: "all",
-        month: nextMonth,
+        timeBand: nextTimeBand,
+        month: nextYear,
       });
       const res = await fetch(`/api/commute/crowding/history?${sp.toString()}`);
-      if (res.ok) {
+      if (res.ok && seq === reqSeqRef.current) {
         const json = (await res.json()) as CorridorHistoryResult;
         setData(json);
       }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        setLoading(false);
+      }
     }
   }
 
-  const hasTrainHistory = data.totalSamples > 0;
+  const availableYears = useMemo(
+    () => extractAvailableYears(data.availableMonths),
+    [data.availableMonths],
+  );
+
+  const items: CrowdingTimeBar[] = useMemo(() => {
+    if (view === "day") {
+      return data.byTimeOfDay.map((b) => {
+        const minuteOfDay = b.slot30m * 30;
+        return {
+          slot: b.slot30m,
+          minuteOfDay,
+          label: b.label,
+          rangeLabel: `${b.label}–${formatMinutesHm(minuteOfDay + 30)}`,
+          avgPct: b.avgPct,
+          sampleCount: b.sampleCount,
+        };
+      });
+    }
+
+    if (view === "week") {
+      const hasSamples = data.byDayOfWeek.some((d) => d.sampleCount > 0);
+      if (!hasSamples) return [];
+      return data.byDayOfWeek.map((d) => ({
+        slot: d.dow,
+        minuteOfDay: d.dow * 60,
+        label: d.label,
+        rangeLabel: d.label,
+        tickLabel: d.label,
+        avgPct: d.avgPct,
+        sampleCount: d.sampleCount,
+      }));
+    }
+
+    const months = data.byMonth;
+    if (months.length === 0) return [];
+    const distinctYears = new Set(months.map((m) => m.yearMonth.slice(0, 4)));
+    const singleYear = distinctYears.size <= 1;
+    return months.map((m, idx) => ({
+      slot: idx,
+      minuteOfDay: idx * 60,
+      label: formatYearMonthLabel(m.yearMonth, false),
+      rangeLabel: formatYearMonthLabel(m.yearMonth, false),
+      tickLabel: formatMonthTickLabel(m.yearMonth, idx, months.length, singleYear),
+      avgPct: m.avgPct,
+      sampleCount: m.sampleCount,
+    }));
+  }, [data.byDayOfWeek, data.byMonth, data.byTimeOfDay, view]);
+
+  const activeItem = useMemo(() => {
+    if (items.length === 0) return null;
+    if (selection.view === view && selection.slot != null) {
+      const match = items.find((i) => i.slot === selection.slot);
+      if (match) return match;
+    }
+    return items.reduce(
+      (best, cur) => (cur.avgPct > best.avgPct ? cur : best),
+      items[0],
+    );
+  }, [items, selection, view]);
+
+  // Linked per-carriage breakdown for the active Day slot / Week day / Year month
+  const activeCoaches = useMemo(() => {
+    if (!activeItem) return data.carriages;
+    if (view === "day") {
+      const match = data.byTimeOfDay.find((b) => b.slot30m === activeItem.slot);
+      return match?.coaches.length ? match.coaches : data.carriages;
+    }
+    if (view === "week") {
+      const match = data.byDayOfWeek.find((d) => d.dow === activeItem.slot);
+      return match?.coaches.length ? match.coaches : data.carriages;
+    }
+    const match = data.byMonth[activeItem.slot];
+    return match?.coaches.length ? match.coaches : data.carriages;
+  }, [activeItem, data.byDayOfWeek, data.byMonth, data.byTimeOfDay, data.carriages, view]);
+
+  const originSnap = liveOriginStation ?? data.originStation;
+  const destSnap = liveDestStation ?? data.destStation;
   const hasOriginStation =
-    originSnapshot.quarterHourCurve.length > 0 ||
-    originSnapshot.hourlyCurve.length > 0;
+    (initialOriginDetail?.byTimeOfDay.length ?? 0) > 0 ||
+    originSnap.quarterHourCurve.length > 0 ||
+    originSnap.hourlyCurve.length > 0;
   const hasDestStation =
-    destSnapshot.quarterHourCurve.length > 0 ||
-    destSnapshot.hourlyCurve.length > 0;
-
-  if (!hasTrainHistory && !hasOriginStation && !hasDestStation) {
-    return null;
-  }
-
-  const linkedCoaches =
-    activeSlotEntry && activeSlotEntry.coaches.length > 0
-      ? activeSlotEntry.coaches.map((c) => ({
-          coachNumber: c.coachNumber,
-          loadingPct: c.avgPct,
-        }))
-      : data.carriages.map((c) => ({
-          coachNumber: c.coachNumber,
-          loadingPct: c.avgPct,
-        }));
-
-  const linkedOverallPct =
-    activeSlotEntry?.avgPct ?? data.overallAvgPct ?? null;
-
-  const displayedMonths =
-    showAllMonths || data.byMonth.length <= 12
-      ? data.byMonth
-      : data.byMonth.slice(-12);
+    (initialDestDetail?.byTimeOfDay.length ?? 0) > 0 ||
+    destSnap.quarterHourCurve.length > 0 ||
+    destSnap.hourlyCurve.length > 0;
 
   return (
     <section
-      aria-label="Historical crowding"
+      aria-label="Typical train and station crowding"
       className="space-y-8 border-t border-[var(--border-subtle)] pt-8"
     >
-      {/* Header + minimal filters */}
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <div>
-          <h2 className="font-serif text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Historical crowding
-          </h2>
-          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            {hasTrainHistory
-              ? `${data.totalSamples.toLocaleString()} departures from ${data.from.name}${
-                  data.overallAvgPct != null ? ` · Mean ${data.overallAvgPct}%` : ""
-                }`
-              : "Typical station demand"}
-            {loading ? " · Updating…" : ""}
-          </p>
+      {/* Unified switchable Train Crowding chart (Day | Week | Year) */}
+      <div className="space-y-3">
+        <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TrainGlyph className="h-3.5 w-6 shrink-0 text-[var(--text-primary)]" />
+            <h2 className="font-serif text-base font-semibold tracking-tight text-[var(--text-primary)]">
+              Train crowding
+            </h2>
+            {data.totalSamples > 0 ? (
+              <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                · {data.totalSamples.toLocaleString()} runs
+              </span>
+            ) : null}
+          </div>
+
+          <div
+            role="group"
+            aria-label="Train crowding timescale"
+            className="inline-flex shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+          >
+            {CHART_VIEW_OPTIONS.map((opt) => {
+              const active = view === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setView(opt.id)}
+                  aria-pressed={active}
+                  className={`cursor-pointer rounded-[2px] px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    active
+                      ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {hasTrainHistory ? (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <select
-              aria-label="Day of week"
-              value={dow}
-              onChange={(e) => void applyFilters({ dow: e.target.value })}
-              className="min-h-9 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] sm:min-h-8"
-            >
-              {DOW_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+        {/* Inline controls + live readout */}
+        <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+          <p
+            aria-live="polite"
+            className={`font-mono text-xs tabular-nums text-[var(--text-primary)] transition-opacity ${
+              loading ? "opacity-50" : "opacity-100"
+            }`}
+          >
+            {activeItem ? (
+              <>
+                <span className="text-[var(--text-muted)]">
+                  {activeItem.rangeLabel ?? activeItem.label}
+                </span>
+                {" · "}
+                <span className="font-semibold">{activeItem.avgPct}%</span>
+              </>
+            ) : (
+              <span className="text-[var(--text-muted)]">No readings</span>
+            )}
+          </p>
 
-            {data.availableMonths.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {view !== "week" ? (
               <select
-                aria-label="Month"
-                value={month}
-                onChange={(e) => void applyFilters({ month: e.target.value })}
-                className="min-h-9 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] sm:min-h-8"
+                aria-label="Filter train crowding by day of week"
+                value={dow}
+                onChange={(e) =>
+                  void applyFilters(e.target.value, timeBand, year)
+                }
+                className={INLINE_SELECT_CLASS}
               >
-                <option value="all">All months</option>
-                {data.availableMonths.map((m) => (
-                  <option key={m} value={m}>
-                    {formatMonthLabel(m)}
+                {DOW_FILTER_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+
+            {view !== "day" ? (
+              <select
+                aria-label="Filter train crowding by time of day"
+                value={timeBand}
+                onChange={(e) =>
+                  void applyFilters(dow, e.target.value, year)
+                }
+                className={INLINE_SELECT_CLASS}
+              >
+                {TIME_BAND_FILTER_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+
+            {availableYears.length > 0 ? (
+              <select
+                aria-label="Filter train crowding by year"
+                value={year}
+                onChange={(e) =>
+                  void applyFilters(dow, timeBand, e.target.value)
+                }
+                className={INLINE_SELECT_CLASS}
+              >
+                <option value="all">All years</option>
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
                   </option>
                 ))}
               </select>
             ) : null}
           </div>
-        ) : null}
+        </div>
+
+        {items.length > 0 ? (
+          <>
+            <HourlyCrowdingScrubber
+              hideHeader
+              items={items}
+              stepMinutes={30}
+              selectedSlot={activeItem?.slot ?? null}
+              onSelectSlot={(slot) => setSelection({ view, slot })}
+              ariaLabel={`Train crowding ${view} chart`}
+            />
+
+            {(activeCoaches.length > 0 || activeItem != null) ? (
+              <div className="pt-1">
+                <TrainSilhouette
+                  coaches={activeCoaches.map((c) => ({
+                    coachNumber: c.coachNumber,
+                    loadingPct: c.avgPct,
+                  }))}
+                  overallPct={activeItem?.avgPct ?? data.overallAvgPct}
+                  carriageCount={activeCoaches.length || null}
+                  isTypical
+                />
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className="flex h-28 items-center justify-center border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
+            No historical train runs recorded for this filter.
+          </div>
+        )}
       </div>
 
-      {/* Interactive 30-min Slot Scrubber + Linked Historical Train Silhouette */}
-      {slotEntries.length > 0 ? (
-        <div className="space-y-6">
-          <HourlyCrowdingScrubber
-            title="By time of day"
-            items={slotEntries}
-            stepMinutes={30}
-            selectedSlot={activeSlotEntry?.slot ?? null}
-            onSelectSlot={setSelectedSlot}
-          />
-
-          {linkedCoaches.length > 0 || linkedOverallPct != null ? (
-            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-              {activeSlotEntry ? (
-                <p className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                  {activeSlotEntry.label}–
-                  {formatMinutesHm(activeSlotEntry.minuteOfDay + 30)}
-                </p>
-              ) : null}
-
-              <TrainSilhouette
-                coaches={
-                  activeSlotEntry && activeSlotEntry.coaches.length > 0
-                    ? activeSlotEntry.coaches.map((c) => ({
-                        coachNumber: c.coachNumber,
-                        loadingPct: c.avgPct,
-                      }))
-                    : []
-                }
-                overallPct={linkedOverallPct}
-                carriageCount={
-                  data.carriages.length > 0 ? data.carriages.length : null
-                }
-                isTypical
-                size="sm"
-              />
-            </div>
+      {/* Distinct Station Crowding area charts (aligned side by side) */}
+      {(hasOriginStation || hasDestStation) ? (
+        <div className="grid items-stretch gap-8 border-t border-[var(--border-subtle)] pt-8 md:grid-cols-2">
+          {hasOriginStation ? (
+            <StationCrowdingPanel
+              initialSnapshot={originSnap}
+              initialDetail={initialOriginDetail}
+              code={data.from.code}
+              name={data.from.name}
+              focusMinuteOfDay={originSnap.atTrainMinuteOfDay}
+            />
           ) : null}
-        </div>
-      ) : null}
-
-      {/* Horizontal Bar Charts: Day of Week & Month */}
-      {hasTrainHistory ? (
-        <div className="grid gap-8 border-t border-[var(--border-subtle)] pt-6 md:grid-cols-2">
-          <div className="space-y-3">
-            <h3 className="text-sm font-medium text-[var(--text-primary)]">
-              By day of week
-            </h3>
-            <div className="space-y-1">
-              {data.byDayOfWeek.map((d) => {
-                const isSelected = dow === String(d.dow);
-                const pct = Math.max(0, Math.min(100, d.avgPct));
-                return (
-                  <button
-                    key={d.dow}
-                    type="button"
-                    onClick={() =>
-                      void applyFilters({
-                        dow: isSelected ? "all" : String(d.dow),
-                      })
-                    }
-                    className="flex min-h-9 w-full items-center gap-3 py-1 text-left text-xs transition-opacity hover:opacity-80 sm:min-h-7 sm:py-0.5"
-                  >
-                    <span
-                      className={`w-9 shrink-0 ${
-                        isSelected
-                          ? "font-semibold text-[var(--text-primary)]"
-                          : "text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {d.label}
-                    </span>
-                    <div className="h-2.5 flex-1 overflow-hidden rounded-[2px] bg-[var(--train-track)]">
-                      {d.sampleCount > 0 ? (
-                        <div
-                          className={`h-full rounded-[2px] ${
-                            dow === "all" || isSelected
-                              ? "bg-[var(--train-ink)]"
-                              : "bg-[var(--train-ink)]/35"
-                          }`}
-                          style={{
-                            width: pct === 0 ? "0%" : `${Math.max(3, pct)}%`,
-                          }}
-                        />
-                      ) : null}
-                    </div>
-                    <span className="w-10 shrink-0 text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-                      {d.sampleCount > 0 ? `${d.avgPct}%` : "-"}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-sm font-medium text-[var(--text-primary)]">
-                By month
-              </h3>
-              {data.byMonth.length > 12 ? (
-                <button
-                  type="button"
-                  onClick={() => setShowAllMonths((v) => !v)}
-                  className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                >
-                  {showAllMonths
-                    ? "Latest 12"
-                    : `Show all ${data.byMonth.length}`}
-                </button>
-              ) : null}
-            </div>
-            <div className="space-y-2">
-              {displayedMonths.map((m) => {
-                const pct = Math.max(0, Math.min(100, m.avgPct));
-                return (
-                  <div
-                    key={m.yearMonth}
-                    className="flex items-center gap-3 text-xs"
-                  >
-                    <span className="w-20 shrink-0 text-[var(--text-muted)]">
-                      {formatMonthLabel(m.yearMonth)}
-                    </span>
-                    <div className="h-2.5 flex-1 overflow-hidden rounded-[2px] bg-[var(--train-track)]">
-                      <div
-                        className="h-full rounded-[2px] bg-[var(--train-ink)]"
-                        style={{
-                          width: pct === 0 ? "0%" : `${Math.max(3, pct)}%`,
-                        }}
-                      />
-                    </div>
-                    <span className="w-10 shrink-0 text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-                      {m.avgPct}%
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Station Crowding Panels (synced to train time + progressive disclosure breakdown) */}
-      {hasOriginStation || hasDestStation ? (
-        <div className="grid items-start gap-8 border-t border-[var(--border-subtle)] pt-6 md:grid-cols-2">
-          {[originSnapshot, destSnapshot].map((st) =>
-            st.quarterHourCurve.length > 0 || st.hourlyCurve.length > 0 ? (
-              <StationCrowdingPanel
-                key={st.code}
-                initialSnapshot={st}
-                code={st.code}
-                name={st.name}
-                focusMinuteOfDay={st.atTrainMinuteOfDay}
-              />
-            ) : null,
-          )}
+          {hasDestStation ? (
+            <StationCrowdingPanel
+              initialSnapshot={destSnap}
+              initialDetail={initialDestDetail}
+              code={data.to.code}
+              name={data.to.name}
+              focusMinuteOfDay={destSnap.atTrainMinuteOfDay}
+            />
+          ) : null}
         </div>
       ) : null}
     </section>

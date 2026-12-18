@@ -10,6 +10,7 @@ import type {
 } from "@/lib/queries/crowding";
 import { TrainCrowdingRow } from "./CarriageStrip";
 import { CorridorCrowdingHistory } from "./CorridorCrowdingHistory";
+import { StationGlyph, TrainGlyph } from "./CrowdingGlyphs";
 import { StationCrowdingPanel } from "./StationCrowdingPanel";
 import { TimeScrubber, type TimeSelection } from "./TimeScrubber";
 
@@ -18,6 +19,8 @@ type LiveCrowdingData = CorridorLiveCrowdingResult | StationLiveCrowdingResult;
 export function CorridorCrowdingExplorer({
   initialLive,
   initialHistory,
+  initialOriginDetail = null,
+  initialDestDetail = null,
   initialStationDetail = null,
   showDestination = false,
   initialAtTime,
@@ -25,6 +28,8 @@ export function CorridorCrowdingExplorer({
 }: {
   initialLive: LiveCrowdingData;
   initialHistory: CorridorHistoryResult | null;
+  initialOriginDetail?: StationCrowdingDetailResult | null;
+  initialDestDetail?: StationCrowdingDetailResult | null;
   initialStationDetail?: StationCrowdingDetailResult | null;
   showDestination?: boolean;
   initialAtTime?: string | null;
@@ -120,10 +125,20 @@ export function CorridorCrowdingExplorer({
         />
 
         {stationContextParts.length > 0 ? (
-          <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-            Station{refTimeLabel ? ` at ${refTimeLabel}` : ""}:{" "}
-            {stationContextParts.join(" · ")}
+          <p className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+            <StationGlyph className="h-3 w-3.5 shrink-0" />
+            <span>
+              Station{refTimeLabel ? ` at ${refTimeLabel}` : ""}:{" "}
+              {stationContextParts.join(" · ")}
+            </span>
           </p>
+        ) : null}
+
+        {!isCorridor ? (
+          <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
+            <TrainGlyph className="h-3 w-4 shrink-0" />
+            <span>Departing trains</span>
+          </div>
         ) : null}
 
         {visibleServices.length > 0 ? (
@@ -173,6 +188,8 @@ export function CorridorCrowdingExplorer({
           initialData={initialHistory}
           liveOriginStation={live.originStation}
           liveDestStation={live.destStation}
+          initialOriginDetail={initialOriginDetail}
+          initialDestDetail={initialDestDetail}
         />
       ) : null}
 
