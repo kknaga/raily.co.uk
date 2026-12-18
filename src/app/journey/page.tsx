@@ -6,7 +6,7 @@ import {
   CollapsibleJourneyFinder,
   JourneyFinderForm,
 } from "@/components/HomeFinderHero";
-import { CorridorCrowdingExplorer } from "@/components/CorridorCrowdingExplorer";
+import { CorridorLivePicker } from "@/components/CorridorLivePicker";
 import { JourneyServicesExplorer } from "@/components/JourneyServicesExplorer";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
@@ -14,7 +14,7 @@ import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { formatDuration } from "@/lib/format";
-import { getCorridorLiveCrowding } from "@/lib/queries/crowding";
+import { getCorridorLiveOnlyTrips } from "@/lib/queries/live-trips";
 import { getJourneyLookup } from "@/lib/queries/journey";
 import { parseTimeWindow, type TimeWindow } from "@/lib/queries/leaderboards";
 import { parseDateParam } from "@/lib/rail/cadence";
@@ -116,7 +116,7 @@ export default async function JourneyPage({
             window: isWindowMode ? window : undefined,
             mode: isWindowMode ? "window" : "day",
           }),
-          getCorridorLiveCrowding({
+          getCorridorLiveOnlyTrips({
             fromQuery: rawFrom,
             toQuery: rawTo,
             date: validDate ?? undefined,
@@ -248,9 +248,12 @@ export default async function JourneyPage({
             </div>
           </div>
 
-          {/* Crowding First: Live Trains, All-Carriage Strips, Time Scrubber & Historical Crowding */}
+          {/* Live Trips & Carriage View */}
           {liveCrowding ? (
-            <CorridorCrowdingExplorer initialLive={liveCrowding} />
+            <CorridorLivePicker
+              initialCorridor={liveCrowding}
+              initialDate={validDate ?? null}
+            />
           ) : null}
 
           <AdSlot id="journey-mid" placement="mid" />

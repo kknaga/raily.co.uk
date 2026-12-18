@@ -1,0 +1,538 @@
+"use client";
+
+import Link from "next/link";
+import { formatTimeHm } from "@/lib/format";
+import type {
+  LiveCoachReading,
+  LiveTripLocation,
+  LiveTripSnapshot,
+} from "@/lib/queries/live-trips";
+import { SaveTripButton } from "./SaveTripButton";
+
+export function formatRelativeUpdated(
+  iso: string | null | undefined,
+  nowMs?: number,
+): string | null {
+  if (!iso) return null;
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return null;
+  const ref = nowMs ?? Date.now();
+  const diffSec = Math.max(0, Math.round((ref - ts) / 1000));
+  if (diffSec < 45) return "Updated just now";
+  const diffMin = Math.round(diffSec / 60);
+  if (diffMin < 60) return `Updated ${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  return `Updated ${diffHr}h ago`;
+}
+
+function getCapacityTone(pct: number): {
+  barVar: string;
+  textVar: string;
+  label: string;
+} {
+  if (pct < 50) {
+    return {
+      barVar: "var(--crowd-quiet)",
+      textVar: "var(--crowd-quiet)",
+      label: "Seats free",
+    };
+  }
+  if (pct < 75) {
+    return {
+      barVar: "var(--crowd-moderate)",
+      textVar: "var(--crowd-moderate)",
+      label: "Moderate",
+    };
+  }
+  if (pct < 90) {
+    return {
+      barVar: "var(--crowd-busy)",
+      textVar: "var(--crowd-busy)",
+      label: "Busy",
+    };
+  }
+  return {
+    barVar: "var(--crowd-very-busy)",
+    textVar: "var(--crowd-very-busy)",
+    label: "Very crowded",
+  };
+}
+
+function formatLocationText(loc: LiveTripLocation | null): string | null {
+  if (!loc) return null;
+  return loc.state === "at"
+    ? `At ${loc.stationName}`
+    : `Left ${loc.stationName}`;
+}
+
+function formatMinutesUntilDep(
+  depIso: string | null,
+  nowMs?: number,
+): string | null {
+  if (!depIso) return null;
+  const ts = Date.parse(depIso);
+  if (Number.isNaN(ts)) return null;
+  const ref = nowMs ?? Date.now();
+  const diffMin = Math.round((ts - ref) / 60_000);
+  if (diffMin <= 0 || diffMin > 120) return null;
+  return `in ${diffMin}m`;
+}
+
+function LiveLocationFooter({
+  location,
+  updatedAt,
+  nowMs,
+}: {
+  location: LiveTripLocation | null;
+  updatedAt: string | null;
+  nowMs?: number;
+}) {
+  const locText = formatLocationText(location);
+  const updatedText = formatRelativeUpdated(updatedAt, nowMs);
+  if (!locText && !updatedText) return null;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      {locText ? (
+        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--live-ink)]">
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--live-ink)]"
+            aria-hidden="true"
+          />
+          <span>{locText}</span>
+        </span>
+      ) : (
+        <span />
+      )}
+      {updatedText ? (
+        <span className="font-mono tabular-nums text-[var(--text-muted)]">
+          {updatedText}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Distinct, easy-to-scan LIVE-ONLY train view:
+ * - Per-carriage diagram (no overall number) when carriage sensors are present
+ * - Unified whole-train capacity bar when only train-level sensors exist
+ * - Clean status strip (Scheduled, Running without sensor, Cancelled, Completed, Not running)
+ */
+export function LiveTrainView({
+  trip,
+  nowMs,
+  size = "md",
+}: {
+  trip: LiveTripSnapshot;
+  nowMs?: number;
+  size?: "sm" | "md";
+}) {
+  const isCompact = size === "sm";
+
+  // 1. Live Per-Carriage View (NO overall percentage number)
+  if (trip.status === "live" && trip.liveCoaches.length > 0) {
+    const coaches = trip.liveCoaches;
+    const minPct = Math.min(...coaches.map((c) => c.loadingPct));
+    const maxPct = Math.max(...coaches.map((c) => c.loadingPct));
+    const showQuietest = coaches.length > 1 && maxPct - minPct >= 10;
+    const quietest = showQuietest
+      ? coaches.find((c) => c.loadingPct === minPct) ?? null
+      : null;
+
+    const isWide = coaches.length > 10;
+    const gridStyle = {
+      gridTemplateColumns: isWide
+        ? `repeat(${coaches.length}, minmax(34px, 1fr))`
+        : `repeat(${coaches.length}, minmax(0, 1fr))`,
+    };
+    const carHeight = isCompact ? "h-11 sm:h-12" : "h-14 sm:h-16";
+
+    const trainBody = (
+      <div className={isWide ? "min-w-max space-y-1.5" : "w-full space-y-1.5"}>
+        <div className="flex items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
+          <span>← Front</span>
+          {quietest ? (
+            <span className="font-sans text-[11px] font-medium text-[var(--crowd-quiet)]">
+              Quietest: Coach {quietest.coachNumber}
+            </span>
+          ) : null}
+          <span>Rear →</span>
+        </div>
+
+        {/* Coach labels */}
+        <div className="grid gap-1" style={gridStyle}>
+          {coaches.map((c: LiveCoachReading, idx: number) => {
+            const isFirstClass =
+              c.coachClass && c.coachClass.toLowerCase().includes("first");
+            return (
+              <span
+                key={`lbl-${c.coachNumber}-${idx}`}
+                className="truncate text-center font-mono text-[10px] leading-none text-[var(--text-muted)]"
+              >
+                {c.coachNumber}
+                {isFirstClass ? " · 1st" : ""}
+              </span>
+            );
+          })}
+        </div>
+
+        {/* Segmented carriage capacity bars on track */}
+        <div className="relative pb-[3px]">
+          <div className="grid items-end gap-1" style={gridStyle}>
+            {coaches.map((c: LiveCoachReading, idx: number) => {
+              const clamped = Math.max(0, Math.min(100, c.loadingPct));
+              const tone = getCapacityTone(clamped);
+              const isQuietestCell =
+                showQuietest && c.loadingPct === minPct;
+              const isFirst = idx === 0;
+              const isLast = idx === coaches.length - 1 && coaches.length > 1;
+              const shapeClass = isFirst
+                ? "rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[3px] rounded-br-[3px]"
+                : isLast
+                  ? "rounded-tr-[10px] rounded-br-[3px] rounded-tl-[3px] rounded-bl-[3px]"
+                  : "rounded-[3px]";
+
+              return (
+                <div
+                  key={`car-${c.coachNumber}-${idx}`}
+                  className="relative min-w-0"
+                  title={`Coach ${c.coachNumber}: ${clamped}% (${tone.label})`}
+                >
+                  <div
+                    className={`relative flex w-full items-end overflow-hidden border-[1.5px] bg-[var(--bg-page)] ${shapeClass} ${carHeight} ${
+                      isQuietestCell
+                        ? "border-[var(--crowd-quiet)] ring-1 ring-[var(--crowd-quiet)]/35"
+                        : "border-[var(--train-border)]"
+                    }`}
+                  >
+                    <div
+                      className="w-full transition-[height] duration-300"
+                      style={{
+                        height:
+                          clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
+                        backgroundColor: tone.barVar,
+                      }}
+                    />
+                  </div>
+                  {idx < coaches.length - 1 ? (
+                    <span
+                      className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--train-border)]"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/35"
+            aria-hidden="true"
+          />
+        </div>
+
+        {/* Exact % under each coach */}
+        <div className="grid gap-1 pt-0.5" style={gridStyle}>
+          {coaches.map((c: LiveCoachReading, idx: number) => {
+            const clamped = Math.max(0, Math.min(100, c.loadingPct));
+            const isQuietestCell = showQuietest && c.loadingPct === minPct;
+            return (
+              <span
+                key={`pct-${c.coachNumber}-${idx}`}
+                className={`text-center font-mono text-xs font-semibold leading-none tabular-nums ${
+                  isQuietestCell
+                    ? "text-[var(--crowd-quiet)]"
+                    : "text-[var(--text-primary)]"
+                }`}
+              >
+                {clamped}%
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    );
+
+    return (
+      <div className="space-y-2.5">
+        <div aria-label={`Live crowding across ${coaches.length} carriages`}>
+          {isWide ? (
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={`Live crowding across ${coaches.length} carriages`}
+              className="no-scrollbar overflow-x-auto pb-1"
+            >
+              {trainBody}
+            </div>
+          ) : (
+            trainBody
+          )}
+        </div>
+        <LiveLocationFooter
+          location={trip.currentLocation}
+          updatedAt={trip.liveUpdatedAt}
+          nowMs={nowMs}
+        />
+      </div>
+    );
+  }
+
+  // 2. Live Whole-Train View (visually distinct unified train body when per-carriage isn't supported)
+  if (trip.status === "live" && trip.liveWholeTrainPct != null) {
+    const pct = Math.max(0, Math.min(100, trip.liveWholeTrainPct));
+    const tone = getCapacityTone(pct);
+    const barHeight = isCompact ? "h-9" : "h-11";
+
+    return (
+      <div className="space-y-2.5">
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2 text-xs">
+            <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              Whole train{trip.carriageCount ? ` · ${trip.carriageCount} coaches` : ""}
+            </span>
+            <span className="flex items-baseline gap-2 font-mono tabular-nums">
+              <span className="text-sm font-semibold text-[var(--text-primary)]">
+                {pct}%
+              </span>
+              <span
+                className="font-sans text-xs font-medium"
+                style={{ color: tone.textVar }}
+              >
+                {tone.label}
+              </span>
+            </span>
+          </div>
+
+          <div
+            className="relative pb-[3px]"
+            role="img"
+            aria-label={`Whole train ${pct}% full, ${tone.label}`}
+          >
+            <div
+              className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[18px] rounded-bl-[4px] rounded-tr-[10px] rounded-br-[4px] border-[1.5px] border-[var(--train-border)] bg-[var(--bg-page)] ${barHeight}`}
+            >
+              <div
+                className="h-full transition-[width] duration-300"
+                style={{
+                  width: pct === 0 ? "0%" : `${Math.max(4, pct)}%`,
+                  backgroundColor: tone.barVar,
+                }}
+              />
+            </div>
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/35"
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+
+        <LiveLocationFooter
+          location={trip.currentLocation}
+          updatedAt={trip.liveUpdatedAt}
+          nowMs={nowMs}
+        />
+      </div>
+    );
+  }
+
+  // 3. Non-Live Status Views (Zero fake/historical percentages)
+  const depIso = trip.actualDeparture ?? trip.scheduledDeparture;
+  const arrIso = trip.actualArrival ?? trip.scheduledArrival;
+  const depTimeText = formatTimeHm(depIso);
+  const arrTimeText = formatTimeHm(arrIso);
+  const inMin = formatMinutesUntilDep(depIso, nowMs);
+
+  let badgeLabel = "Scheduled";
+  let badgeClass =
+    "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)]";
+  let detailText =
+    depTimeText !== "-"
+      ? `Departs ${depTimeText}${inMin ? ` (${inMin})` : ""}${
+          trip.depPlatform ? ` · Plat ${trip.depPlatform}` : ""
+        }`
+      : "Scheduled today";
+
+  if (trip.status === "cancelled") {
+    badgeLabel = trip.isPartCancelled ? "Part-cancelled" : "Cancelled";
+    badgeClass =
+      "border-[var(--signal-crimson)]/40 bg-[var(--signal-crimson-tint)] text-[var(--signal-crimson)]";
+    detailText = trip.cancelReason ?? "Service cancelled";
+  } else if (trip.status === "completed") {
+    badgeLabel = "Completed";
+    badgeClass =
+      "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-muted)]";
+    detailText =
+      arrTimeText !== "-"
+        ? `Arrived ${trip.to.name} at ${arrTimeText}`
+        : `Completed at ${trip.to.name}`;
+  } else if (trip.status === "running") {
+    badgeLabel = "Running";
+    badgeClass =
+      "border-[var(--live-ink)]/40 bg-[var(--signal-green-tint)] text-[var(--live-ink)]";
+    const loc = formatLocationText(trip.currentLocation);
+    detailText = loc
+      ? `${loc} · No crowding sensor`
+      : "Live tracking · No crowding sensor";
+  } else if (trip.status === "not_running") {
+    badgeLabel = "Not running";
+    badgeClass =
+      "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-muted)]";
+    detailText = `No ${trip.depTimeHm} run scheduled today`;
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-dashed border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-2.5 text-xs">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-semibold ${badgeClass}`}
+          >
+            {trip.status === "running" ? (
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                aria-hidden="true"
+              />
+            ) : null}
+            {badgeLabel}
+          </span>
+          <span className="truncate text-[var(--text-muted)]">{detailText}</span>
+        </div>
+        {trip.carriageCount ? (
+          <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
+            {trip.carriageCount} coaches
+          </span>
+        ) : null}
+      </div>
+
+      {trip.status === "running" ? (
+        <LiveLocationFooter
+          location={trip.currentLocation}
+          updatedAt={trip.currentLocation?.timeIso ?? null}
+          nowMs={nowMs}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Reusable trip row/card used on Home ("Your trips") and Corridor live trip picker.
+ */
+export function LiveTripCard({
+  trip,
+  nowMs,
+  showRouteTitle = true,
+  showSaveButton = true,
+  compact = false,
+}: {
+  trip: LiveTripSnapshot;
+  nowMs?: number;
+  showRouteTitle?: boolean;
+  showSaveButton?: boolean;
+  compact?: boolean;
+}) {
+  const depLabel =
+    formatTimeHm(trip.actualDeparture ?? trip.scheduledDeparture) !== "-"
+      ? formatTimeHm(trip.actualDeparture ?? trip.scheduledDeparture)
+      : trip.depTimeHm;
+  const arrLabel = formatTimeHm(trip.actualArrival ?? trip.scheduledArrival);
+  const isDelayed =
+    !trip.isCancelled && trip.depDelayMin != null && trip.depDelayMin > 1;
+
+  const tripId = trip.rid ?? trip.uid;
+  const tripHref = `/train/${encodeURIComponent(tripId)}?from=${encodeURIComponent(trip.from.code)}&to=${encodeURIComponent(trip.to.code)}`;
+  const historyHref = `${tripHref}&tab=history`;
+
+  return (
+    <article className="space-y-3 py-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 space-y-0.5">
+          {showRouteTitle ? (
+            <p className="truncate font-serif text-base font-semibold text-[var(--text-primary)]">
+              <Link href={tripHref} className="hover:underline">
+                {trip.from.name} → {trip.to.name}
+              </Link>
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
+            <Link
+              href={tripHref}
+              className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)] hover:underline"
+            >
+              {depLabel}
+            </Link>
+            {isDelayed ? (
+              <span className="font-mono text-xs font-medium tabular-nums text-[var(--signal-amber)]">
+                +{trip.depDelayMin}m
+              </span>
+            ) : null}
+            {arrLabel !== "-" ? (
+              <span className="font-mono tabular-nums text-[var(--text-muted)]">
+                → {arrLabel}
+              </span>
+            ) : null}
+            {trip.depPlatform ? (
+              <span className="font-mono text-[var(--text-muted)]">
+                Plat {trip.depPlatform}
+              </span>
+            ) : null}
+            {trip.operatorShortName ? (
+              <span className="text-[var(--text-muted)]">
+                {trip.operatorShortName}
+              </span>
+            ) : null}
+            {trip.trainDestName &&
+            trip.trainDestName.toLowerCase() !== trip.to.name.toLowerCase() ? (
+              <span className="truncate text-[11px] text-[var(--text-muted)]">
+                (to {trip.trainDestName})
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {showSaveButton ? (
+            <SaveTripButton
+              compact
+              trip={{
+                uid: trip.uid,
+                depTimeHm: trip.depTimeHm,
+                fromCode: trip.from.code,
+                fromName: trip.from.name,
+                toCode: trip.to.code,
+                toName: trip.to.name,
+                tocCode: trip.tocCode,
+                operatorShortName: trip.operatorShortName,
+                trainOriginName: trip.trainOriginName,
+                trainDestName: trip.trainDestName,
+              }}
+            />
+          ) : null}
+        </div>
+      </div>
+
+      <LiveTrainView
+        trip={trip}
+        nowMs={nowMs}
+        size={compact ? "sm" : "md"}
+      />
+
+      <div className="flex items-center justify-end gap-4 text-[11px]">
+        <Link
+          href={tripHref}
+          className="text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
+        >
+          Stops &amp; live →
+        </Link>
+        <Link
+          href={historyHref}
+          className="font-medium text-[var(--text-primary)] transition-opacity hover:opacity-75 hover:underline"
+        >
+          History &amp; carriages →
+        </Link>
+      </div>
+    </article>
+  );
+}

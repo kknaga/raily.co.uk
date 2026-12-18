@@ -351,25 +351,33 @@ async function run(): Promise<void> {
     }
     try {
       const freshRes = await db.execute(sql`
-        SELECT COUNT(*)::int AS cnt, MAX(updated_at) AS last_updated
+        SELECT COUNT(*)::int AS cnt, MIN(updated_at) AS oldest_updated
         FROM crowding_network_snapshots
+        WHERE key IN (
+          'macro_cube',
+          'hourly_cube',
+          'route_cube',
+          'top_services_cube',
+          'reliability_cube',
+          'hub_operators'
+        )
       `);
       const freshRow = freshRes.rows[0] as
-        | { cnt?: number; last_updated?: Date | string | null }
+        | { cnt?: number; oldest_updated?: Date | string | null }
         | undefined;
       const cnt = Number(freshRow?.cnt ?? 0);
-      const lastUpdatedMs = freshRow?.last_updated
-        ? new Date(freshRow.last_updated).getTime()
+      const oldestMs = freshRow?.oldest_updated
+        ? new Date(freshRow.oldest_updated).getTime()
         : 0;
-      const ageMs = lastUpdatedMs > 0 ? Date.now() - lastUpdatedMs : Infinity;
-      if (cnt >= 5 && ageMs < 5 * 60 * 60 * 1000) {
+      const ageMs = oldestMs > 0 ? Date.now() - oldestMs : Infinity;
+      if (cnt >= 6 && ageMs < 5 * 60 * 60 * 1000) {
         console.log(
           `[worker] Network crowding snapshots fresh (${Math.round(ageMs / 60_000)}m old); skipping refresh.`,
         );
       } else {
         const statsRes = await refreshNetworkCrowdingStats();
         console.log(
-          `[worker] Refreshed network crowding snapshots in ${(statsRes.elapsedMs / 1000).toFixed(1)}s (${statsRes.macroRows} macro rows).`,
+          `[worker] Refreshed network crowding snapshots in ${(statsRes.elapsedMs / 1000).toFixed(1)}s (${statsRes.macroRows} macro rows, ${statsRes.topServiceRows} top services).`,
         );
       }
     } catch (err) {

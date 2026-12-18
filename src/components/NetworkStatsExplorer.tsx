@@ -3,9 +3,9 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { NetworkCrowdingStatsResult } from "@/lib/queries/stats";
+import { HourlyCrowdingScrubber } from "./HourlyCrowdingScrubber";
 import { OperatorLogo } from "./OperatorLogo";
 import { StationAreaChart } from "./StationAreaChart";
-import { TrainSilhouette } from "./TrainSilhouette";
 import {
   DOW_FILTER_OPTIONS,
   INLINE_SELECT_CLASS,
@@ -13,6 +13,13 @@ import {
   formatMonthTickLabel,
   formatYearMonthLabel,
 } from "./crowdingChartHelpers";
+
+function oneInXText(pct: number | null | undefined): string | null {
+  if (pct == null || !Number.isFinite(pct) || pct < 2 || pct > 55) return null;
+  const denom = Math.round(100 / pct);
+  if (denom < 2 || denom > 50) return null;
+  return `1 in ${denom}`;
+}
 
 export function NetworkStatsExplorer({
   initialData,
@@ -25,6 +32,7 @@ export function NetworkStatsExplorer({
   const [timeBand, setTimeBand] = useState(initialData.filters.timeBand);
   const [year, setYear] = useState(initialData.filters.year);
   const [loading, setLoading] = useState(false);
+  const [selectedHourSlot, setSelectedHourSlot] = useState<number | null>(null);
   const [selectedMonthSlot, setSelectedMonthSlot] = useState<number | null>(
     null,
   );
@@ -54,6 +62,7 @@ export function NetworkStatsExplorer({
         const json = (await res.json()) as NetworkCrowdingStatsResult;
         setData(json);
         setSelectedMonthSlot(null);
+        setSelectedHourSlot(null);
       }
     } finally {
       if (seq === reqSeqRef.current) {
@@ -61,6 +70,20 @@ export function NetworkStatsExplorer({
       }
     }
   }
+
+  const hourItems = useMemo(
+    () =>
+      data.byHour.map((h) => ({
+        slot: h.hour,
+        minuteOfDay: h.hour * 60,
+        label: h.label,
+        rangeLabel: `${h.label}–${String((h.hour + 1) % 24).padStart(2, "0")}:00`,
+        tickLabel: h.hour % 3 === 0 ? h.label : "",
+        avgPct: h.avgPct,
+        sampleCount: h.sampleCount,
+      })),
+    [data.byHour],
+  );
 
   const monthItems = useMemo(() => {
     const months = data.byMonth;
@@ -98,15 +121,18 @@ export function NetworkStatsExplorer({
     );
   }
 
-  const { headline } = data;
-  const maxDowPct = Math.max(
+  const { headline, reliability } = data;
+  const maxDowPct = Math.max(1, ...data.byDayOfWeek.map((d) => d.avgPct));
+  const maxCancelPct = Math.max(
     1,
-    ...data.byDayOfWeek.map((d) => d.avgPct),
+    ...reliability.byDayOfWeek.map((d) => d.cancelRatePct),
   );
+  const busyOneIn = oneInXText(headline.busyRatePct);
+  const drOneIn = oneInXText(reliability.dr15OrCancelPct);
 
   return (
     <div className="space-y-10">
-      {/* Inline customizable filter strip */}
+      {/* Inline Filter Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -174,7 +200,10 @@ export function NetworkStatsExplorer({
           ) : null}
         </div>
 
-        {(toc !== "all" || dow !== "all" || timeBand !== "all" || year !== "all") ? (
+        {(toc !== "all" ||
+          dow !== "all" ||
+          timeBand !== "all" ||
+          year !== "all") ? (
           <button
             type="button"
             onClick={() => void applyFilters("all", "all", "all", "all")}
@@ -185,7 +214,7 @@ export function NetworkStatsExplorer({
         ) : null}
       </div>
 
-      {/* Answer-First Headline Facts */}
+      {/* 1. 4 Journalist-Ready Headline Cards */}
       <div
         className={`grid grid-cols-2 gap-2.5 sm:grid-cols-4 transition-opacity ${
           loading ? "opacity-50" : "opacity-100"
@@ -193,25 +222,21 @@ export function NetworkStatsExplorer({
       >
         <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
           <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-            Observations
+            Crowded runs (≥70%)
           </p>
           <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[var(--text-primary)]">
-            {headline.totalSamples.toLocaleString()}
-          </p>
-        </div>
-
-        <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-            Mean load
-          </p>
-          <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[var(--text-primary)]">
-            {headline.overallAvgPct != null ? `${headline.overallAvgPct}%` : "-"}
-            {headline.busyRatePct != null ? (
-              <span className="ml-1.5 text-[11px] font-normal text-[var(--text-muted)]">
-                ({headline.busyRatePct}% busy)
+            {headline.busyRatePct != null ? `${headline.busyRatePct}%` : "-"}
+            {busyOneIn ? (
+              <span className="ml-1.5 font-sans text-[11px] font-normal text-[var(--text-muted)]">
+                ({busyOneIn})
               </span>
             ) : null}
           </p>
+          {headline.overallAvgPct != null ? (
+            <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+              Mean load: {headline.overallAvgPct}%
+            </p>
+          ) : null}
         </div>
 
         {headline.tueThuAvgPct != null && headline.monFriAvgPct != null ? (
@@ -223,50 +248,157 @@ export function NetworkStatsExplorer({
               {headline.wfhGapPct != null && headline.wfhGapPct > 0
                 ? `+${headline.wfhGapPct}%`
                 : `${headline.wfhGapPct ?? 0}%`}
-              <span className="ml-1.5 text-[11px] font-normal text-[var(--text-muted)]">
-                ({headline.tueThuAvgPct}% vs {headline.monFriAvgPct}%)
-              </span>
+            </p>
+            <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+              {headline.tueThuAvgPct}% midweek vs {headline.monFriAvgPct}%
             </p>
           </div>
         ) : null}
 
-        {headline.busiestMonth ? (
+        {headline.crunchHour ? (
           <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
             <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-              Peak month
+              Crunch hour
             </p>
             <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[var(--text-primary)]">
-              {formatYearMonthLabel(headline.busiestMonth.yearMonth, true)}{" "}
+              {headline.crunchHour.label}{" "}
               <span className="text-[11px] font-normal text-[var(--text-muted)]">
-                ({headline.busiestMonth.avgPct}%)
+                ({headline.crunchHour.avgPct}%)
               </span>
+            </p>
+            {headline.postPeakDropPct != null ? (
+              <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                -{headline.postPeakDropPct}% quieter off-peak
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {reliability.hasData ? (
+          <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+            <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+              Cancelled or 15m+ late
+            </p>
+            <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[var(--text-primary)]">
+              {reliability.dr15OrCancelPct}%
+              {drOneIn ? (
+                <span className="ml-1.5 font-sans text-[11px] font-normal text-[var(--text-muted)]">
+                  ({drOneIn})
+                </span>
+              ) : null}
+            </p>
+            <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+              {reliability.cancelRatePct}% cancelled (30d)
             </p>
           </div>
         ) : null}
       </div>
 
-      {/* 1. Work-From-Home Curve + 2. Seasonal Calendar */}
-      <div className="grid gap-8 md:grid-cols-2">
+      {/* 2. Britain's Most Overcrowded Trains (Top 10 Named Services) */}
+      {data.topOvercrowdedTrains.length > 0 ? (
+        <section
+          aria-label="Most overcrowded daily train services"
+          className="space-y-3"
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+              Most crowded daily trains
+            </h2>
+            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+              Peak-stop average (≥8 runs)
+            </span>
+          </div>
+
+          <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+            {data.topOvercrowdedTrains.map((t, idx) => (
+              <Link
+                key={`${t.uid}-${idx}`}
+                href={`/train/${encodeURIComponent(t.uid)}?tab=history`}
+                className="flex items-center justify-between gap-3 py-2.5 text-xs transition-opacity hover:opacity-75"
+              >
+                <div className="flex min-w-0 items-baseline gap-2.5">
+                  <span className="w-5 shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
+                    {idx + 1}.
+                  </span>
+                  <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                    {t.depTimeHm}
+                  </span>
+                  <span className="truncate font-medium text-[var(--text-primary)]">
+                    {t.originName} → {t.destName}
+                  </span>
+                  <span className="hidden shrink-0 text-[var(--text-muted)] sm:inline">
+                    {t.operatorShortName}
+                  </span>
+                </div>
+
+                <div className="flex shrink-0 items-baseline gap-2 font-mono tabular-nums">
+                  <span className="text-sm font-semibold text-[var(--text-primary)]">
+                    {t.avgPct}%
+                  </span>
+                  <span className="text-[10px] text-[var(--text-muted)]">
+                    p90 {t.p90Pct}%
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* 3. Busiest & Quietest Hours + Hybrid-Work Week */}
+      <div className="grid gap-8 border-t border-[var(--border-subtle)] pt-8 md:grid-cols-2">
+        {hourItems.length > 0 ? (
+          <section aria-label="Crowding by hour of day" className="space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+                Busiest &amp; quietest hours
+              </h2>
+              {headline.quietestDaytimeHour ? (
+                <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                  Quietest: {headline.quietestDaytimeHour.label} (
+                  {headline.quietestDaytimeHour.avgPct}%)
+                </span>
+              ) : null}
+            </div>
+            <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+              <HourlyCrowdingScrubber
+                items={hourItems}
+                stepMinutes={60}
+                selectedSlot={
+                  selectedHourSlot ??
+                  (headline.crunchHour
+                    ? Number.parseInt(headline.crunchHour.label, 10)
+                    : undefined)
+                }
+                onSelectSlot={setSelectedHourSlot}
+                ariaLabel="Network crowding by hour of day"
+              />
+            </div>
+          </section>
+        ) : null}
+
         <section aria-label="Crowding by day of week" className="space-y-3">
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-              The WFH curve (Mon–Sun)
+              The hybrid-work week (Mon–Sun)
             </h2>
             {headline.busiestDay && headline.quietestDay ? (
               <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                Peak {headline.busiestDay.label} ({headline.busiestDay.avgPct}%) · Low{" "}
-                {headline.quietestDay.label} ({headline.quietestDay.avgPct}%)
+                Peak {headline.busiestDay.label} ({headline.busiestDay.avgPct}%) ·
+                Low {headline.quietestDay.label} ({headline.quietestDay.avgPct}%)
               </span>
             ) : null}
           </div>
           <div className="space-y-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
             {data.byDayOfWeek.map((d) => {
               const widthPct =
-                d.sampleCount > 0 ? Math.max(4, Math.round((d.avgPct / maxDowPct) * 100)) : 0;
+                d.sampleCount > 0
+                  ? Math.max(4, Math.round((d.avgPct / maxDowPct) * 100))
+                  : 0;
               return (
                 <div
                   key={d.dow}
-                  className="flex items-center gap-3 text-xs font-mono tabular-nums"
+                  className="flex items-center gap-3 font-mono text-xs tabular-nums"
                 >
                   <span className="w-8 shrink-0 text-[var(--text-muted)]">
                     {d.label}
@@ -288,7 +420,10 @@ export function NetworkStatsExplorer({
             })}
           </div>
         </section>
+      </div>
 
+      {/* 4. Seasonal Calendar + Sunday Cancellation Gap */}
+      <div className="grid gap-8 border-t border-[var(--border-subtle)] pt-8 md:grid-cols-2">
         <section aria-label="Seasonal crowding calendar" className="space-y-3">
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
@@ -310,14 +445,69 @@ export function NetworkStatsExplorer({
             />
           </div>
         </section>
+
+        {reliability.hasData && reliability.byDayOfWeek.length > 0 ? (
+          <section
+            aria-label="Cancellations by day of week"
+            className="space-y-3"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+                The Sunday cancellation gap
+              </h2>
+              {reliability.sundayMultiplier != null &&
+              reliability.sundayMultiplier >= 1.2 ? (
+                <span className="font-mono text-[11px] text-[var(--signal-crimson)]">
+                  Sun {reliability.sundayMultiplier}× weekday rate
+                </span>
+              ) : null}
+            </div>
+            <div className="space-y-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+              {reliability.byDayOfWeek.map((d) => {
+                const widthPct =
+                  d.cancelRatePct > 0
+                    ? Math.max(4, Math.round((d.cancelRatePct / maxCancelPct) * 100))
+                    : 0;
+                return (
+                  <div
+                    key={`rel-dow-${d.dow}`}
+                    className="flex items-center gap-3 font-mono text-xs tabular-nums"
+                  >
+                    <span className="w-8 shrink-0 text-[var(--text-muted)]">
+                      {d.label}
+                    </span>
+                    <div className="h-3 flex-1 overflow-hidden rounded-[1px] bg-[var(--bg-subtle)]">
+                      <div
+                        className="h-full"
+                        style={{
+                          width: `${widthPct}%`,
+                          backgroundColor:
+                            d.dow === 6
+                              ? "var(--signal-crimson)"
+                              : "var(--train-ink)",
+                        }}
+                      />
+                    </div>
+                    <span className="w-11 shrink-0 text-right font-semibold text-[var(--text-primary)]">
+                      {d.cancelRatePct}%
+                    </span>
+                    <span className="w-16 shrink-0 text-right text-[10px] text-[var(--text-muted)]">
+                      {d.dr15OrCancelPct}% 15m+
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
       </div>
 
-      {/* 3. Busiest & Quietest Lines */}
+      {/* 5. Busiest & Quietest Lines */}
       {(data.busiestRoutes.length > 0 || data.quietestRoutes.length > 0) ? (
         <div className="grid gap-8 border-t border-[var(--border-subtle)] pt-8 md:grid-cols-2">
           <section aria-label="Most crowded routes" className="space-y-3">
             <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-              Busiest lines
+              Busiest routes
             </h2>
             <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
               {data.busiestRoutes.map((r) => (
@@ -331,7 +521,7 @@ export function NetworkStatsExplorer({
                       {r.routeLabel}
                     </p>
                     <p className="text-[11px] text-[var(--text-muted)]">
-                      {r.operatorShortName} · {r.samples.toLocaleString()} runs
+                      {r.operatorShortName} · {r.busyRatePct}% busy
                     </p>
                   </div>
                   <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
@@ -344,7 +534,7 @@ export function NetworkStatsExplorer({
 
           <section aria-label="Quietest routes" className="space-y-3">
             <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-              Quietest major lines
+              Quietest major routes
             </h2>
             <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
               {data.quietestRoutes.map((r) => (
@@ -371,91 +561,14 @@ export function NetworkStatsExplorer({
         </div>
       ) : null}
 
-      {/* 4. Biggest Carriage Gaps + 5. Where Trains Empty Out */}
-      {(data.carriageImbalance.length > 0 || data.biggestDrops.length > 0) ? (
-        <div className="grid gap-8 border-t border-[var(--border-subtle)] pt-8 md:grid-cols-2">
-          {data.carriageImbalance.length > 0 ? (
-            <section aria-label="Biggest carriage imbalances" className="space-y-3">
-              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-                Biggest coach-to-coach spreads
-              </h2>
-              <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                {data.carriageImbalance.map((item) => (
-                  <details
-                    key={`gap-${item.corridorSlug}-${item.stationName}`}
-                    className="group py-2.5 text-xs"
-                  >
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 transition-opacity hover:opacity-80 [&::-webkit-details-marker]:hidden">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-[var(--text-primary)]">
-                          {item.stationName}
-                        </p>
-                        <p className="truncate text-[11px] text-[var(--text-muted)]">
-                          {item.routeLabel} · C{item.busiestCoach} {item.busiestPct}% vs C
-                          {item.quietestCoach} {item.quietestPct}%
-                        </p>
-                      </div>
-                      <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
-                        {item.spreadPct}% gap
-                      </span>
-                    </summary>
-                    <div className="pt-3">
-                      <TrainSilhouette
-                        coaches={item.coaches.map((c) => ({
-                          coachNumber: c.coachNumber,
-                          loadingPct: c.avgPct,
-                        }))}
-                        overallPct={null}
-                        carriageCount={item.coaches.length}
-                        isTypical
-                        size="sm"
-                      />
-                    </div>
-                  </details>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          {data.biggestDrops.length > 0 ? (
-            <section aria-label="Where trains empty out" className="space-y-3">
-              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-                Where trains empty out
-              </h2>
-              <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-                {data.biggestDrops.map((d) => (
-                  <Link
-                    key={`drop-${d.corridorSlug}-${d.fromName}-${d.toName}`}
-                    href={`/crowding/${d.corridorSlug}/history`}
-                    className="flex items-center justify-between gap-3 py-2.5 text-xs transition-opacity hover:opacity-75"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-[var(--text-primary)]">
-                        {d.fromName} → {d.toName}
-                      </p>
-                      <p className="truncate text-[11px] text-[var(--text-muted)]">
-                        {d.routeLabel} · {d.fromPct}% → {d.toPct}%
-                      </p>
-                    </div>
-                    <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
-                      {d.deltaPct}%
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </section>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* 6. Operator Comparison */}
+      {/* 6. Operator League Table (Crowding + On time ≤3m + Cancelled + 15m+/canc + Short-formed) */}
       {data.byOperator.length > 0 ? (
         <section
-          aria-label="Operator crowding comparison"
+          aria-label="Operator crowding and reliability comparison"
           className="space-y-3 border-t border-[var(--border-subtle)] pt-8"
         >
           <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-            Operators
+            Operators: crowding &amp; reliability
           </h2>
           <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             <div className="table-wrapper">
@@ -465,14 +578,23 @@ export function NetworkStatsExplorer({
                     <th scope="col" className="px-4 py-2.5 font-semibold">
                       Operator
                     </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
-                      Observations
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
-                      Busy (&ge;70%)
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
+                    <th scope="col" className="px-3 py-2.5 text-right font-semibold">
                       Mean load
+                    </th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                      Busy (≥70%)
+                    </th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                      On time (≤3m)
+                    </th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                      Cancelled
+                    </th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-semibold">
+                      15m+ / canc
+                    </th>
+                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
+                      Short-formed
                     </th>
                   </tr>
                 </thead>
@@ -496,20 +618,76 @@ export function NetworkStatsExplorer({
                           <span>{op.name}</span>
                         </button>
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-muted)]">
-                        {op.samples.toLocaleString()}
+                      <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+                        {op.avgPct}%
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[var(--text-muted)]">
                         {op.busyRatePct}%
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
-                        {op.avgPct}%
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[var(--text-primary)]">
+                        {op.onTime3mPct != null ? `${op.onTime3mPct}%` : "–"}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                        {op.cancelRatePct != null ? `${op.cancelRatePct}%` : "–"}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                        {op.dr15OrCancelPct != null ? `${op.dr15OrCancelPct}%` : "–"}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-muted)]">
+                        {op.shortFormRatePct != null ? `${op.shortFormRatePct}%` : "–"}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          </div>
+        </section>
+      ) : null}
+
+      {/* 7. Most Disrupted Major Stations (≥100 trains/day) */}
+      {reliability.hasData && reliability.worstMajorStations.length > 0 ? (
+        <section
+          aria-label="Most disrupted major stations"
+          className="space-y-3 border-t border-[var(--border-subtle)] pt-8"
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+              Most disrupted major stations
+            </h2>
+            <span className="font-mono text-[11px] text-[var(--text-muted)]">
+              ≥100 trains/day · last 30d
+            </span>
+          </div>
+
+          <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+            {reliability.worstMajorStations.map((st, idx) => (
+              <Link
+                key={st.code}
+                href={`/station/${encodeURIComponent(st.code)}`}
+                className="flex items-center justify-between gap-3 py-2.5 text-xs transition-opacity hover:opacity-75"
+              >
+                <div className="flex min-w-0 items-baseline gap-2.5">
+                  <span className="w-5 shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
+                    {idx + 1}.
+                  </span>
+                  <span className="truncate font-medium text-[var(--text-primary)]">
+                    {st.name}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
+                    {st.avgDailyCalls}/day
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-baseline gap-3 font-mono tabular-nums">
+                  <span className="font-semibold text-[var(--signal-crimson)]">
+                    {st.cancelRatePct}% cancelled
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {st.delayRatePct}% delayed
+                  </span>
+                </div>
+              </Link>
+            ))}
           </div>
         </section>
       ) : null}

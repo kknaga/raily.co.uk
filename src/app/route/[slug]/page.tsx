@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
-import { CorridorCrowdingExplorer } from "@/components/CorridorCrowdingExplorer";
+import { CorridorLivePicker } from "@/components/CorridorLivePicker";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { RouteRunsExplorer } from "@/components/RouteRunsExplorer";
@@ -11,7 +11,7 @@ import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { WindowTabs } from "@/components/WindowTabs";
 import { formatDuration, trainClassToSlug } from "@/lib/format";
-import { getCorridorLiveCrowding } from "@/lib/queries/crowding";
+import { getCorridorLiveOnlyTrips } from "@/lib/queries/live-trips";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
 import { formatUkDateShort } from "@/lib/rail/cadence";
@@ -91,7 +91,7 @@ export default async function RouteProfilePage({
   const originCode = route.originCrs ?? route.originTiploc;
   const destCode = route.destCrs ?? route.destTiploc;
   const liveCrowding = !route.isCircular
-    ? await getCorridorLiveCrowding({
+    ? await getCorridorLiveOnlyTrips({
         fromQuery: originCode,
         toQuery: destCode,
         limit: 12,
@@ -229,9 +229,9 @@ export default async function RouteProfilePage({
         </div>
       </div>
 
-      {/* Crowding First on non-circular routes */}
+      {/* Live trains on non-circular routes */}
       {liveCrowding ? (
-        <CorridorCrowdingExplorer initialLive={liveCrowding} />
+        <CorridorLivePicker initialCorridor={liveCrowding} />
       ) : null}
 
       {/* KPIs */}

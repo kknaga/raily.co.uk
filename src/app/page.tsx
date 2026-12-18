@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { CommuterHomeDashboard } from "@/components/CommuterHomeDashboard";
 import {
-  getCorridorLiveCrowding,
-  getStationLiveCrowding,
-} from "@/lib/queries/crowding";
+  computeBatchHash,
+  resolveLiveTripsBatch,
+  type LiveTripSnapshot,
+} from "@/lib/queries/live-trips";
 import {
-  COMMUTE_COOKIE_NAME,
-  parseHomeCommuteCookie,
-  type HomeLineEntry,
+  parseTripsCookie,
+  TRIPS_COOKIE_NAME,
+  type SavedTripSpec,
 } from "@/lib/saved-rail";
 import { SITE_URL, serializeJsonLd } from "@/lib/seo";
 
@@ -17,69 +18,21 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "UK Train & Carriage Crowding | raily.co.uk",
   description:
-    "Live UK train and per-carriage crowding, exact carriage fill percentages, and historical crowding by station and route.",
+    "Live UK train and per-carriage crowding for your exact daily trips, real-time train location, and historical carriage analytics.",
   alternates: { canonical: "/" },
 };
 
 export default async function HomePage() {
   const cookieStore = await cookies();
-  const savedCookie = parseHomeCommuteCookie(
-    cookieStore.get(COMMUTE_COOKIE_NAME)?.value,
+  const initialSpecs: SavedTripSpec[] = parseTripsCookie(
+    cookieStore.get(TRIPS_COOKIE_NAME)?.value,
   );
 
-  let initialSeedEntry: HomeLineEntry | null = null;
-  let initialPayload:
-    | {
-        kind: "corridor";
-        data: NonNullable<Awaited<ReturnType<typeof getCorridorLiveCrowding>>>;
-      }
-    | {
-        kind: "station";
-        data: NonNullable<Awaited<ReturnType<typeof getStationLiveCrowding>>>;
-      }
-    | null = null;
-
-  if (savedCookie?.kind === "corridor") {
-    const data = await getCorridorLiveCrowding({
-      fromQuery: savedCookie.fromCode,
-      toQuery: savedCookie.toCode,
-      limit: 8,
-    });
-    if (data) {
-      initialPayload = { kind: "corridor", data };
-      initialSeedEntry = {
-        item: {
-          kind: "journey",
-          fromCode: data.from.code,
-          fromName: data.from.name,
-          toCode: data.to.code,
-          toName: data.to.name,
-          isDefault: true,
-        },
-        isPinned: false,
-        isDefault: false,
-        visits: 1,
-      };
-    }
-  } else if (savedCookie?.kind === "station") {
-    const data = await getStationLiveCrowding({
-      stationQuery: savedCookie.code,
-      limit: 8,
-    });
-    if (data) {
-      initialPayload = { kind: "station", data };
-      initialSeedEntry = {
-        item: {
-          kind: "station",
-          code: data.station.code,
-          name: data.station.name,
-        },
-        isPinned: false,
-        isDefault: false,
-        visits: 1,
-      };
-    }
+  let initialTrips: LiveTripSnapshot[] = [];
+  if (initialSpecs.length > 0) {
+    initialTrips = await resolveLiveTripsBatch(initialSpecs);
   }
+  const initialHash = computeBatchHash(initialTrips);
 
   const websiteLd = {
     "@context": "https://schema.org",
@@ -87,7 +40,7 @@ export default async function HomePage() {
     name: "raily.co.uk",
     url: SITE_URL,
     description:
-      "Live UK train and per-carriage crowding, exact carriage fill percentages, and historical crowding by station and route.",
+      "Live UK train and per-carriage crowding for your exact daily trips, real-time train location, and historical carriage analytics.",
     potentialAction: {
       "@type": "SearchAction",
       target: `${SITE_URL}/station/{search_term_string}`,
@@ -102,8 +55,9 @@ export default async function HomePage() {
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(websiteLd) }}
       />
       <CommuterHomeDashboard
-        initialSeedEntry={initialSeedEntry}
-        initialPayload={initialPayload}
+        initialSpecs={initialSpecs}
+        initialTrips={initialTrips}
+        initialHash={initialHash}
       />
     </div>
   );

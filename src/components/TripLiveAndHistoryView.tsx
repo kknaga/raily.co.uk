@@ -1,0 +1,758 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { formatTimeHm } from "@/lib/format";
+import type { LiveTripSnapshot } from "@/lib/queries/live-trips";
+import type { TripCrowdingHistoryResult } from "@/lib/queries/trip-history";
+import type { SegmentStopCrowding } from "@/lib/queries/crowding";
+import {
+  CarriageMatrixView,
+  type CarriageMatrixColumn,
+} from "./CarriageMatrixView";
+import { TrainGlyph } from "./CrowdingGlyphs";
+import { LiveTrainView } from "./LiveTrainView";
+import { RouteStopSpine } from "./RouteStopSpine";
+import { useLiveStream } from "./useLiveStream";
+import {
+  formatMonthTickLabel,
+  formatYearMonthLabel,
+  INLINE_SELECT_CLASS,
+} from "./crowdingChartHelpers";
+
+type TripTab = "live" | "history";
+type TripHistoryScale = "trip" | "week" | "year";
+
+const WEEKDAY_PILLS = [
+  { value: "all", label: "All days" },
+  { value: "weekday", label: "Weekdays" },
+  { value: "0", label: "Mon" },
+  { value: "1", label: "Tue" },
+  { value: "2", label: "Wed" },
+  { value: "3", label: "Thu" },
+  { value: "4", label: "Fri" },
+  { value: "5", label: "Sat" },
+  { value: "6", label: "Sun" },
+];
+
+export function TripLiveAndHistoryView({
+  initialLive,
+  initialHistory,
+  initialTab = "live",
+  isToday,
+  delayRepayEligible,
+  delayRepayUrl,
+  operatorShortName,
+}: {
+  initialLive: LiveTripSnapshot | null;
+  initialHistory: TripCrowdingHistoryResult | null;
+  initialTab?: TripTab;
+  isToday: boolean;
+  delayRepayEligible: boolean;
+  delayRepayUrl: string;
+  operatorShortName: string;
+}) {
+  const [activeTab, setActiveTab] = useState<TripTab>(
+    initialLive ? initialTab : "history",
+  );
+  const liveContainerRef = useRef<HTMLDivElement>(null);
+
+  const liveStreamInitial = useMemo(
+    () => ({
+      trip: initialLive,
+      hash: initialLive?.versionHash ?? "missing",
+    }),
+    [initialLive],
+  );
+
+  const shouldStream = Boolean(
+    activeTab === "live" &&
+      isToday &&
+      initialLive &&
+      initialLive.status !== "completed" &&
+      initialLive.status !== "cancelled" &&
+      initialLive.status !== "not_running",
+  );
+
+  const streamUrl = initialLive
+    ? `/api/live/stream?rid=${encodeURIComponent(
+        initialLive.rid ?? initialLive.uid,
+      )}&from=${encodeURIComponent(
+        initialLive.from.code,
+      )}&to=${encodeURIComponent(initialLive.to.code)}`
+    : null;
+
+  const {
+    data: streamPayload,
+    connected,
+    nowMs,
+  } = useLiveStream<{ trip: LiveTripSnapshot | null; hash: string }>({
+    url: streamUrl,
+    initialData: liveStreamInitial,
+    initialHash: initialLive?.versionHash ?? "missing",
+    enabled: shouldStream,
+    containerRef: liveContainerRef,
+  });
+
+  const liveTrip = streamPayload.trip ?? initialLive;
+
+  // History state & filtering
+  const [history, setHistory] = useState<TripCrowdingHistoryResult | null>(
+    initialHistory,
+  );
+  const [dow, setDow] = useState(initialHistory?.filters.dow ?? "all");
+  const [year, setYear] = useState(initialHistory?.filters.year ?? "all");
+  const [scale, setScale] = useState<TripHistoryScale>("trip");
+  const [layout, setLayout] = useState<"matrix" | "rows">("matrix");
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [selection, setSelection] = useState<{
+    scale: TripHistoryScale;
+    slot: number | null;
+  }>({ scale: "trip", slot: null });
+  const reqSeqRef = useRef(0);
+
+  async function applyHistoryFilter(nextDow: string, nextYear: string) {
+    if (!history) return;
+    const seq = ++reqSeqRef.current;
+    setDow(nextDow);
+    setYear(nextYear);
+    setLoadingHistory(true);
+    try {
+      const sp = new URLSearchParams({
+        uid: history.uid,
+        from: history.from.code,
+        to: history.to.code,
+        dep: history.depTimeHm,
+        dow: nextDow,
+        year: nextYear,
+      });
+      const res = await fetch(`/api/commute/trip-history?${sp.toString()}`);
+      if (res.ok && seq === reqSeqRef.current) {
+        const json = (await res.json()) as TripCrowdingHistoryResult;
+        setHistory(json);
+      }
+    } finally {
+      if (seq === reqSeqRef.current) {
+        setLoadingHistory(false);
+      }
+    }
+  }
+
+  const matrixItems: CarriageMatrixColumn[] = useMemo(() => {
+    if (!history) return [];
+    if (scale === "trip") {
+      const withReadings = history.byStop.filter((s) => s.avgPct != null);
+      const source = withReadings.length > 0 ? withReadings : [];
+      return source.map((s, idx) => ({
+        slot: s.stopSeq,
+        minuteOfDay: idx * 60,
+        label: s.crs ?? s.stationName.slice(0, 8),
+        rangeLabel: `${s.stationName}${s.scheduledTime ? ` (${s.scheduledTime})` : ""}`,
+        tickLabel:
+          source.length <= 8 || idx === 0 || idx === source.length - 1 || idx % 2 === 0
+            ? (s.crs ?? s.stationName.slice(0, 6))
+            : "",
+        avgPct: s.avgPct ?? 0,
+        sampleCount: s.sampleCount,
+        coaches: s.coaches,
+      }));
+    }
+    if (scale === "week") {
+      const hasSamples = history.byDayOfWeek.some((d) => d.sampleCount > 0);
+      if (!hasSamples) return [];
+      return history.byDayOfWeek.map((d) => ({
+        slot: d.dow,
+        minuteOfDay: d.dow * 60,
+        label: d.label,
+        rangeLabel: d.label,
+        tickLabel: d.label,
+        avgPct: d.avgPct,
+        sampleCount: d.sampleCount,
+        coaches: d.coaches,
+      }));
+    }
+    const months = history.byMonth;
+    if (months.length === 0) return [];
+    const distinctYears = new Set(months.map((m) => m.yearMonth.slice(0, 4)));
+    const singleYear = distinctYears.size <= 1;
+    return months.map((m, idx) => ({
+      slot: idx,
+      minuteOfDay: idx * 60,
+      label: formatYearMonthLabel(m.yearMonth, false),
+      rangeLabel: formatYearMonthLabel(m.yearMonth, false),
+      tickLabel: formatMonthTickLabel(m.yearMonth, idx, months.length, singleYear),
+      avgPct: m.avgPct,
+      sampleCount: m.sampleCount,
+      coaches: m.coaches,
+    }));
+  }, [history, scale]);
+
+  const activeMatrixItem = useMemo(() => {
+    if (matrixItems.length === 0) return null;
+    if (selection.scale === scale && selection.slot != null) {
+      const hit = matrixItems.find((i) => i.slot === selection.slot);
+      if (hit) return hit;
+    }
+    return matrixItems.reduce(
+      (best, cur) => (cur.avgPct > best.avgPct ? cur : best),
+      matrixItems[0],
+    );
+  }, [matrixItems, scale, selection]);
+
+  const hasPerCarriageInScale = useMemo(
+    () => matrixItems.some((i) => i.coaches.length > 0),
+    [matrixItems],
+  );
+
+  const historicalStops: SegmentStopCrowding[] = useMemo(() => {
+    if (!history) return [];
+    const stopsWithLoad = history.byStop.filter(
+      (s) => s.avgPct != null || s.coaches.length > 0,
+    );
+    if (stopsWithLoad.length <= 1) return [];
+    return history.byStop.map((s, idx) => ({
+      stopSeq: s.stopSeq,
+      tiploc: s.tiploc,
+      crs: s.crs,
+      stationName: s.stationName,
+      scheduledTime: null,
+      actualTime: null,
+      isCancelled: false,
+      loadingPct: null,
+      typicalPct: s.avgPct,
+      coaches: [],
+      typicalCoaches: s.coaches.map((c) => ({
+        coachNumber: c.coachNumber,
+        loadingPct: c.avgPct,
+      })),
+      isTrainOrigin: idx === 0,
+      isTrainDest: idx === history.byStop.length - 1,
+      isOrigin: s.isOrigin,
+      isDest: s.isDest,
+      isLatestLive: false,
+      inUserSegment: s.inUserSegment,
+    }));
+  }, [history]);
+
+  return (
+    <div className="space-y-6">
+      {/* Accessible Tab Switcher */}
+      <div
+        role="tablist"
+        aria-label="Trip view"
+        className="flex items-center justify-between gap-4 border-b border-[var(--border-subtle)]"
+      >
+        <div className="flex items-center gap-6 text-sm">
+          {liveTrip ? (
+            <button
+              type="button"
+              role="tab"
+              id="tab-live"
+              aria-selected={activeTab === "live"}
+              tabIndex={activeTab === "live" ? 0 : -1}
+              onClick={() => setActiveTab("live")}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight" && history) {
+                  e.preventDefault();
+                  setActiveTab("history");
+                }
+              }}
+              className={`inline-flex cursor-pointer items-center gap-1.5 border-b-2 pb-2.5 font-medium transition-colors ${
+                activeTab === "live"
+                  ? "border-[var(--train-ink)] text-[var(--text-primary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {liveTrip.status === "live" || liveTrip.status === "running" ? (
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                  aria-hidden="true"
+                />
+              ) : null}
+              Live status
+            </button>
+          ) : null}
+
+          {history ? (
+            <button
+              type="button"
+              role="tab"
+              id="tab-history"
+              aria-selected={activeTab === "history"}
+              tabIndex={activeTab === "history" ? 0 : -1}
+              onClick={() => setActiveTab("history")}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft" && liveTrip) {
+                  e.preventDefault();
+                  setActiveTab("live");
+                }
+              }}
+              className={`cursor-pointer border-b-2 pb-2.5 font-medium transition-colors ${
+                activeTab === "history"
+                  ? "border-[var(--train-ink)] text-[var(--text-primary)]"
+                  : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              History &amp; carriages
+            </button>
+          ) : null}
+        </div>
+
+        {activeTab === "live" && connected ? (
+          <span className="inline-flex items-center gap-1.5 pb-2 font-mono text-[11px] font-medium text-[var(--live-ink)]">
+            <span
+              className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+              aria-hidden="true"
+            />
+            Live SSE
+          </span>
+        ) : null}
+      </div>
+
+      {/* LIVE TAB (strictly live-only view) */}
+      {activeTab === "live" && liveTrip ? (
+        <div
+          ref={liveContainerRef}
+          role="tabpanel"
+          aria-labelledby="tab-live"
+          className="space-y-8"
+        >
+          <section className="space-y-4">
+            <LiveTrainView trip={liveTrip} nowMs={nowMs} />
+
+            {delayRepayEligible ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
+                <span className="font-medium text-[var(--text-primary)]">
+                  This run qualifies for Delay Repay compensation.
+                </span>
+                <a
+                  href={delayRepayUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center rounded-[3px] bg-[var(--rail-blue)] px-3 py-1.5 font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
+                >
+                  Claim with {operatorShortName} →
+                </a>
+              </div>
+            ) : null}
+          </section>
+
+          {/* Live Calling Points Timeline */}
+          {liveTrip.stops && liveTrip.stops.length > 0 ? (
+            <section aria-label="Live calling points" className="space-y-3">
+              <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
+                Calling points ({liveTrip.serviceDate})
+              </h2>
+              <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                <ul className="divide-y divide-[var(--border-subtle)]">
+                  {liveTrip.stops.map((st) => {
+                    const schedHm = formatTimeHm(st.scheduledTime);
+                    const actHm = formatTimeHm(st.actualTime);
+                    const isDelayed =
+                      !st.isCancelled && st.delayMin != null && st.delayMin > 1;
+                    return (
+                      <li
+                        key={`${st.stopSeq}-${st.tiploc}`}
+                        className={`flex items-center justify-between gap-3 px-4 py-2.5 text-xs ${
+                          st.isCurrent
+                            ? "bg-[var(--signal-green-tint)]"
+                            : st.isPassed
+                              ? "opacity-65"
+                              : ""
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={`h-2 w-2 shrink-0 rounded-full ${
+                              st.isCancelled
+                                ? "bg-[var(--signal-crimson)]"
+                                : st.isCurrent
+                                  ? "bg-[var(--live-ink)] ring-2 ring-[var(--live-ink)]/35"
+                                  : st.isPassed
+                                    ? "bg-[var(--train-ink)]"
+                                    : "border border-[var(--border-control)] bg-[var(--bg-page)]"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <div className="min-w-0">
+                            <Link
+                              href={`/station/${encodeURIComponent(st.crs ?? st.tiploc)}`}
+                              className={`truncate hover:underline ${
+                                st.isOrigin || st.isDest || st.isCurrent
+                                  ? "font-semibold text-[var(--text-primary)]"
+                                  : "text-[var(--text-primary)]"
+                              }`}
+                            >
+                              {st.stationName}
+                            </Link>
+                            {st.platform ? (
+                              <span className="ml-2 font-mono text-[11px] text-[var(--text-muted)]">
+                                Pl {st.platform}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-3 font-mono tabular-nums">
+                          {st.liveLoadingPct != null && !st.isCancelled ? (
+                            <span className="text-[11px] font-semibold text-[var(--live-ink)]">
+                              {st.liveLoadingPct}%
+                            </span>
+                          ) : null}
+                          {st.isCancelled ? (
+                            <span className="text-[11px] font-medium text-[var(--signal-crimson)]">
+                              Cancelled
+                            </span>
+                          ) : (
+                            <span>
+                              <span
+                                className={
+                                  actHm !== "-" && actHm !== schedHm
+                                    ? "text-[var(--text-muted)] line-through"
+                                    : "font-semibold text-[var(--text-primary)]"
+                                }
+                              >
+                                {schedHm}
+                              </span>
+                              {actHm !== "-" && actHm !== schedHm ? (
+                                <span
+                                  className={`ml-1.5 font-semibold ${
+                                    isDelayed
+                                      ? "text-[var(--signal-amber)]"
+                                      : "text-[var(--live-ink)]"
+                                  }`}
+                                >
+                                  {actHm}
+                                </span>
+                              ) : null}
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* HISTORY & CARRIAGES TAB (complete per-trip analytics) */}
+      {activeTab === "history" && history ? (
+        <div
+          role="tabpanel"
+          aria-labelledby="tab-history"
+          className="space-y-8"
+        >
+          {/* 4 Answer-First Trip KPIs */}
+          <div
+            className={`grid grid-cols-2 gap-2.5 sm:grid-cols-4 transition-opacity ${
+              loadingHistory ? "opacity-55" : "opacity-100"
+            }`}
+          >
+            {history.summary.quietestCoach ? (
+              <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  Quietest coach
+                </p>
+                <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--crowd-quiet)]">
+                  Coach {history.summary.quietestCoach.coachNumber}{" "}
+                  <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                    ({history.summary.quietestCoach.avgPct}%)
+                  </span>
+                </p>
+                {history.summary.busiestCoach ? (
+                  <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                    Busiest: C{history.summary.busiestCoach.coachNumber} (
+                    {history.summary.busiestCoach.avgPct}%)
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  Typical load
+                </p>
+                <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                  {history.summary.boardingAvgPct != null
+                    ? `${history.summary.boardingAvgPct}%`
+                    : "-"}
+                </p>
+              </div>
+            )}
+
+            {history.summary.busiestDay && history.summary.quietestDay ? (
+              <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  Busiest vs quietest day
+                </p>
+                <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                  {history.summary.busiestDay.label} {history.summary.busiestDay.avgPct}%
+                </p>
+                <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                  Quietest: {history.summary.quietestDay.label}{" "}
+                  {history.summary.quietestDay.avgPct}%
+                </p>
+              </div>
+            ) : null}
+
+            {history.summary.peakStop ? (
+              <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                  Busiest stop
+                </p>
+                <p className="mt-0.5 truncate font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                  {history.summary.peakStop.stationName}
+                </p>
+                <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                  {history.summary.peakStop.avgPct}% average
+                </p>
+              </div>
+            ) : null}
+
+            <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+              <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                On time (≤3m)
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                {history.summary.onTime3mPct.toFixed(0)}%
+                <span className="ml-1.5 text-[11px] font-normal text-[var(--text-muted)]">
+                  · {history.summary.cancelRatePct.toFixed(1)}% canc
+                </span>
+              </p>
+              <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                {history.summary.typicalCarriages
+                  ? `${history.summary.typicalCarriages} coaches${
+                      history.summary.shortFormRatePct != null &&
+                      history.summary.shortFormRatePct > 0
+                        ? ` · ${history.summary.shortFormRatePct}% short`
+                        : ""
+                    }`
+                  : `${history.summary.evaluatedRuns} concluded runs`}
+              </p>
+            </div>
+          </div>
+
+          {/* 1-click Weekday Pills + Year Filter */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-y border-[var(--border-subtle)] py-3">
+            <div
+              role="group"
+              aria-label="Filter trip history by day of week"
+              className="flex flex-wrap items-center gap-1"
+            >
+              {WEEKDAY_PILLS.map((p) => {
+                const active = dow === p.value;
+                return (
+                  <button
+                    key={p.value}
+                    type="button"
+                    onClick={() => void applyHistoryFilter(p.value, year)}
+                    aria-pressed={active}
+                    className={`cursor-pointer rounded-[2px] border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                      active
+                        ? "border-[var(--train-ink)] bg-[var(--train-ink)] text-[var(--bg-page)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {history.availableYears.length > 0 ? (
+              <select
+                aria-label="Filter trip history by year"
+                value={year}
+                onChange={(e) => void applyHistoryFilter(dow, e.target.value)}
+                className={INLINE_SELECT_CLASS}
+              >
+                <option value="all">All years</option>
+                {history.availableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+
+          {/* Carriage Crowding Over Time */}
+          <section aria-label="Carriage crowding over time" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <TrainGlyph className="h-3.5 w-6 shrink-0 text-[var(--text-primary)]" />
+                <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+                  Carriage crowding over time
+                </h2>
+                {history.totalSamples > 0 ? (
+                  <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                    · {history.totalSamples.toLocaleString()} readings
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {hasPerCarriageInScale ? (
+                  <div
+                    role="group"
+                    aria-label="Chart layout"
+                    className="inline-flex shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+                  >
+                    {(
+                      [
+                        { id: "matrix", label: "Matrix" },
+                        { id: "rows", label: "Rows" },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setLayout(m.id)}
+                        aria-pressed={layout === m.id}
+                        className={`cursor-pointer rounded-[2px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                          layout === m.id
+                            ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div
+                  role="group"
+                  aria-label="Timescale"
+                  className="inline-flex shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+                >
+                  {(
+                    [
+                      { id: "trip", label: "Along trip" },
+                      { id: "week", label: "By day" },
+                      { id: "year", label: "By month" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setScale(opt.id)}
+                      aria-pressed={scale === opt.id}
+                      className={`cursor-pointer rounded-[2px] px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                        scale === opt.id
+                          ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <CarriageMatrixView
+              items={matrixItems}
+              selectedSlot={activeMatrixItem?.slot ?? null}
+              onSelectSlot={(slot) => setSelection({ scale, slot })}
+              layout={layout}
+              ariaLabel={`Trip carriage crowding (${scale})`}
+            />
+          </section>
+
+          {/* Route Stop Spine with Carriages */}
+          {historicalStops.length > 1 ? (
+            <section
+              aria-label="Crowding along the line"
+              className="space-y-3 border-t border-[var(--border-subtle)] pt-6"
+            >
+              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+                Crowding along the route
+              </h2>
+              <RouteStopSpine
+                stops={historicalStops}
+                defaultScope="segment"
+                showCarriages
+              />
+            </section>
+          ) : null}
+
+          {/* Recent Runs of this Daily Service */}
+          {history.recentRuns.length > 0 ? (
+            <section
+              aria-label="Recent runs of this trip"
+              className="space-y-3 border-t border-[var(--border-subtle)] pt-6"
+            >
+              <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+                Recent runs ({history.depTimeHm})
+              </h2>
+              <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                <ul className="divide-y divide-[var(--border-subtle)] text-xs">
+                  {history.recentRuns.map((r) => (
+                    <li
+                      key={r.rid}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Link
+                          href={`/train/${encodeURIComponent(r.rid)}?from=${encodeURIComponent(
+                            history.from.code,
+                          )}&to=${encodeURIComponent(history.to.code)}`}
+                          className="font-mono font-semibold text-[var(--rail-blue)] hover:underline"
+                        >
+                          {r.serviceDate}
+                        </Link>
+                        <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                          {r.dowLabel}
+                        </span>
+                        {r.carriageCount ? (
+                          <span className="text-[var(--text-muted)]">
+                            {r.carriageCount} coaches
+                            {r.isShortFormed ? (
+                              <span className="ml-1 font-medium text-[var(--signal-amber)]">
+                                (short)
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center gap-3 font-mono tabular-nums">
+                        {r.avgLoadingPct != null && !r.isCancelled ? (
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            {r.avgLoadingPct}% load
+                          </span>
+                        ) : null}
+                        {r.isCancelled || r.isPartCancelled ? (
+                          <span className="text-[var(--signal-crimson)]">
+                            {r.isPartCancelled ? "Part-cancelled" : "Cancelled"}
+                          </span>
+                        ) : r.delayMin != null ? (
+                          <span
+                            className={
+                              r.delayMin > 2
+                                ? "text-[var(--signal-amber)]"
+                                : "text-[var(--text-muted)]"
+                            }
+                          >
+                            {r.delayMin <= 0 ? "On time" : `+${r.delayMin}m`}
+                          </span>
+                        ) : (
+                          <span className="text-[var(--text-muted)]">
+                            {r.status}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

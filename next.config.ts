@@ -87,6 +87,15 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/api/live/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-transform",
+          },
+        ],
+      },
       { source: "/crowding", headers: shortCache },
       { source: "/crowding/:path*", headers: shortCache },
       { source: "/stats", headers: pageCache },

@@ -362,6 +362,17 @@ export interface CorridorLiveCrowdingResult {
   hasTrainTelemetry: boolean;
 }
 
+export interface CorridorTripAggregateRow {
+  uid: string;
+  depTimeHm: string;
+  tocCode: string;
+  operatorShortName: string;
+  avgPct: number;
+  p90Pct: number | null;
+  sampleCount: number;
+  latestRid: string | null;
+}
+
 export interface CorridorHistoryResult {
   from: { code: string; name: string; crs: string | null };
   to: { code: string; name: string; crs: string | null };
@@ -373,6 +384,7 @@ export interface CorridorHistoryResult {
   availableMonths: string[];
   totalSamples: number;
   overallAvgPct: number | null;
+  busyRatePct?: number | null;
   shortFormRatePct: number | null;
   carriages: Array<{
     coachNumber: string;
@@ -384,6 +396,7 @@ export interface CorridorHistoryResult {
     slot30m: number;
     label: string;
     avgPct: number;
+    busyRatePct?: number;
     busiestCoachPct: number | null;
     quietestCoachPct: number | null;
     sampleCount: number;
@@ -393,6 +406,7 @@ export interface CorridorHistoryResult {
     dow: number;
     label: string;
     avgPct: number;
+    busyRatePct?: number;
     sampleCount: number;
     coaches: Array<{ coachNumber: string; avgPct: number }>;
   }>;
@@ -414,6 +428,7 @@ export interface CorridorHistoryResult {
     isDest: boolean;
     coaches: Array<{ coachNumber: string; avgPct: number }>;
   }>;
+  trips?: CorridorTripAggregateRow[];
   headline?: CorridorHistoryHeadline | null;
   originStation: StationCrowdingSnapshot;
   destStation: StationCrowdingSnapshot;
@@ -422,6 +437,10 @@ export interface CorridorHistoryResult {
 export interface CorridorHistoryHeadline {
   busiestSlotLabel: string;
   busiestPct: number;
+  quietestSlotLabel?: string | null;
+  quietestPct?: number | null;
+  busiestDay?: { label: string; avgPct: number } | null;
+  quietestDay?: { label: string; avgPct: number } | null;
   commuteShift: {
     shiftLabel: string;
     altLabel: string;
@@ -2894,6 +2913,7 @@ export async function getCorridorCrowdingHistory({
 
       let totalSamples = 0;
       let totalSumPct = 0;
+      let totalHigh = 0;
       let totalShortForm = 0;
 
       // Pick dominant coach_count for clean per-carriage aggregation
@@ -2918,6 +2938,7 @@ export async function getCorridorCrowdingHistory({
       type CoachBucket = {
         samples: number;
         sumPct: number;
+        highCount: number;
         labels: string[] | null;
         cSums: number[];
         cCnts: number[];
@@ -2925,6 +2946,7 @@ export async function getCorridorCrowdingHistory({
       const makeCoachBucket = (): CoachBucket => ({
         samples: 0,
         sumPct: 0,
+        highCount: 0,
         labels: null,
         cSums: new Array(dominantCoachCount).fill(0),
         cCnts: new Array(dominantCoachCount).fill(0),
@@ -2937,6 +2959,7 @@ export async function getCorridorCrowdingHistory({
       ) => {
         bucket.samples += samples;
         bucket.sumPct += sumPct;
+        bucket.highCount += Number(r.high_count ?? 0);
         const labels = parsePgTextArray(r.coach_labels);
         const cSumArr = parsePgIntArray(r.coach_sum_pct);
         const cCntArr = parsePgIntArray(r.coach_sample_cnt);
@@ -2995,6 +3018,7 @@ export async function getCorridorCrowdingHistory({
         if (!matchesDow(d) || !matchesTime(s)) continue;
         totalSamples += samples;
         totalSumPct += sumPct;
+        totalHigh += Number(r.high_count ?? 0);
         totalShortForm += Number(r.short_form_count ?? 0);
 
         if (Number(r.coach_count) === dominantCoachCount && dominantCoachCount > 0) {
@@ -3046,6 +3070,7 @@ export async function getCorridorCrowdingHistory({
         slot30m: slot,
         label: slot30mLabel(slot),
         avgPct: Math.round(b.sumPct / b.samples),
+        busyRatePct: b.samples > 0 ? Math.round((b.highCount / b.samples) * 100) : 0,
         busiestCoachPct: coachAvgs.length > 0 ? Math.max(...coachAvgs) : null,
         quietestCoachPct: coachAvgs.length > 0 ? Math.min(...coachAvgs) : null,
         sampleCount: b.samples,
@@ -3068,6 +3093,8 @@ export async function getCorridorCrowdingHistory({
       dow: d,
       label: dowLabels[d],
       avgPct: b && b.samples > 0 ? Math.round(b.sumPct / b.samples) : 0,
+      busyRatePct:
+        b && b.samples > 0 ? Math.round((b.highCount / b.samples) * 100) : 0,
       sampleCount: b?.samples ?? 0,
       coaches: buildBucketCoaches(b),
     };
@@ -3113,11 +3140,113 @@ export async function getCorridorCrowdingHistory({
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
-  const headline = computeHistoryHeadline({
+  const baseHeadline = computeHistoryHeadline({
     byTimeOfDay,
     carriages,
     byStation,
   });
+
+  // Aggregate route-level quietest daytime slot & busiest/quietest day
+  const daytimeSlots = byTimeOfDay.filter(
+    (s) => s.slot30m >= 12 && s.slot30m <= 42 && s.sampleCount >= 3,
+  );
+  const quietestSlot =
+    daytimeSlots.length > 0
+      ? daytimeSlots.reduce((best, cur) =>
+          cur.avgPct < best.avgPct ? cur : best,
+        )
+      : null;
+  const nonZeroDays = byDayOfWeek.filter((d) => d.sampleCount > 0);
+  const sortedDays = [...nonZeroDays].sort((a, b) => a.avgPct - b.avgPct);
+  const headline = baseHeadline
+    ? {
+        ...baseHeadline,
+        quietestSlotLabel: quietestSlot?.label ?? null,
+        quietestPct: quietestSlot?.avgPct ?? null,
+        busiestDay: sortedDays.at(-1)
+          ? { label: sortedDays.at(-1)!.label, avgPct: sortedDays.at(-1)!.avgPct }
+          : null,
+        quietestDay: sortedDays[0]
+          ? { label: sortedDays[0].label, avgPct: sortedDays[0].avgPct }
+          : null,
+      }
+    : null;
+
+  // Per-trip aggregate averages on this corridor (filtered by dowGroup & timeBand)
+  const tripDowGroup =
+    dow === "weekend" || dow === "5" || dow === "6"
+      ? dow === "5"
+        ? "sat"
+        : dow === "6"
+          ? "sun"
+          : "sat"
+      : "weekday";
+  const toTiplocSql = sql.join(
+    Array.from(toTiplocSet).map((t) => sql`${t}`),
+    sql`, `,
+  );
+  const excludedTocs = sqlExcludedTocs();
+  const tripsRes = await db.execute(sql`
+    WITH corridor_uids AS (
+      SELECT DISTINCT ON (sr.uid)
+        sr.uid,
+        sr.rid AS latest_rid,
+        sr.toc_code,
+        COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_ts
+      FROM service_stops s1
+      INNER JOIN service_stops s2
+        ON s2.rid = s1.rid
+        AND s2.stop_seq > s1.stop_seq
+        AND s2.service_date = s1.service_date
+      INNER JOIN service_runs sr ON sr.rid = s1.rid
+      WHERE s1.tiploc IN (${fromTiplocSql})
+        AND s2.tiploc IN (${toTiplocSql})
+        AND s1.service_date >= ${addCalendarDays(getTodayUkDateStr(), -21)}
+        AND sr.toc_code NOT IN (${excludedTocs})
+        AND NOT sr.is_cancelled
+      ORDER BY sr.uid, s1.service_date DESC
+    )
+    SELECT
+      cu.uid,
+      cu.latest_rid,
+      cu.toc_code,
+      cu.dep_ts,
+      p.avg_pct,
+      p.p90_pct,
+      p.sample_count
+    FROM corridor_uids cu
+    INNER JOIN crowding_uid_profiles p
+      ON p.uid = cu.uid
+      AND p.tiploc IN (${fromTiplocSql})
+      AND p.dow_group = ${dow === "all" ? "weekday" : tripDowGroup}
+    WHERE p.avg_pct IS NOT NULL
+      AND p.sample_count >= 2
+    ORDER BY cu.dep_ts ASC NULLS LAST
+  `);
+
+  const tripSeen = new Set<string>();
+  const trips: CorridorTripAggregateRow[] = [];
+  for (const r of tripsRes.rows as Array<Record<string, unknown>>) {
+    const depTs = r.dep_ts ? new Date(String(r.dep_ts)) : null;
+    if (!depTs || Number.isNaN(depTs.getTime())) continue;
+    const info = getUkSlotInfo(depTs);
+    if (!matchesTime(info.slot30m)) continue;
+    const uid = String(r.uid);
+    if (tripSeen.has(uid)) continue;
+    tripSeen.add(uid);
+    const tocCode = String(r.toc_code ?? "UNK");
+    trips.push({
+      uid,
+      depTimeHm: info.hmLabel,
+      tocCode,
+      operatorShortName: resolveOperator(tocCode).shortName,
+      avgPct: Number(r.avg_pct ?? 0),
+      p90Pct: r.p90_pct != null ? Number(r.p90_pct) : null,
+      sampleCount: Number(r.sample_count ?? 0),
+      latestRid: r.latest_rid ? String(r.latest_rid) : null,
+    });
+  }
+  trips.sort((a, b) => a.depTimeHm.localeCompare(b.depTimeHm));
 
   return {
     from: { code: fromCode, name: fromResolved.name, crs: fromResolved.crs },
@@ -3127,6 +3256,8 @@ export async function getCorridorCrowdingHistory({
     totalSamples,
     overallAvgPct:
       totalSamples > 0 ? Math.round(totalSumPct / totalSamples) : null,
+    busyRatePct:
+      totalSamples > 0 ? Math.round((totalHigh / totalSamples) * 100) : null,
     shortFormRatePct:
       totalSamples > 0 ? Math.round((totalShortForm / totalSamples) * 100) : null,
     carriages,
@@ -3134,6 +3265,7 @@ export async function getCorridorCrowdingHistory({
     byDayOfWeek,
     byMonth,
     byStation,
+    trips,
     headline,
     originStation,
     destStation,

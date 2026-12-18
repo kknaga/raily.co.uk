@@ -5,12 +5,10 @@ import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorCrowdingHistory } from "@/components/CorridorCrowdingHistory";
 import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
-import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import {
   buildCorridorSlug,
   getCorridorCrowdingHistory,
-  getStationCrowdingDetail,
   resolveCorridorFromSlug,
 } from "@/lib/queries/crowding";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
@@ -24,10 +22,10 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const resolved = resolveCorridorFromSlug(slug);
-  if (!resolved) return { title: "Corridor History Not Found" };
+  if (!resolved) return { title: "Route History Not Found" };
 
-  const title = `${resolved.from.name} to ${resolved.to.name} Historical Crowding & Carriages`;
-  const description = `Historical per-carriage crowding matrix by time of day, day of week, year, and station-by-station progression from ${resolved.from.name} to ${resolved.to.name}.`;
+  const title = `${resolved.from.name} to ${resolved.to.name} Route Crowding History`;
+  const description = `Aggregate route crowding across trips by time of day, day of week, month, and busiest departures from ${resolved.from.name} to ${resolved.to.name}.`;
   const canonicalSlug = buildCorridorSlug(resolved.from.name, resolved.to.name);
   const url = `/crowding/${canonicalSlug}/history`;
 
@@ -53,11 +51,10 @@ export default async function CorridorHistoryPage({
   const corridorSlug = buildCorridorSlug(resolved.from.name, resolved.to.name);
   const reverseSlug = buildCorridorSlug(resolved.to.name, resolved.from.name);
 
-  const [history, originDetail, destDetail] = await Promise.all([
-    getCorridorCrowdingHistory({ fromQuery: fromCode, toQuery: toCode }),
-    getStationCrowdingDetail({ stationQuery: fromCode }),
-    getStationCrowdingDetail({ stationQuery: toCode }),
-  ]);
+  const history = await getCorridorCrowdingHistory({
+    fromQuery: fromCode,
+    toQuery: toCode,
+  });
 
   if (!history) notFound();
 
@@ -80,7 +77,7 @@ export default async function CorridorHistoryPage({
       {
         "@type": "ListItem",
         position: 3,
-        name: "History",
+        name: "Route history",
         item: absoluteUrl(`/crowding/${corridorSlug}/history`),
       },
     ],
@@ -130,17 +127,6 @@ export default async function CorridorHistoryPage({
             >
               <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-
-            <PinButton
-              item={{
-                kind: "journey",
-                fromCode: history.from.code,
-                fromName: history.from.name,
-                toCode: history.to.code,
-                toName: history.to.name,
-                isDefault: true,
-              }}
-            />
           </div>
         </div>
 
@@ -155,16 +141,12 @@ export default async function CorridorHistoryPage({
             Live trains
           </Link>
           <span className="border-b-2 border-[var(--train-ink)] pb-2.5 font-medium text-[var(--text-primary)]">
-            History &amp; carriages
+            Route history
           </span>
         </nav>
       </div>
 
-      <CorridorCrowdingHistory
-        initialData={history}
-        initialOriginDetail={originDetail}
-        initialDestDetail={destDetail}
-      />
+      <CorridorCrowdingHistory initialData={history} />
 
       <AdSlot id="corridor-history-mid" placement="mid" />
     </div>

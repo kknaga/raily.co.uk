@@ -1,23 +1,23 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
-import { CorridorCrowdingExplorer } from "@/components/CorridorCrowdingExplorer";
 import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
 import { LazyStationTimetable } from "@/components/LazyStationTimetable";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
 import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
+import { StationCrowdingView } from "@/components/StationCrowdingView";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { getStationBoard, type BoardType } from "@/lib/queries/board";
 import {
   getStationCrowdingDetail,
   getStationLiveCrowding,
 } from "@/lib/queries/crowding";
+import { parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getStationProfile } from "@/lib/queries/profiles";
 import { parseDateParam } from "@/lib/rail/cadence";
 import { getTodayUkDateStr } from "@/lib/rail/operators";
-import { parseTimeWindow } from "@/lib/queries/leaderboards";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -37,8 +37,8 @@ export async function generateMetadata({
   if (!profile) return { title: "Station Not Found" };
 
   const codeLabel = profile.station.crs ?? profile.station.tiploc;
-  const title = `${profile.station.name} (${codeLabel}) Train Crowding & Departures`;
-  const description = `${profile.station.name} live train and carriage crowding, 15-minute station busyness, and departures.`;
+  const title = `${profile.station.name} (${codeLabel}) Station Crowding & Departures`;
+  const description = `${profile.station.name} station busyness by time of day, day of week, and season, plus upcoming departures.`;
   const canonical = `/station/${codeLabel}`;
   const shouldNoindex =
     Boolean(type || date || rawWindow) ||
@@ -133,9 +133,12 @@ export default async function StationProfilePage({
       />
 
       <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-          {station.name}
-        </h1>
+        <div className="flex items-center gap-2.5">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+            {station.name}
+          </h1>
+          {station.crs ? <span className="crs-plate">{station.crs}</span> : null}
+        </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
           <CrowdingLegendPopover />
@@ -149,15 +152,11 @@ export default async function StationProfilePage({
         </div>
       </div>
 
-      {/* Live & Upcoming Departures + Station Crowding at Train Time & Progressive-Disclosure History */}
+      {/* Station-Only Aggregate Busyness & Clean Departures */}
       {stationLive ? (
-        <CorridorCrowdingExplorer
-          initialLive={stationLive}
-          initialHistory={null}
-          initialStationDetail={stationDetail}
-          showDestination
-          initialDate={validDate ?? null}
-          initialAtTime={rawAt ?? null}
+        <StationCrowdingView
+          stationLive={stationLive}
+          stationDetail={stationDetail}
         />
       ) : null}
 

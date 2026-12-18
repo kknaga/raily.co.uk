@@ -3,16 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
-import { CorridorCrowdingExplorer } from "@/components/CorridorCrowdingExplorer";
+import { CorridorLivePicker } from "@/components/CorridorLivePicker";
 import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
-import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
-import {
-  buildCorridorSlug,
-  getCorridorLiveCrowding,
-  resolveCorridorFromSlug,
-} from "@/lib/queries/crowding";
-import { buildSocialMetadata, serializeJsonLd, absoluteUrl } from "@/lib/seo";
+import { buildCorridorSlug, resolveCorridorFromSlug } from "@/lib/queries/crowding";
+import { getCorridorLiveOnlyTrips } from "@/lib/queries/live-trips";
+import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +22,7 @@ export async function generateMetadata({
   if (!resolved) return { title: "Corridor Crowding Not Found" };
 
   const title = `${resolved.from.name} to ${resolved.to.name} Live Train Crowding`;
-  const description = `Live per-carriage crowding, expected crowding at ${resolved.from.name}, and station-by-station loading from ${resolved.from.name} to ${resolved.to.name}.`;
+  const description = `Live per-carriage crowding, real-time train locations, and upcoming departures from ${resolved.from.name} to ${resolved.to.name}.`;
   const canonicalSlug = buildCorridorSlug(resolved.from.name, resolved.to.name);
   const url = `/crowding/${canonicalSlug}`;
 
@@ -52,17 +48,24 @@ export default async function CorridorCrowdingPage({
   const fromCode = resolved.from.crs ?? resolved.from.tiploc;
   const toCode = resolved.to.crs ?? resolved.to.tiploc;
 
-  const live = await getCorridorLiveCrowding({
+  const liveCorridor = await getCorridorLiveOnlyTrips({
     fromQuery: fromCode,
     toQuery: toCode,
     date: date ?? null,
     atTime: at ?? null,
-    limit: 12,
+    limit: 14,
   });
 
-  if (!live) notFound();
+  if (!liveCorridor) notFound();
 
-  const reverseSlug = buildCorridorSlug(live.to.name, live.from.name);
+  const corridorSlug = buildCorridorSlug(
+    liveCorridor.from.name,
+    liveCorridor.to.name,
+  );
+  const reverseSlug = buildCorridorSlug(
+    liveCorridor.to.name,
+    liveCorridor.from.name,
+  );
   const breadcrumbLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -82,8 +85,8 @@ export default async function CorridorCrowdingPage({
       {
         "@type": "ListItem",
         position: 3,
-        name: `${live.from.name} to ${live.to.name}`,
-        item: absoluteUrl(`/crowding/${live.corridorSlug}`),
+        name: `${liveCorridor.from.name} to ${liveCorridor.to.name}`,
+        item: absoluteUrl(`/crowding/${corridorSlug}`),
       },
     ],
   };
@@ -97,10 +100,10 @@ export default async function CorridorCrowdingPage({
       <RecordVisit
         item={{
           kind: "journey",
-          fromCode: live.from.code,
-          fromName: live.from.name,
-          toCode: live.to.code,
-          toName: live.to.name,
+          fromCode: liveCorridor.from.code,
+          fromName: liveCorridor.from.name,
+          toCode: liveCorridor.to.code,
+          toName: liveCorridor.to.name,
         }}
       />
 
@@ -108,17 +111,17 @@ export default async function CorridorCrowdingPage({
         <div className="flex items-start justify-between gap-4">
           <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
             <Link
-              href={`/station/${encodeURIComponent(live.from.code)}`}
+              href={`/station/${encodeURIComponent(liveCorridor.from.code)}`}
               className="hover:opacity-75"
             >
-              {live.from.name}
+              {liveCorridor.from.name}
             </Link>{" "}
             →{" "}
             <Link
-              href={`/station/${encodeURIComponent(live.to.code)}`}
+              href={`/station/${encodeURIComponent(liveCorridor.to.code)}`}
               className="hover:opacity-75"
             >
-              {live.to.name}
+              {liveCorridor.to.name}
             </Link>
           </h1>
 
@@ -132,21 +135,9 @@ export default async function CorridorCrowdingPage({
             >
               <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-
-            <PinButton
-              item={{
-                kind: "journey",
-                fromCode: live.from.code,
-                fromName: live.from.name,
-                toCode: live.to.code,
-                toName: live.to.name,
-                isDefault: true,
-              }}
-            />
           </div>
         </div>
 
-        {/* Route mental-model switch: Live commuter view vs Historical analytics */}
         <nav
           aria-label="Route sections"
           className="flex items-center gap-6 border-b border-[var(--border-subtle)] text-sm"
@@ -155,16 +146,16 @@ export default async function CorridorCrowdingPage({
             Live trains
           </span>
           <Link
-            href={`/crowding/${live.corridorSlug}/history`}
+            href={`/crowding/${corridorSlug}/history`}
             className="border-b-2 border-transparent pb-2.5 font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
           >
-            History &amp; carriages
+            Route history
           </Link>
         </nav>
       </div>
 
-      <CorridorCrowdingExplorer
-        initialLive={live}
+      <CorridorLivePicker
+        initialCorridor={liveCorridor}
         initialDate={date ?? null}
         initialAtTime={at ?? null}
       />
@@ -173,7 +164,7 @@ export default async function CorridorCrowdingPage({
 
       <div className="border-t border-[var(--border-subtle)] pt-5 text-xs">
         <Link
-          href={`/journey?from=${encodeURIComponent(live.from.code)}&to=${encodeURIComponent(live.to.code)}`}
+          href={`/journey?from=${encodeURIComponent(liveCorridor.from.code)}&to=${encodeURIComponent(liveCorridor.to.code)}`}
           className="text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
         >
           Timetable &amp; Delay Repay →

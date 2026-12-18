@@ -3,11 +3,22 @@ import { crowdingNetworkSnapshots } from "@/db/schema";
 import { cachedQuery } from "@/lib/cache";
 import { resolveOperator } from "@/lib/rail/operators";
 import type {
-  CoachGapCubeRow,
-  DropCubeRow,
+  HourlyCubeRow,
   MacroCubeRow,
+  ReliabilityDayRow,
+  ReliabilityOperatorRow,
+  ReliabilitySnapshotPayload,
+  ReliabilityStationRow,
   RouteCubeRow,
+  TopServiceCubeRow,
 } from "./stats-builder";
+
+export function formatOneInX(pct: number | null | undefined): string | null {
+  if (pct == null || !Number.isFinite(pct) || pct < 2 || pct > 55) return null;
+  const denom = Math.round(100 / pct);
+  if (denom < 2 || denom > 50) return null;
+  return `1 in ${denom}`;
+}
 
 export interface NetworkCrowdingStatsResult {
   hasData: boolean;
@@ -24,6 +35,7 @@ export interface NetworkCrowdingStatsResult {
     totalSamples: number;
     overallAvgPct: number | null;
     busyRatePct: number | null;
+    veryBusyRatePct: number | null;
     wfhGapPct: number | null;
     tueThuAvgPct: number | null;
     monFriAvgPct: number | null;
@@ -31,7 +43,17 @@ export interface NetworkCrowdingStatsResult {
     quietestDay: { label: string; avgPct: number } | null;
     busiestMonth: { yearMonth: string; avgPct: number } | null;
     quietestMonth: { yearMonth: string; avgPct: number } | null;
+    crunchHour: { label: string; avgPct: number } | null;
+    quietestDaytimeHour: { label: string; avgPct: number } | null;
+    postPeakDropPct: number | null;
   };
+  byHour: Array<{
+    hour: number;
+    label: string;
+    avgPct: number;
+    busyRatePct: number;
+    sampleCount: number;
+  }>;
   byDayOfWeek: Array<{
     dow: number;
     label: string;
@@ -51,6 +73,10 @@ export interface NetworkCrowdingStatsResult {
     avgPct: number;
     busyRatePct: number;
     samples: number;
+    onTime3mPct: number | null;
+    cancelRatePct: number | null;
+    dr15OrCancelPct: number | null;
+    shortFormRatePct: number | null;
   }>;
   busiestRoutes: Array<{
     routeId: number;
@@ -59,6 +85,7 @@ export interface NetworkCrowdingStatsResult {
     tocCode: string;
     operatorShortName: string;
     avgPct: number;
+    busyRatePct: number;
     samples: number;
   }>;
   quietestRoutes: Array<{
@@ -68,55 +95,56 @@ export interface NetworkCrowdingStatsResult {
     tocCode: string;
     operatorShortName: string;
     avgPct: number;
+    busyRatePct: number;
     samples: number;
   }>;
-  carriageImbalance: Array<{
-    stationName: string;
-    routeLabel: string;
+  topOvercrowdedTrains: Array<{
+    uid: string;
+    depTimeHm: string;
+    originName: string;
+    destName: string;
     corridorSlug: string;
     tocCode: string;
     operatorShortName: string;
-    busiestCoach: string;
-    busiestPct: number;
-    quietestCoach: string;
-    quietestPct: number;
-    spreadPct: number;
-    coaches: Array<{ coachNumber: string; avgPct: number }>;
+    avgPct: number;
+    p90Pct: number;
     samples: number;
   }>;
-  biggestDrops: Array<{
-    fromName: string;
-    toName: string;
-    routeLabel: string;
-    corridorSlug: string;
-    tocCode: string;
-    operatorShortName: string;
-    fromPct: number;
-    toPct: number;
-    deltaPct: number;
-    samples: number;
-  }>;
+  reliability: {
+    hasData: boolean;
+    periodDays: number;
+    evaluatedRuns: number;
+    cancelRatePct: number;
+    dr15OrCancelPct: number;
+    sundayCancelPct: number | null;
+    weekdayCancelPct: number | null;
+    sundayMultiplier: number | null;
+    byDayOfWeek: ReliabilityDayRow[];
+    worstMajorStations: ReliabilityStationRow[];
+  };
 }
 
 interface SnapshotBundle {
   updatedAtIso: string | null;
   macro: MacroCubeRow[];
+  hourly: HourlyCubeRow[];
   routes: RouteCubeRow[];
-  coachGaps: CoachGapCubeRow[];
-  drops: DropCubeRow[];
+  topServices: TopServiceCubeRow[];
+  reliability: ReliabilitySnapshotPayload | null;
 }
 
 async function loadSnapshotBundle(): Promise<SnapshotBundle> {
   return cachedQuery(
-    "stats:snapshots:v1",
+    "stats:snapshots:v2",
     async () => {
       try {
         const rows = await db.select().from(crowdingNetworkSnapshots);
         let updatedAtIso: string | null = null;
         let macro: MacroCubeRow[] = [];
+        let hourly: HourlyCubeRow[] = [];
         let routes: RouteCubeRow[] = [];
-        let coachGaps: CoachGapCubeRow[] = [];
-        let drops: DropCubeRow[] = [];
+        let topServices: TopServiceCubeRow[] = [];
+        let reliability: ReliabilitySnapshotPayload | null = null;
 
         for (const r of rows) {
           if (r.updatedAt) {
@@ -125,22 +153,39 @@ async function loadSnapshotBundle(): Promise<SnapshotBundle> {
           }
           if (r.key === "macro_cube" && Array.isArray(r.payload)) {
             macro = r.payload as MacroCubeRow[];
+          } else if (r.key === "hourly_cube" && Array.isArray(r.payload)) {
+            hourly = r.payload as HourlyCubeRow[];
           } else if (r.key === "route_cube" && Array.isArray(r.payload)) {
             routes = r.payload as RouteCubeRow[];
-          } else if (r.key === "coach_gap_cube" && Array.isArray(r.payload)) {
-            coachGaps = r.payload as CoachGapCubeRow[];
-          } else if (r.key === "drop_cube" && Array.isArray(r.payload)) {
-            drops = r.payload as DropCubeRow[];
+          } else if (
+            r.key === "top_services_cube" &&
+            Array.isArray(r.payload)
+          ) {
+            topServices = r.payload as TopServiceCubeRow[];
+          } else if (
+            r.key === "reliability_cube" &&
+            r.payload &&
+            typeof r.payload === "object"
+          ) {
+            reliability = r.payload as ReliabilitySnapshotPayload;
           }
         }
-        return { updatedAtIso, macro, routes, coachGaps, drops };
+        return {
+          updatedAtIso,
+          macro,
+          hourly,
+          routes,
+          topServices,
+          reliability,
+        };
       } catch {
         return {
           updatedAtIso: null,
           macro: [],
+          hourly: [],
           routes: [],
-          coachGaps: [],
-          drops: [],
+          topServices: [],
+          reliability: null,
         };
       }
     },
@@ -163,6 +208,20 @@ function matchesDayGrp(dayGrp: "weekday" | "weekend", dow: string): boolean {
   const parsed = Number.parseInt(dow, 10);
   if (!Number.isFinite(parsed)) return true;
   return parsed <= 4 ? dayGrp === "weekday" : dayGrp === "weekend";
+}
+
+function matchesServiceDowGroup(
+  dg: "weekday" | "sat" | "sun",
+  dow: string,
+): boolean {
+  if (dow === "all") return true;
+  if (dow === "weekday") return dg === "weekday";
+  if (dow === "weekend") return dg === "sat" || dg === "sun";
+  const parsed = Number.parseInt(dow, 10);
+  if (!Number.isFinite(parsed)) return true;
+  if (parsed === 5) return dg === "sat";
+  if (parsed === 6) return dg === "sun";
+  return dg === "weekday";
 }
 
 export async function getNetworkCrowdingStats({
@@ -193,6 +252,19 @@ export async function getNetworkCrowdingStats({
     .sort((a, b) => a.name.localeCompare(b.name));
   const availableYears = Array.from(yearSet).sort((a, b) => b.localeCompare(a));
 
+  const emptyReliability: NetworkCrowdingStatsResult["reliability"] = {
+    hasData: false,
+    periodDays: 30,
+    evaluatedRuns: 0,
+    cancelRatePct: 0,
+    dr15OrCancelPct: 0,
+    sundayCancelPct: null,
+    weekdayCancelPct: null,
+    sundayMultiplier: null,
+    byDayOfWeek: [],
+    worstMajorStations: [],
+  };
+
   if (!hasData) {
     return {
       hasData: false,
@@ -204,6 +276,7 @@ export async function getNetworkCrowdingStats({
         totalSamples: 0,
         overallAvgPct: null,
         busyRatePct: null,
+        veryBusyRatePct: null,
         wfhGapPct: null,
         tueThuAvgPct: null,
         monFriAvgPct: null,
@@ -211,20 +284,25 @@ export async function getNetworkCrowdingStats({
         quietestDay: null,
         busiestMonth: null,
         quietestMonth: null,
+        crunchHour: null,
+        quietestDaytimeHour: null,
+        postPeakDropPct: null,
       },
+      byHour: [],
       byDayOfWeek: [],
       byMonth: [],
       byOperator: [],
       busiestRoutes: [],
       quietestRoutes: [],
-      carriageImbalance: [],
-      biggestDrops: [],
+      topOvercrowdedTrains: [],
+      reliability: emptyReliability,
     };
   }
 
   let totalSamples = 0;
   let totalSumPct = 0;
   let totalHigh = 0;
+  let totalVeryHigh = 0;
   const dowMap = new Map<number, { samples: number; sumPct: number; high: number }>();
   const monthMap = new Map<string, { samples: number; sumPct: number }>();
   const opMap = new Map<string, { samples: number; sumPct: number; high: number }>();
@@ -234,7 +312,6 @@ export async function getNetworkCrowdingStats({
     if (timeBand !== "all" && r.band !== timeBand) continue;
     if (year !== "all" && !r.yearMonth.startsWith(`${year}-`)) continue;
 
-    // Operator table ignores toc filter so operators can still be compared (or keep? Keeping all TOCs when filtered by day/time/year makes switching operators effortless!)
     const ob = opMap.get(r.tocCode) ?? { samples: 0, sumPct: 0, high: 0 };
     if (matchesDowNum(r.dow, dow)) {
       ob.samples += r.samples;
@@ -243,7 +320,6 @@ export async function getNetworkCrowdingStats({
       opMap.set(r.tocCode, ob);
     }
 
-    // DoW breakdown respects toc, timeBand & year (ignores dow filter so Mon–Sun WFH shape stays visible)
     const dbkt = dowMap.get(r.dow) ?? { samples: 0, sumPct: 0, high: 0 };
     dbkt.samples += r.samples;
     dbkt.sumPct += r.sumPct;
@@ -255,11 +331,57 @@ export async function getNetworkCrowdingStats({
     totalSamples += r.samples;
     totalSumPct += r.sumPct;
     totalHigh += r.highCnt;
+    totalVeryHigh += r.veryHighCnt ?? 0;
 
     const mb = monthMap.get(r.yearMonth) ?? { samples: 0, sumPct: 0 };
     mb.samples += r.samples;
     mb.sumPct += r.sumPct;
     monthMap.set(r.yearMonth, mb);
+  }
+
+  // Hourly aggregation (for crunch hour & quietest hours)
+  const hourMap = new Map<number, { samples: number; sumPct: number; high: number }>();
+  for (const h of bundle.hourly) {
+    if (toc !== "all" && h.tocCode !== toc) continue;
+    if (!matchesDowNum(h.dow, dow)) continue;
+    if (year !== "all" && h.yr !== year) continue;
+    const hb = hourMap.get(h.hour) ?? { samples: 0, sumPct: 0, high: 0 };
+    hb.samples += h.samples;
+    hb.sumPct += h.sumPct;
+    hb.high += h.highCnt;
+    hourMap.set(h.hour, hb);
+  }
+  const byHour = Array.from(hourMap.entries())
+    .filter(([hr]) => hr >= 5 && hr <= 23)
+    .sort((a, b) => a[0] - b[0])
+    .map(([hr, b]) => ({
+      hour: hr,
+      label: `${String(hr).padStart(2, "0")}:00`,
+      avgPct: b.samples > 0 ? Math.round(b.sumPct / b.samples) : 0,
+      busyRatePct: b.samples > 0 ? Math.round((b.high / b.samples) * 100) : 0,
+      sampleCount: b.samples,
+    }));
+
+  const daytimeHours = byHour.filter((h) => h.hour >= 7 && h.hour <= 20 && h.sampleCount >= 20);
+  const crunchHourRow =
+    daytimeHours.length > 0
+      ? daytimeHours.reduce((b, c) => (c.avgPct > b.avgPct ? c : b), daytimeHours[0])
+      : null;
+  const quietestHourRow =
+    daytimeHours.length > 0
+      ? daytimeHours.reduce((b, c) => (c.avgPct < b.avgPct ? c : b), daytimeHours[0])
+      : null;
+
+  const amPeakHours = byHour.filter((h) => h.hour === 8);
+  const postPeakHours = byHour.filter((h) => h.hour >= 10 && h.hour <= 15);
+  let postPeakDropPct: number | null = null;
+  if (amPeakHours.length > 0 && postPeakHours.length > 0) {
+    const amAvg = amPeakHours[0].avgPct;
+    const postSum = postPeakHours.reduce((a, b) => a + b.avgPct, 0);
+    const postAvg = Math.round(postSum / postPeakHours.length);
+    if (amAvg > 0 && amAvg > postAvg) {
+      postPeakDropPct = Math.round(((amAvg - postAvg) / amAvg) * 100);
+    }
   }
 
   const dowLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -275,7 +397,7 @@ export async function getNetworkCrowdingStats({
     };
   });
 
-  // WFH metric: Tue-Thu average vs Mon & Fri average
+  // TWaT hybrid-work gap: Tue–Thu vs Mon/Fri
   let tueThuS = 0;
   let tueThuSum = 0;
   let monFriS = 0;
@@ -309,9 +431,15 @@ export async function getNetworkCrowdingStats({
       sampleCount: b.samples,
     }));
 
+  const relOpMap = new Map<string, ReliabilityOperatorRow>();
+  for (const r of bundle.reliability?.byOperator ?? []) {
+    relOpMap.set(r.tocCode, r);
+  }
+
   const byOperator = Array.from(opMap.entries())
     .map(([tocCode, b]) => {
       const op = resolveOperator(tocCode);
+      const rel = relOpMap.get(tocCode);
       return {
         tocCode,
         name: op.name,
@@ -319,10 +447,14 @@ export async function getNetworkCrowdingStats({
         avgPct: b.samples > 0 ? Math.round(b.sumPct / b.samples) : 0,
         busyRatePct: b.samples > 0 ? Math.round((b.high / b.samples) * 100) : 0,
         samples: b.samples,
+        onTime3mPct: rel?.onTime3mPct ?? null,
+        cancelRatePct: rel?.cancelRatePct ?? null,
+        dr15OrCancelPct: rel?.dr15OrCancelPct ?? null,
+        shortFormRatePct: rel?.shortFormRatePct ?? null,
       };
     })
     .filter((o) => o.samples > 0)
-    .sort((a, b) => b.samples - a.samples);
+    .sort((a, b) => b.avgPct - a.avgPct || b.samples - a.samples);
 
   const nonZeroDays = byDayOfWeek.filter((d) => d.sampleCount > 0);
   const sortedDays = [...nonZeroDays].sort((a, b) => a.avgPct - b.avgPct);
@@ -344,7 +476,7 @@ export async function getNetworkCrowdingStats({
     ? { yearMonth: sortedMonths[0].yearMonth, avgPct: sortedMonths[0].avgPct }
     : null;
 
-  // Routes ranking (aggregated across filtered dayGrp/band/yr)
+  // Routes ranking
   const routeAgg = new Map<
     string,
     {
@@ -354,6 +486,7 @@ export async function getNetworkCrowdingStats({
       tocCode: string;
       samples: number;
       sumPct: number;
+      highCnt: number;
     }
   >();
   for (const r of bundle.routes) {
@@ -369,9 +502,11 @@ export async function getNetworkCrowdingStats({
       tocCode: r.tocCode,
       samples: 0,
       sumPct: 0,
+      highCnt: 0,
     };
     prev.samples += r.samples;
     prev.sumPct += r.sumPct;
+    prev.highCnt += r.highCnt;
     routeAgg.set(k, prev);
   }
   const rankedRoutes = Array.from(routeAgg.values())
@@ -383,6 +518,7 @@ export async function getNetworkCrowdingStats({
       tocCode: r.tocCode,
       operatorShortName: resolveOperator(r.tocCode).shortName,
       avgPct: Math.round(r.sumPct / r.samples),
+      busyRatePct: Math.round((r.highCnt / r.samples) * 100),
       samples: r.samples,
     }));
 
@@ -394,70 +530,61 @@ export async function getNetworkCrowdingStats({
     .sort((a, b) => a.avgPct - b.avgPct || b.samples - a.samples)
     .slice(0, 10);
 
-  // Carriage imbalance ranking (deduplicated by route+station)
-  const seenCoachGap = new Set<string>();
-  const carriageImbalance: NetworkCrowdingStatsResult["carriageImbalance"] = [];
-  const filteredCoachGaps = bundle.coachGaps
-    .filter((r) => {
-      if (toc !== "all" && r.tocCode !== toc) return false;
-      if (!matchesDayGrp(r.dayGrp, dow)) return false;
-      if (timeBand !== "all" && r.band !== timeBand) return false;
-      if (year !== "all" && r.yr !== year) return false;
-      return true;
-    })
-    .sort((a, b) => b.spreadPct - a.spreadPct || b.samples - a.samples);
-
-  for (const r of filteredCoachGaps) {
-    const dk = `${r.corridorSlug}|${r.stationName}`;
-    if (seenCoachGap.has(dk)) continue;
-    seenCoachGap.add(dk);
-    carriageImbalance.push({
-      stationName: r.stationName,
-      routeLabel: r.routeLabel,
-      corridorSlug: r.corridorSlug,
-      tocCode: r.tocCode,
-      operatorShortName: resolveOperator(r.tocCode).shortName,
-      busiestCoach: r.busiestCoach,
-      busiestPct: r.busiestPct,
-      quietestCoach: r.quietestCoach,
-      quietestPct: r.quietestPct,
-      spreadPct: r.spreadPct,
-      coaches: r.coaches,
-      samples: r.samples,
+  // Top 10 Most Overcrowded Named Trains (deduplicated by uid)
+  const seenUid = new Set<string>();
+  const topOvercrowdedTrains: NetworkCrowdingStatsResult["topOvercrowdedTrains"] =
+    [];
+  for (const s of bundle.topServices) {
+    if (toc !== "all" && s.tocCode !== toc) continue;
+    if (!matchesServiceDowGroup(s.dowGroup, dow)) continue;
+    if (timeBand !== "all" && s.band !== timeBand) continue;
+    if (seenUid.has(s.uid)) continue;
+    seenUid.add(s.uid);
+    topOvercrowdedTrains.push({
+      uid: s.uid,
+      depTimeHm: s.depTimeHm,
+      originName: s.originName,
+      destName: s.destName,
+      corridorSlug: s.corridorSlug,
+      tocCode: s.tocCode,
+      operatorShortName: resolveOperator(s.tocCode).shortName,
+      avgPct: s.avgPct,
+      p90Pct: s.p90Pct,
+      samples: s.samples,
     });
-    if (carriageImbalance.length >= 10) break;
+    if (topOvercrowdedTrains.length >= 10) break;
   }
 
-  // Station-to-station biggest drops (deduplicated by pair+route)
-  const seenDrop = new Set<string>();
-  const biggestDrops: NetworkCrowdingStatsResult["biggestDrops"] = [];
-  const filteredDrops = bundle.drops
-    .filter((r) => {
-      if (toc !== "all" && r.tocCode !== toc) return false;
-      if (!matchesDayGrp(r.dayGrp, dow)) return false;
-      if (timeBand !== "all" && r.band !== timeBand) return false;
-      if (year !== "all" && r.yr !== year) return false;
-      return true;
-    })
-    .sort((a, b) => a.deltaPct - b.deltaPct || b.samples - a.samples);
-
-  for (const r of filteredDrops) {
-    const dk = `${r.corridorSlug}|${r.fromName}|${r.toName}`;
-    if (seenDrop.has(dk)) continue;
-    seenDrop.add(dk);
-    biggestDrops.push({
-      fromName: r.fromName,
-      toName: r.toName,
-      routeLabel: r.routeLabel,
-      corridorSlug: r.corridorSlug,
-      tocCode: r.tocCode,
-      operatorShortName: resolveOperator(r.tocCode).shortName,
-      fromPct: r.fromPct,
-      toPct: r.toPct,
-      deltaPct: r.deltaPct,
-      samples: r.samples,
-    });
-    if (biggestDrops.length >= 10) break;
+  // Reliability summary (Sunday vs Weekday cancellation gap + worst major stations)
+  let reliability: NetworkCrowdingStatsResult["reliability"] = emptyReliability;
+  if (bundle.reliability && bundle.reliability.evaluatedRuns > 0) {
+    const rel = bundle.reliability;
+    const sunRow = rel.byDayOfWeek.find((d) => d.dow === 6) ?? null;
+    const wkdayRows = rel.byDayOfWeek.filter((d) => d.dow >= 0 && d.dow <= 4);
+    const wkdayEval = wkdayRows.reduce((a, b) => a + b.evaluatedRuns, 0);
+    const wkdayWeightedCanc = wkdayRows.reduce(
+      (a, b) => a + b.cancelRatePct * b.evaluatedRuns,
+      0,
+    );
+    const weekdayCancelPct =
+      wkdayEval > 0 ? Number((wkdayWeightedCanc / wkdayEval).toFixed(1)) : null;
+    const sundayCancelPct = sunRow ? sunRow.cancelRatePct : null;
+    const sundayMultiplier =
+      sundayCancelPct != null && weekdayCancelPct != null && weekdayCancelPct > 0
+        ? Number((sundayCancelPct / weekdayCancelPct).toFixed(1))
+        : null;
+    reliability = {
+      hasData: true,
+      periodDays: rel.periodDays,
+      evaluatedRuns: rel.evaluatedRuns,
+      cancelRatePct: rel.cancelRatePct,
+      dr15OrCancelPct: rel.dr15OrCancelPct,
+      sundayCancelPct,
+      weekdayCancelPct,
+      sundayMultiplier,
+      byDayOfWeek: rel.byDayOfWeek,
+      worstMajorStations: rel.worstMajorStations,
+    };
   }
 
   return {
@@ -472,6 +599,10 @@ export async function getNetworkCrowdingStats({
         totalSamples > 0 ? Math.round(totalSumPct / totalSamples) : null,
       busyRatePct:
         totalSamples > 0 ? Math.round((totalHigh / totalSamples) * 100) : null,
+      veryBusyRatePct:
+        totalSamples > 0
+          ? Math.round((totalVeryHigh / totalSamples) * 100)
+          : null,
       wfhGapPct,
       tueThuAvgPct,
       monFriAvgPct,
@@ -479,13 +610,21 @@ export async function getNetworkCrowdingStats({
       quietestDay,
       busiestMonth,
       quietestMonth,
+      crunchHour: crunchHourRow
+        ? { label: crunchHourRow.label, avgPct: crunchHourRow.avgPct }
+        : null,
+      quietestDaytimeHour: quietestHourRow
+        ? { label: quietestHourRow.label, avgPct: quietestHourRow.avgPct }
+        : null,
+      postPeakDropPct,
     },
+    byHour,
     byDayOfWeek,
     byMonth,
     byOperator,
     busiestRoutes,
     quietestRoutes,
-    carriageImbalance,
-    biggestDrops,
+    topOvercrowdedTrains,
+    reliability,
   };
 }

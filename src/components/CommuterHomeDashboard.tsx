@@ -1,62 +1,60 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  ArrowLeftRight,
-  ChevronLeft,
-  ChevronRight,
-  Star,
-  X,
-} from "lucide-react";
-import { formatTimeHm } from "@/lib/format";
-import { startNavigationProgress } from "./NavigationProgress";
+import { ArrowLeftRight } from "lucide-react";
+import type { LiveTripSnapshot } from "@/lib/queries/live-trips";
 import {
   buildCorridorSlug,
-  getHomeLines,
   readSavedRailItems,
+  readSavedTrips,
   readVisitedRailItems,
-  removeVisitedRailItem,
   SAVED_CHANGE_EVENT,
   savedItemKey,
-  toggleSavedRailItem,
-  type HomeLineEntry,
+  savedTripKey,
+  serializeTripsCookie,
+  type SavedRailItem,
+  type SavedTrip,
+  type SavedTripSpec,
 } from "@/lib/saved-rail";
-import type {
-  CorridorLiveCrowdingResult,
-  StationLiveCrowdingResult,
-} from "@/lib/queries/crowding";
 import { resolveFirstStationMatch } from "./HomeFinderHero";
+import { LiveTripCard } from "./LiveTrainView";
+import { startNavigationProgress } from "./NavigationProgress";
 import { RailyLogo } from "./RailyLogo";
 import { StationCombobox, type StationOption } from "./StationCombobox";
-import { TrainSilhouette } from "./CarriageStrip";
+import { useLiveStream } from "./useLiveStream";
 
-type LinePayload =
-  | { kind: "corridor"; data: CorridorLiveCrowdingResult }
-  | { kind: "station"; data: StationLiveCrowdingResult };
+const QUICK_CORRIDORS = [
+  {
+    slug: "southall-to-london-liverpool-street",
+    label: "Southall → London Liverpool Street",
+  },
+  {
+    slug: "london-bridge-to-london-charing-cross",
+    label: "London Bridge → London Charing Cross",
+  },
+  {
+    slug: "london-paddington-to-london-liverpool-street",
+    label: "London Paddington → London Liverpool Street",
+  },
+  {
+    slug: "east-croydon-to-london-bridge",
+    label: "East Croydon → London Bridge",
+  },
+];
 
-function matchesInitialPayload(
-  entry: HomeLineEntry,
-  payload: LinePayload | null,
-): payload is LinePayload {
-  if (!payload) return false;
-  if (entry.item.kind === "journey" && payload.kind === "corridor") {
-    return (
-      payload.data.from.code.toUpperCase() ===
-        entry.item.fromCode.toUpperCase() &&
-      payload.data.to.code.toUpperCase() === entry.item.toCode.toUpperCase()
-    );
-  }
-  if (entry.item.kind === "station" && payload.kind === "station") {
-    return (
-      payload.data.station.code.toUpperCase() === entry.item.code.toUpperCase()
-    );
-  }
-  return false;
-}
-
-function deriveRecentStations(entries: HomeLineEntry[]): StationOption[] {
+function deriveRecentStations(
+  trips: SavedTrip[],
+  legacy: SavedRailItem[],
+): StationOption[] {
   const seen = new Set<string>();
   const out: StationOption[] = [];
   const push = (code: string, name: string) => {
@@ -69,12 +67,16 @@ function deriveRecentStations(entries: HomeLineEntry[]): StationOption[] {
       crs: key.length === 3 ? key : null,
     });
   };
-  for (const e of entries) {
-    if (e.item.kind === "journey") {
-      push(e.item.fromCode, e.item.fromName);
-      push(e.item.toCode, e.item.toName);
+  for (const t of trips) {
+    push(t.fromCode, t.fromName);
+    push(t.toCode, t.toName);
+  }
+  for (const item of legacy) {
+    if (item.kind === "journey") {
+      push(item.fromCode, item.fromName);
+      push(item.toCode, item.toName);
     } else {
-      push(e.item.code, e.item.name);
+      push(item.code, item.name);
     }
   }
   for (const v of readVisitedRailItems()) {
@@ -88,363 +90,103 @@ function deriveRecentStations(entries: HomeLineEntry[]): StationOption[] {
   return out.slice(0, 6);
 }
 
-function HomeLineRow({
-  entry,
-  initialPayload,
-  savedKeys,
-}: {
-  entry: HomeLineEntry;
-  initialPayload: LinePayload | null;
-  savedKeys: Set<string>;
-}) {
-  const [reversed, setReversed] = useState(false);
-  const [payload, setPayload] = useState<LinePayload | null>(() =>
-    matchesInitialPayload(entry, initialPayload) ? initialPayload : null,
-  );
-  const [loading, setLoading] = useState(
-    () => !matchesInitialPayload(entry, initialPayload),
-  );
-  const [trainIdx, setTrainIdx] = useState(0);
-
-  const entryKey = savedItemKey(entry.item);
-
-  const item = entry.item;
-  const isCorridor = item.kind === "journey";
-  const fromCode =
-    item.kind === "journey"
-      ? reversed
-        ? item.toCode
-        : item.fromCode
-      : item.code;
-  const toCode =
-    item.kind === "journey"
-      ? reversed
-        ? item.fromCode
-        : item.toCode
-      : null;
-  const fromName =
-    item.kind === "journey"
-      ? reversed
-        ? item.toName
-        : item.fromName
-      : item.name;
-  const toName =
-    item.kind === "journey"
-      ? reversed
-        ? item.fromName
-        : item.toName
-      : null;
-  const displayedItem =
-    item.kind === "journey" && reversed
-      ? {
-          kind: "journey" as const,
-          fromCode: item.toCode,
-          fromName: item.toName,
-          toCode: item.fromCode,
-          toName: item.fromName,
-        }
-      : item;
-  const pinned = savedKeys.has(savedItemKey(displayedItem));
-
-  useEffect(() => {
-    if (!reversed && matchesInitialPayload(entry, initialPayload)) {
-      return;
+function shouldStreamLiveTrips(
+  trips: ReadonlyArray<LiveTripSnapshot>,
+  refMs: number,
+): boolean {
+  if (trips.length === 0) return false;
+  for (const t of trips) {
+    if (t.status === "live" || t.status === "running") return true;
+    if (t.status === "scheduled") {
+      const depIso = t.actualDeparture ?? t.scheduledDeparture;
+      if (!depIso) return true;
+      const depMs = Date.parse(depIso);
+      if (Number.isFinite(depMs) && depMs - refMs <= 90 * 60_000) {
+        return true;
+      }
     }
-    const ac = new AbortController();
-    const sp = new URLSearchParams({ from: fromCode, limit: "8" });
-    if (toCode) sp.set("to", toCode);
+  }
+  return false;
+}
 
-    fetch(`/api/commute/crowding?${sp.toString()}`, { signal: ac.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (!json || ac.signal.aborted) return;
-        setPayload(
-          toCode
-            ? { kind: "corridor", data: json as CorridorLiveCrowdingResult }
-            : { kind: "station", data: json as StationLiveCrowdingResult },
-        );
-        setTrainIdx(0);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!ac.signal.aborted) setLoading(false);
-      });
+function sortSavedTrips(
+  trips: ReadonlyArray<LiveTripSnapshot>,
+): LiveTripSnapshot[] {
+  const rank = (s: LiveTripSnapshot["status"]) => {
+    if (s === "live") return 0;
+    if (s === "running") return 1;
+    if (s === "scheduled") return 2;
+    if (s === "cancelled") return 3;
+    if (s === "completed") return 4;
+    return 5;
+  };
+  return [...trips].sort((a, b) => {
+    const ra = rank(a.status);
+    const rb = rank(b.status);
+    if (ra !== rb) return ra - rb;
+    return a.depTimeHm.localeCompare(b.depTimeHm);
+  });
+}
 
-    return () => ac.abort();
-  }, [entry, entryKey, fromCode, toCode, reversed, initialPayload]);
+function subscribeSavedStore(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(SAVED_CHANGE_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(SAVED_CHANGE_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
 
-  const services = payload?.data.services ?? [];
-  const safeIdx =
-    services.length > 0 ? Math.min(trainIdx, services.length - 1) : 0;
-  const activeService = services[safeIdx] ?? null;
+let cachedClientSnapshotRaw = "";
+let cachedClientSnapshot: {
+  mounted: boolean;
+  trips: SavedTrip[];
+  legacy: SavedRailItem[];
+  recent: StationOption[];
+} = {
+  mounted: false,
+  trips: [],
+  legacy: [],
+  recent: [],
+};
 
-  const titleHref = isCorridor
-    ? `/crowding/${
-        payload?.kind === "corridor"
-          ? payload.data.corridorSlug
-          : buildCorridorSlug(fromName, toName ?? "")
-      }`
-    : `/station/${encodeURIComponent(fromCode)}`;
+const SERVER_SNAPSHOT = cachedClientSnapshot;
 
-  const depLabel = activeService
-    ? formatTimeHm(
-        activeService.actualDeparture ?? activeService.scheduledDeparture,
-      )
-    : null;
-  const arrLabel = activeService
-    ? formatTimeHm(
-        activeService.actualArrival ?? activeService.scheduledArrival,
-      )
-    : null;
-  const isDelayed =
-    activeService != null &&
-    activeService.depDelayMin != null &&
-    activeService.depDelayMin > 1 &&
-    !activeService.isCancelled;
-  const isLive =
-    activeService != null &&
-    (activeService.crowdingTier === "live_coaches" ||
-      activeService.crowdingTier === "live_train");
-  const isTypical =
-    activeService != null &&
-    (activeService.crowdingTier === "typical_coaches" ||
-      activeService.crowdingTier === "typical_train");
+function getClientSavedSnapshot() {
+  if (typeof window === "undefined") return SERVER_SNAPSHOT;
+  const trips = readSavedTrips();
+  const legacy = readSavedRailItems();
+  const rawKey = `${JSON.stringify(trips)}|${JSON.stringify(legacy)}`;
+  if (rawKey !== cachedClientSnapshotRaw || !cachedClientSnapshot.mounted) {
+    cachedClientSnapshotRaw = rawKey;
+    cachedClientSnapshot = {
+      mounted: true,
+      trips,
+      legacy,
+      recent: deriveRecentStations(trips, legacy),
+    };
+  }
+  return cachedClientSnapshot;
+}
 
-  const isUpstreamLive = Boolean(
-    activeService &&
-      !activeService.isCancelled &&
-      activeService.liveNow &&
-      !activeService.liveNow.isAtOrigin &&
-      activeService.expectedAtBoard,
-  );
-  const shownCoaches =
-    isUpstreamLive && activeService?.expectedAtBoard?.coaches.length
-      ? activeService.expectedAtBoard.coaches
-      : activeService?.coaches ?? [];
-  const shownPct =
-    isUpstreamLive && activeService?.expectedAtBoard
-      ? activeService.expectedAtBoard.pct
-      : activeService?.overallPct ?? null;
-  const shownTypical = isUpstreamLive
-    ? null
-    : activeService?.typicalOverallPct ?? null;
-  const shownIsTypical = isUpstreamLive ? true : isTypical;
-
-  const liveStationText =
-    activeService?.liveNow != null
-      ? `Live ${activeService.liveNow.pct}% at ${activeService.liveNow.stationName}${
-          activeService.liveNow.agoMin != null
-            ? activeService.liveNow.agoMin === 0
-              ? " now"
-              : ` (${activeService.liveNow.agoMin}m)`
-            : ""
-        }`
-      : isLive && activeService?.weighedAtName
-        ? `Live · weighed at ${activeService.weighedAtName}${
-            activeService.weighedAtAgoMin != null
-              ? activeService.weighedAtAgoMin === 0
-                ? " just now"
-                : ` ${activeService.weighedAtAgoMin}m ago`
-              : ""
-          }`
-        : null;
-
-  return (
-    <article className="space-y-3 py-5 first:pt-0">
-      <div className="flex items-center justify-between gap-2">
-        <Link
-          href={titleHref}
-          className="min-w-0 truncate font-serif text-lg font-semibold text-[var(--text-primary)] transition-opacity hover:opacity-75 sm:text-xl"
-        >
-          {isCorridor ? `${fromName} → ${toName}` : fromName}
-        </Link>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          {isCorridor ? (
-            <button
-              type="button"
-              onClick={() => {
-                setLoading(true);
-                setReversed((r) => !r);
-              }}
-              aria-label="Reverse direction"
-              title="Reverse direction"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-            >
-              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={() => toggleSavedRailItem(displayedItem)}
-            aria-label={pinned ? "Remove from saved lines" : "Save line"}
-            aria-pressed={pinned}
-            title={pinned ? "Saved" : "Save line"}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-          >
-            <Star
-              className={`h-4 w-4 ${pinned ? "fill-current text-[var(--text-primary)]" : ""}`}
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => removeVisitedRailItem(entry.item)}
-            aria-label="Dismiss line from home"
-            title="Dismiss"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      {activeService ? (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
-              <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
-                {depLabel}
-              </span>
-              {isDelayed ? (
-                <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                  +{activeService.depDelayMin}m
-                </span>
-              ) : null}
-              {!isCorridor ? (
-                <span className="truncate font-medium text-[var(--text-primary)]">
-                  → {activeService.trainDestName}
-                </span>
-              ) : arrLabel && arrLabel !== "-" ? (
-                <span className="font-mono tabular-nums text-[var(--text-muted)]">
-                  → {arrLabel}
-                </span>
-              ) : null}
-              {activeService.depPlatform ? (
-                <span className="font-mono text-[var(--text-muted)]">
-                  Plat {activeService.depPlatform}
-                </span>
-              ) : null}
-              <span className="truncate text-[var(--text-muted)]">
-                {activeService.operatorShortName}
-              </span>
-            </div>
-
-            {services.length > 1 ? (
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setTrainIdx((i) => Math.max(0, i - 1))}
-                  disabled={safeIdx === 0}
-                  aria-label="Earlier train"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-30 sm:h-8 sm:w-8"
-                >
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                  {safeIdx + 1}/{services.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTrainIdx((i) => Math.min(services.length - 1, i + 1))
-                  }
-                  disabled={safeIdx >= services.length - 1}
-                  aria-label="Next train"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-30 sm:h-8 sm:w-8"
-                >
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <Link href={titleHref} className="block transition-opacity hover:opacity-90">
-            <TrainSilhouette
-              coaches={shownCoaches}
-              overallPct={shownPct}
-              typicalOverallPct={shownTypical}
-              carriageCount={activeService.carriageCount}
-              isTypical={shownIsTypical}
-              isCancelled={activeService.isCancelled}
-            />
-          </Link>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-            <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              {activeService.isCancelled ? (
-                <span>Cancelled</span>
-              ) : liveStationText ? (
-                <>
-                  <span className="inline-flex items-center gap-1 font-medium text-[var(--live-ink)]">
-                    <span
-                      className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-                      aria-hidden="true"
-                    />
-                    {liveStationText}
-                  </span>
-                  {isUpstreamLive && activeService.expectedAtBoard ? (
-                    <span>
-                      · Est. {activeService.expectedAtBoard.pct}% at {fromName}
-                    </span>
-                  ) : null}
-                </>
-              ) : loading ? (
-                <span>Loading…</span>
-              ) : null}
-            </span>
-            <Link
-              href={titleHref}
-              className="font-medium text-[var(--text-primary)] hover:underline"
-            >
-              Full page →
-            </Link>
-          </div>
-        </>
-      ) : loading ? (
-        <div
-          className="raily-skeleton space-y-2.5 py-2"
-          aria-busy="true"
-          aria-hidden="true"
-          inert
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="raily-skeleton-bar h-4 w-36" />
-            <div className="raily-skeleton-bar h-4 w-12" />
-          </div>
-          <div className="raily-skeleton-block h-7 w-full" />
-          <div className="flex items-center justify-between gap-3">
-            <div className="raily-skeleton-bar h-3 w-40" />
-            <div className="raily-skeleton-bar h-3 w-16" />
-          </div>
-        </div>
-      ) : (
-        <div className="flex items-center justify-between py-2 text-xs text-[var(--text-muted)]">
-          <span>No upcoming departures</span>
-          <Link
-            href={titleHref}
-            className="font-medium text-[var(--text-primary)] hover:underline"
-          >
-            Full page →
-          </Link>
-        </div>
-      )}
-    </article>
-  );
+function getServerSavedSnapshot() {
+  return SERVER_SNAPSHOT;
 }
 
 export function CommuterHomeDashboard({
-  initialSeedEntry,
-  initialPayload,
+  initialSpecs,
+  initialTrips,
+  initialHash,
 }: {
-  initialSeedEntry: HomeLineEntry | null;
-  initialPayload: LinePayload | null;
+  initialSpecs: SavedTripSpec[];
+  initialTrips: LiveTripSnapshot[];
+  initialHash: string;
 }) {
   const router = useRouter();
   const fromInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLElement>(null);
 
   const [fromStation, setFromStation] = useState<StationOption | null>(null);
   const [fromQuery, setFromQuery] = useState("");
@@ -452,28 +194,123 @@ export function CommuterHomeDashboard({
   const [toQuery, setToQuery] = useState("");
   const [fromError, setFromError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
-
-  const [homeLines, setHomeLines] = useState<HomeLineEntry[]>(() =>
-    initialSeedEntry ? [initialSeedEntry] : [],
-  );
-  const [savedKeys, setSavedKeys] = useState<Set<string>>(() => new Set());
-  const [recentStations, setRecentStations] = useState<StationOption[]>([]);
+  const [mountTimeMs] = useState(() => Date.now());
 
   useEffect(() => {
-    const sync = () => {
-      const nextLines = getHomeLines(4);
-      setHomeLines(nextLines);
-      setSavedKeys(new Set(readSavedRailItems().map(savedItemKey)));
-      setRecentStations(deriveRecentStations(nextLines));
-    };
-    sync();
-    window.addEventListener(SAVED_CHANGE_EVENT, sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener(SAVED_CHANGE_EVENT, sync);
-      window.removeEventListener("storage", sync);
-    };
+    fromInputRef.current?.focus({ preventScroll: true });
   }, []);
+
+  const store = useSyncExternalStore(
+    subscribeSavedStore,
+    getClientSavedSnapshot,
+    getServerSavedSnapshot,
+  );
+  const { mounted, trips: savedTrips, legacy: legacySaved, recent: recentStations } = store;
+
+  const [fetchedBundle, setFetchedBundle] = useState<{
+    key: string;
+    trips: LiveTripSnapshot[];
+    hash: string;
+  } | null>(null);
+
+  const activeSpecs: SavedTripSpec[] = useMemo(() => {
+    if (!mounted) return initialSpecs;
+    return savedTrips.map((t) => ({
+      uid: t.uid,
+      fromCode: t.fromCode,
+      toCode: t.toCode,
+      depTimeHm: t.depTimeHm,
+    }));
+  }, [initialSpecs, mounted, savedTrips]);
+
+  const serializedTrips = useMemo(
+    () => serializeTripsCookie(activeSpecs),
+    [activeSpecs],
+  );
+  const initialSerialized = useMemo(
+    () => serializeTripsCookie(initialSpecs),
+    [initialSpecs],
+  );
+
+  // If client localStorage differs from SSR cookie, hydrate cleanly via async callback
+  useEffect(() => {
+    if (!mounted || !serializedTrips) return;
+    if (serializedTrips === initialSerialized && initialTrips.length > 0) return;
+    const ac = new AbortController();
+    fetch(`/api/live/trips?trips=${encodeURIComponent(serializedTrips)}`, {
+      signal: ac.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { trips?: LiveTripSnapshot[]; hash?: string } | null) => {
+        if (!json || ac.signal.aborted) return;
+        setFetchedBundle({
+          key: serializedTrips,
+          trips: json.trips ?? [],
+          hash: json.hash ?? "empty",
+        });
+      })
+      .catch(() => {
+        // Keep current state on network hiccup
+      });
+    return () => ac.abort();
+  }, [initialSerialized, initialTrips.length, mounted, serializedTrips]);
+
+  const hydratedTrips = useMemo(() => {
+    if (!serializedTrips) return [];
+    if (fetchedBundle && fetchedBundle.key === serializedTrips) {
+      return fetchedBundle.trips;
+    }
+    if (serializedTrips === initialSerialized) {
+      return initialTrips;
+    }
+    return [];
+  }, [fetchedBundle, initialSerialized, initialTrips, serializedTrips]);
+
+  const hydratedHash = useMemo(() => {
+    if (!serializedTrips) return "empty";
+    if (fetchedBundle && fetchedBundle.key === serializedTrips) {
+      return fetchedBundle.hash;
+    }
+    if (serializedTrips === initialSerialized) {
+      return initialHash;
+    }
+    return "empty";
+  }, [fetchedBundle, initialHash, initialSerialized, serializedTrips]);
+
+  const streamInitialData = useMemo(
+    () => ({ trips: hydratedTrips, hash: hydratedHash }),
+    [hydratedHash, hydratedTrips],
+  );
+  const shouldStream = useMemo(
+    () =>
+      Boolean(serializedTrips) &&
+      shouldStreamLiveTrips(hydratedTrips, mountTimeMs),
+    [hydratedTrips, mountTimeMs, serializedTrips],
+  );
+
+  const {
+    data: livePayload,
+    connected,
+    paused,
+    nowMs,
+  } = useLiveStream<{ trips: LiveTripSnapshot[]; hash: string }>({
+    url: serializedTrips
+      ? `/api/live/stream?trips=${encodeURIComponent(serializedTrips)}`
+      : null,
+    initialData: streamInitialData,
+    initialHash: hydratedHash,
+    enabled: shouldStream,
+    containerRef: listRef,
+  });
+
+  const displayedTrips = useMemo(() => {
+    const raw = livePayload.trips ?? hydratedTrips;
+    if (mounted && savedTrips.length > 0) {
+      const allowedKeys = new Set(savedTrips.map((t) => savedTripKey(t)));
+      return sortSavedTrips(raw.filter((r) => allowedKeys.has(r.tripKey)));
+    }
+    return sortSavedTrips(raw);
+  }, [hydratedTrips, livePayload.trips, mounted, savedTrips]);
 
   function handleSwapInputs() {
     const prevFrom = fromStation;
@@ -538,14 +375,14 @@ export function CommuterHomeDashboard({
     }
   }
 
-  const hasLines = homeLines.length > 0;
+  const hasTrips = displayedTrips.length > 0 || activeSpecs.length > 0;
 
   return (
-    <div className="space-y-12">
-      {/* Centered Logo + Concise Hero + Wide Aligned Search always on top */}
+    <div className="space-y-10">
+      {/* Centered Logo + Search always on top */}
       <section
         aria-label="Find train crowding"
-        className={hasLines ? "space-y-6 pt-2 sm:pt-4" : "space-y-8 pt-10 sm:pt-16"}
+        className={hasTrips ? "space-y-6 pt-2 sm:pt-4" : "space-y-8 pt-10 sm:pt-16"}
       >
         <div className="flex flex-col items-center space-y-2 text-center">
           <RailyLogo variant="full" size="lg" />
@@ -578,6 +415,7 @@ export function CommuterHomeDashboard({
                 enterKeyHint="next"
                 inputRef={fromInputRef}
                 required
+                autoFocus
                 heightClass="h-12"
               />
             </div>
@@ -588,7 +426,7 @@ export function CommuterHomeDashboard({
                 onClick={handleSwapInputs}
                 aria-label="Swap stations"
                 title="Swap"
-                className="inline-flex h-12 w-12 items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-12 w-12 cursor-pointer items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
               >
                 <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -617,7 +455,7 @@ export function CommuterHomeDashboard({
                 onClick={handleSwapInputs}
                 aria-label="Swap stations"
                 title="Swap"
-                className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:hidden"
+                className="inline-flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:hidden"
               >
                 <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -625,7 +463,7 @@ export function CommuterHomeDashboard({
               <button
                 type="submit"
                 disabled={searching}
-                className="inline-flex h-12 flex-1 items-center justify-center rounded-[3px] bg-[var(--train-ink)] px-6 text-sm font-medium text-[var(--bg-page)] transition-opacity hover:opacity-85 disabled:opacity-55 sm:flex-none"
+                className="inline-flex h-12 flex-1 cursor-pointer items-center justify-center rounded-[3px] bg-[var(--train-ink)] px-6 text-sm font-medium text-[var(--bg-page)] transition-opacity hover:opacity-85 disabled:opacity-55 sm:flex-none"
               >
                 {searching ? "Checking…" : "Check"}
               </button>
@@ -643,22 +481,97 @@ export function CommuterHomeDashboard({
         </form>
       </section>
 
-      {/* Saved / Recently Visited Lines appear cleanly below search */}
-      {hasLines ? (
+      {/* Live Saved Trips Board (strictly live-only, exact departures) */}
+      {displayedTrips.length > 0 ? (
         <section
-          aria-label="Your lines"
-          className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)] pt-4"
+          ref={listRef}
+          aria-label="Your saved trips"
+          className="space-y-1 border-t border-[var(--border-subtle)] pt-6"
         >
-          {homeLines.map((entry) => (
-            <HomeLineRow
-              key={savedItemKey(entry.item)}
-              entry={entry}
-              initialPayload={initialPayload}
-              savedKeys={savedKeys}
-            />
-          ))}
+          <div className="flex items-center justify-between gap-3 pb-2">
+            <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
+              Your trips
+            </h2>
+            <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-muted)]">
+              {connected ? (
+                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--live-ink)]">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                    aria-hidden="true"
+                  />
+                  Live updates on
+                </span>
+              ) : paused ? (
+                <span>Paused</span>
+              ) : (
+                <span>Live only when active</span>
+              )}
+            </div>
+          </div>
+
+          <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+            {displayedTrips.map((trip) => (
+              <LiveTripCard key={trip.tripKey} trip={trip} nowMs={nowMs} />
+            ))}
+          </div>
         </section>
-      ) : null}
+      ) : (
+        <section
+          aria-label="Get started"
+          className="space-y-5 border-t border-[var(--border-subtle)] pt-6"
+        >
+          <p className="text-sm text-[var(--text-muted)]">
+            Search a journey to save exact departures (such as your 08:15 and
+            08:23) here for live carriage crowding and real-time train tracking.
+          </p>
+
+          {legacySaved.length > 0 ? (
+            <div className="space-y-2">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                Your saved routes &amp; stations
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {legacySaved.map((item) => {
+                  const href =
+                    item.kind === "journey"
+                      ? `/crowding/${buildCorridorSlug(item.fromName, item.toName)}`
+                      : `/station/${encodeURIComponent(item.code)}`;
+                  const label =
+                    item.kind === "journey"
+                      ? `${item.fromName} → ${item.toName}`
+                      : item.name;
+                  return (
+                    <Link
+                      key={savedItemKey(item)}
+                      href={href}
+                      className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                    >
+                      {label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              Popular live corridors
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_CORRIDORS.map((c) => (
+                <Link
+                  key={c.slug}
+                  href={`/crowding/${c.slug}`}
+                  className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                >
+                  {c.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

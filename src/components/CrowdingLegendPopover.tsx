@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { HelpCircle } from "lucide-react";
 
 /**
- * Compact monochrome help popover replacing always-on UI prose.
- * Explains capacity %, live vs. expected semantics, and train direction.
+ * Compact help popover explaining live indicators, capacity bands, and train direction.
  */
 export function CrowdingLegendPopover() {
   const [open, setOpen] = useState(false);
@@ -59,23 +58,22 @@ export function CrowdingLegendPopover() {
                 <strong className="font-medium text-[var(--live-ink)]">
                   Live
                 </strong>{" "}
-                — weighed in real time by carriage sensors.{" "}
-                <strong className="font-medium text-[var(--text-primary)]">
-                  Expected
-                </strong>{" "}
-                adjusts historical averages using the train&apos;s latest upstream live reading.
+                — real-time carriage or whole-train sensors and live train
+                location, updated automatically while you watch.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span
-                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px] border border-[var(--train-border)] bg-[var(--train-ink)]"
+                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
+                style={{ backgroundColor: "var(--crowd-quiet)" }}
                 aria-hidden="true"
               />
               <span>
                 <strong className="font-medium text-[var(--text-primary)]">
-                  Fill %
+                  Capacity %
                 </strong>{" "}
-                — share of total capacity (0–50% usually seats free, 60–80% busy/standing, 85%+ very crowded).
+                — &lt;50% seats free, 50–74% moderate, 75–89% busy, 90%+ very
+                crowded.
               </span>
             </li>
             <li className="flex items-start gap-2">
@@ -83,7 +81,8 @@ export function CrowdingLegendPopover() {
                 ←
               </span>
               <span>
-                Carriage 1 / Front leads toward the direction of travel; dashed horizontal marks show the usual average.
+                Front leads in the direction of travel. Historical carriage
+                charts live on each specific trip&apos;s page.
               </span>
             </li>
           </ul>

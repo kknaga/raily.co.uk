@@ -3,8 +3,11 @@ import test from "node:test";
 import {
   parseCommuteCookie,
   parseHomeCommuteCookie,
+  parseTripsCookie,
   rankHomeLines,
   savedItemKey,
+  savedTripKey,
+  serializeTripsCookie,
   type SavedRailItem,
   type VisitedRailEntry,
 } from "./saved-rail";
@@ -105,4 +108,39 @@ test("rankHomeLines prioritizes default favorite, other pinned, 3+ frequent visi
       { key: "s:EAL", isPinned: false, isDefault: false, visits: 1 },
     ],
   );
+});
+
+test("savedTripKey, serializeTripsCookie and parseTripsCookie round-trip cleanly", () => {
+  assert.equal(
+    savedTripKey({
+      fromCode: "stl",
+      toCode: "lst",
+      depTimeHm: "08:23",
+      uid: "c12345",
+    }),
+    "t:STL:LST:08:23:C12345",
+  );
+  assert.equal(
+    savedTripKey({
+      fromCode: "stl",
+      toCode: "lst",
+      depTimeHm: "08:23",
+    }),
+    "t:STL:LST:08:23",
+  );
+
+  const raw = serializeTripsCookie([
+    { uid: "C12345", fromCode: "stl", toCode: "lst", depTimeHm: "08:23" },
+    { uid: "C12345", fromCode: "STL", toCode: "LST", depTimeHm: "08:23" }, // duplicate
+    { uid: "C99999", fromCode: "stl", toCode: "stl", depTimeHm: "08:15" }, // same station invalid
+    { uid: "C67890", fromCode: "stl", toCode: "lst", depTimeHm: "08:15" },
+  ]);
+  assert.equal(raw, "C12345|STL|LST|08:23,C67890|STL|LST|08:15");
+
+  const parsed = parseTripsCookie(encodeURIComponent(raw) + ",bad-chunk,U1|PAD|PAD|09:00");
+  assert.deepEqual(parsed, [
+    { uid: "C12345", fromCode: "STL", toCode: "LST", depTimeHm: "08:23" },
+    { uid: "C67890", fromCode: "STL", toCode: "LST", depTimeHm: "08:15" },
+  ]);
+  assert.deepEqual(parseTripsCookie(null), []);
 });

@@ -11,10 +11,17 @@ export interface CarriageMatrixColumn extends CrowdingTimeBar {
   coaches: Array<{ coachNumber: string; avgPct: number }>;
 }
 
+function cellColorForPct(pct: number): string {
+  if (pct < 50) return "var(--crowd-quiet)";
+  if (pct < 75) return "var(--crowd-moderate)";
+  if (pct < 90) return "var(--crowd-busy)";
+  return "var(--crowd-very-busy)";
+}
+
 /**
- * Monochrome carriage-by-time crowding explorer supporting two layouts:
- * - `matrix`: Heatmap matrix (Carriages rows × Time/Day/Month columns) — compact on mobile & desktop.
- * - `rows`: Small-multiple rows (one horizontal mini-chart per carriage sharing a 0-100% Y-scale + sync crosshair).
+ * Clean, approachable carriage-by-time crowding explorer:
+ * - `matrix`: Heatmap matrix (Carriages rows × Time/Stop/Day/Month columns) with 4-band clarity.
+ * - `rows`: Small-multiple rows (one horizontal mini-chart per carriage sharing a 0-100% Y-scale).
  * Automatically falls back to `<HourlyCrowdingScrubber />` for whole-train operators.
  */
 export function CarriageMatrixView({
@@ -54,12 +61,12 @@ export function CarriageMatrixView({
   if (items.length === 0 || !activeItem) {
     return (
       <div className="flex h-28 items-center justify-center border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-        No historical train runs recorded for this filter.
+        No historical runs recorded for this filter.
       </div>
     );
   }
 
-  // Whole-train fallback when no per-carriage breakdown exists (e.g. Northern, GTR)
+  // Whole-train fallback when no per-carriage breakdown exists
   if (coachLabels.length === 0) {
     return (
       <div className="space-y-4">
@@ -110,6 +117,16 @@ export function CarriageMatrixView({
     activeItem.coaches.map((c) => [c.coachNumber, c.avgPct]),
   );
 
+  const coachValues = activeItem.coaches.map((c) => c.avgPct);
+  const minCoachPct = coachValues.length > 0 ? Math.min(...coachValues) : null;
+  const maxCoachPct = coachValues.length > 0 ? Math.max(...coachValues) : null;
+  const hasCoachSpread =
+    minCoachPct != null && maxCoachPct != null && maxCoachPct - minCoachPct >= 8;
+  const quietestCoach =
+    hasCoachSpread && minCoachPct != null
+      ? activeItem.coaches.find((c) => c.avgPct === minCoachPct) ?? null
+      : null;
+
   return (
     <div className="space-y-4">
       <div
@@ -121,30 +138,97 @@ export function CarriageMatrixView({
       >
         {layout === "matrix" ? (
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2 font-mono text-[9px] text-[var(--text-muted)]">
-              <span className="w-12 shrink-0">↑ Front</span>
-              <span className="flex-1 text-right">
-                {activeItem.rangeLabel ?? activeItem.label} · {activeItem.avgPct}% avg
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[var(--text-muted)]">
+              <div className="flex items-center gap-2">
+                <span className="w-14 shrink-0">↑ Front</span>
+                <span>
+                  {activeItem.rangeLabel ?? activeItem.label} ·{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    {activeItem.avgPct}% avg
+                  </strong>
+                  {quietestCoach ? (
+                    <span className="ml-2 text-[var(--crowd-quiet)]">
+                      · Quietest C{quietestCoach.coachNumber} (
+                      {quietestCoach.avgPct}%)
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5 text-[10px]">
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-2 w-2 rounded-[1px]"
+                    style={{ backgroundColor: "var(--crowd-quiet)" }}
+                    aria-hidden="true"
+                  />
+                  &lt;50%
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-2 w-2 rounded-[1px]"
+                    style={{ backgroundColor: "var(--crowd-moderate)" }}
+                    aria-hidden="true"
+                  />
+                  50–74%
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-2 w-2 rounded-[1px]"
+                    style={{ backgroundColor: "var(--crowd-busy)" }}
+                    aria-hidden="true"
+                  />
+                  75–89%
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-2 w-2 rounded-[1px]"
+                    style={{ backgroundColor: "var(--crowd-very-busy)" }}
+                    aria-hidden="true"
+                  />
+                  90%+
+                </span>
+              </div>
             </div>
 
             <div className="flex items-stretch gap-2">
-              {/* Coach labels */}
-              <div className="flex w-12 shrink-0 flex-col justify-between gap-[2px] py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-                {coachLabels.map((lbl) => (
-                  <div
-                    key={`m-lbl-${lbl}`}
-                    className="flex h-4 items-center justify-between pr-1"
-                  >
-                    <span>C{lbl}</span>
-                    <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                      {activeCoachMap.get(lbl) ?? activeItem.avgPct}%
-                    </span>
-                  </div>
-                ))}
+              {/* Coach labels + selected slot % */}
+              <div className="flex w-14 shrink-0 flex-col justify-between gap-[2px] py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                {coachLabels.map((lbl) => {
+                  const pct = activeCoachMap.get(lbl) ?? activeItem.avgPct;
+                  const isQuietest =
+                    hasCoachSpread &&
+                    minCoachPct != null &&
+                    pct === minCoachPct;
+                  return (
+                    <div
+                      key={`m-lbl-${lbl}`}
+                      className="flex h-5 items-center justify-between pr-1"
+                    >
+                      <span
+                        className={
+                          isQuietest
+                            ? "font-semibold text-[var(--crowd-quiet)]"
+                            : ""
+                        }
+                      >
+                        C{lbl}
+                      </span>
+                      <span
+                        className={`font-semibold tabular-nums ${
+                          isQuietest
+                            ? "text-[var(--crowd-quiet)]"
+                            : "text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {pct}%
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* Monochrome Heatmap Matrix columns */}
+              {/* Matrix columns */}
               <div
                 ref={trackRef}
                 onPointerDown={(e) => {
@@ -159,7 +243,7 @@ export function CarriageMatrixView({
                 onPointerUp={() => setDragging(false)}
                 onPointerCancel={() => setDragging(false)}
                 onPointerLeave={() => setDragging(false)}
-                className="flex flex-1 cursor-crosshair gap-[1.5px] touch-pan-y"
+                className="flex flex-1 cursor-crosshair gap-[2px] touch-pan-y"
               >
                 {items.map((col) => {
                   const isActive = col.slot === activeItem.slot;
@@ -174,19 +258,24 @@ export function CarriageMatrixView({
                       onFocus={() => onSelectSlot(col.slot)}
                       aria-label={`${col.label}: ${col.avgPct}% average`}
                       aria-pressed={isActive}
-                      className={`flex flex-1 cursor-pointer flex-col gap-[2px] rounded-[1px] py-0.5 focus:outline-none ${
-                        isActive ? "ring-1 ring-[var(--train-ink)]" : ""
+                      className={`flex flex-1 cursor-pointer flex-col gap-[2px] rounded-[2px] py-0.5 focus:outline-none ${
+                        isActive ? "ring-1.5 ring-[var(--train-ink)]" : ""
                       }`}
                     >
                       {coachLabels.map((lbl) => {
                         const pct = colCoachMap.get(lbl) ?? col.avgPct;
-                        const opacity =
-                          0.05 + Math.max(0, Math.min(100, pct)) * 0.009;
+                        const clamped = Math.max(0, Math.min(100, pct));
+                        const opacity = isActive
+                          ? 0.95
+                          : 0.35 + (clamped / 100) * 0.55;
                         return (
                           <span
                             key={`cell-${col.slot}-${lbl}`}
-                            className="block h-4 w-full rounded-[1px] bg-[var(--train-ink)]"
-                            style={{ opacity }}
+                            className="block h-5 w-full rounded-[1px]"
+                            style={{
+                              backgroundColor: cellColorForPct(clamped),
+                              opacity,
+                            }}
                           />
                         );
                       })}
@@ -197,10 +286,12 @@ export function CarriageMatrixView({
             </div>
           </div>
         ) : (
-          /* Small-Multiple Rows (each carriage = its own row chart with synchronized crosshair) */
+          /* Small-Multiple Rows */
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between font-mono text-[9px] text-[var(--text-muted)]">
-              <span>↑ Front · synchronized by {activeItem.rangeLabel ?? activeItem.label}</span>
+            <div className="flex items-center justify-between font-mono text-[10px] text-[var(--text-muted)]">
+              <span>
+                ↑ Front · {activeItem.rangeLabel ?? activeItem.label}
+              </span>
               <span>Rear ↓</span>
             </div>
 
@@ -222,12 +313,22 @@ export function CarriageMatrixView({
             >
               {coachLabels.map((lbl) => {
                 const activeVal = activeCoachMap.get(lbl) ?? activeItem.avgPct;
+                const isQuietest =
+                  hasCoachSpread &&
+                  minCoachPct != null &&
+                  activeVal === minCoachPct;
                 return (
                   <div
                     key={`row-${lbl}`}
                     className="flex h-8 items-center gap-2.5 py-0.5"
                   >
-                    <span className="w-10 shrink-0 font-mono text-[10px] text-[var(--text-muted)]">
+                    <span
+                      className={`w-10 shrink-0 font-mono text-[10px] ${
+                        isQuietest
+                          ? "font-semibold text-[var(--crowd-quiet)]"
+                          : "text-[var(--text-muted)]"
+                      }`}
+                    >
                       C{lbl}
                     </span>
                     <div className="flex h-full flex-1 items-end gap-[1.5px] py-0.5">
@@ -245,21 +346,25 @@ export function CarriageMatrixView({
                             className="flex h-full flex-1 cursor-pointer items-end focus:outline-none"
                           >
                             <span
-                              className={`block w-full rounded-t-[1px] transition-colors ${
-                                isActive
-                                  ? "bg-[var(--train-ink)]"
-                                  : "bg-[var(--train-ink)]/25"
-                              }`}
+                              className="block w-full rounded-t-[1px] transition-opacity"
                               style={{
                                 height:
-                                  cPct === 0 ? "3%" : `${Math.max(6, cPct)}%`,
+                                  cPct === 0 ? "4%" : `${Math.max(6, cPct)}%`,
+                                backgroundColor: cellColorForPct(cPct),
+                                opacity: isActive ? 1 : 0.32,
                               }}
                             />
                           </button>
                         );
                       })}
                     </div>
-                    <span className="w-9 shrink-0 text-right font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
+                    <span
+                      className={`w-10 shrink-0 text-right font-mono text-[11px] font-semibold tabular-nums ${
+                        isQuietest
+                          ? "text-[var(--crowd-quiet)]"
+                          : "text-[var(--text-primary)]"
+                      }`}
+                    >
                       {activeVal}%
                     </span>
                   </div>
@@ -269,10 +374,10 @@ export function CarriageMatrixView({
           </div>
         )}
 
-        {/* Shared aligned X-axis ticks (aligned with columns track) */}
+        {/* Shared aligned X-axis ticks */}
         <div
           className={`relative mt-1 h-4 ${
-            layout === "matrix" ? "ml-14" : "ml-12 mr-11"
+            layout === "matrix" ? "ml-16" : "ml-12 mr-12"
           }`}
         >
           {items.map((item, idx) => {
@@ -296,7 +401,7 @@ export function CarriageMatrixView({
         </div>
       </div>
 
-      {/* Linked monochrome TrainSilhouette for the active time slice */}
+      {/* Linked TrainSilhouette for the active slice */}
       <TrainSilhouette
         coaches={activeItem.coaches.map((c) => ({
           coachNumber: c.coachNumber,

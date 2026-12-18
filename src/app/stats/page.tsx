@@ -7,14 +7,14 @@ import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "UK Rail Crowding Statistics | Network Patterns & Busiest Lines",
+  title: "UK Rail Crowding & Reliability Statistics | raily.co.uk",
   description:
-    "Explore UK-wide rail crowding statistics: weekday WFH demand curves, seasonal peaks, busiest and quietest commuter lines, coach-to-coach spreads, and station drop-offs.",
+    "Explore UK-wide rail crowding and reliability statistics: most crowded trains, hybrid-work demand curves, crunch hours, Sunday cancellations, and operator league tables.",
   alternates: { canonical: "/stats" },
   ...buildSocialMetadata({
-    title: "UK Rail Crowding Statistics | Network Patterns & Busiest Lines",
+    title: "UK Rail Crowding & Reliability Statistics | raily.co.uk",
     description:
-      "Explore UK-wide rail crowding statistics across operators, days of the week, time bands, and stations.",
+      "Explore UK-wide rail crowding and reliability statistics across operators, days of the week, hours, and major stations.",
     url: "/stats",
   }),
 };
@@ -40,10 +40,10 @@ export default async function NetworkStatsPage() {
 
       <section className="space-y-1.5 border-b border-[var(--border-subtle)] pb-5">
         <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-          Network Crowding Statistics
+          UK Rail Crowding &amp; Reliability Statistics
         </h1>
         <p className="text-xs text-[var(--text-muted)]">
-          Filterable patterns across operators, days of the week, seasons, and individual carriages.
+          Filterable metrics across operators, weekdays, hours of the day, and major stations.
         </p>
       </section>
 

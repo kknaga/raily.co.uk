@@ -21,12 +21,12 @@ import {
 } from "./crowdingChartHelpers";
 
 type StationViewMode = "day" | "week" | "year";
-type WeekDisplayMode = "overlay" | "panels";
+type WeekDisplayMode = "bars" | "overlay" | "panels";
 
 const STATION_VIEW_OPTIONS: Array<{ id: StationViewMode; label: string }> = [
-  { id: "day", label: "Day" },
-  { id: "week", label: "7 days" },
-  { id: "year", label: "Year" },
+  { id: "day", label: "By time" },
+  { id: "week", label: "By day" },
+  { id: "year", label: "By month" },
 ];
 
 const DOW_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -111,7 +111,7 @@ export function StationLineExplorer({
     initialDetail,
   );
   const [view, setView] = useState<StationViewMode>("day");
-  const [weekMode, setWeekMode] = useState<WeekDisplayMode>("overlay");
+  const [weekMode, setWeekMode] = useState<WeekDisplayMode>("bars");
 
   const defaultTodayDow = initialDetail?.todayDow ?? 0;
   const [selectedDayDow, setSelectedDayDow] = useState<number>(defaultTodayDow);
@@ -461,7 +461,7 @@ export function StationLineExplorer({
               </select>
             ) : null}
 
-            {view === "week" && !compact ? (
+            {view === "week" ? (
               <div
                 role="group"
                 aria-label="7 days layout"
@@ -469,14 +469,15 @@ export function StationLineExplorer({
               >
                 {(
                   [
-                    { id: "overlay", label: "Overlay" },
-                    { id: "panels", label: "7 panels" },
+                    { id: "bars", label: "Summary" },
+                    { id: "overlay", label: "Curves" },
+                    ...(!compact ? [{ id: "panels", label: "7 panels" }] : []),
                   ] as const
                 ).map((m) => (
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setWeekMode(m.id)}
+                    onClick={() => setWeekMode(m.id as WeekDisplayMode)}
                     aria-pressed={weekMode === m.id}
                     className={`cursor-pointer rounded-[2px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
                       weekMode === m.id
@@ -571,12 +572,12 @@ export function StationLineExplorer({
           </div>
         </div>
 
-        {/* Interactive Mon..Sun focus selector when in Overlay 7-day mode */}
-        {view === "week" && weekMode === "overlay" ? (
+        {/* Interactive Mon..Sun focus selector in Day or Overlay 7-day mode */}
+        {(view === "day" || (view === "week" && weekMode === "overlay")) ? (
           <div className="flex flex-wrap items-center gap-1">
             {DOW_SHORT.map((lbl, idx) => {
               const isPrimary = idx === selectedDayDow;
-              const isCompare = idx === compareDow;
+              const isCompare = view === "week" && idx === compareDow;
               return (
                 <button
                   key={`pill-${lbl}`}
@@ -594,7 +595,7 @@ export function StationLineExplorer({
                         : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  {lbl}
+                  {idx === todayDowNum ? `${lbl} (today)` : lbl}
                 </button>
               );
             })}
@@ -610,6 +611,51 @@ export function StationLineExplorer({
           onSelectSlot={(slot) => setScrubState({ view: "year", slot })}
           ariaLabel={`${name} yearly crowding`}
         />
+      ) : view === "week" && weekMode === "bars" ? (
+        <div className="space-y-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+          {(() => {
+            const dowBars = detail?.byDayOfWeek ?? [];
+            const maxDow = Math.max(1, ...dowBars.map((d) => d.avgPct));
+            if (dowBars.length === 0) {
+              return (
+                <p className="text-xs text-[var(--text-muted)]">
+                  No day-of-week station readings available.
+                </p>
+              );
+            }
+            return dowBars.map((d) => {
+              const widthPct =
+                d.sampleCount > 0 || d.avgPct > 0
+                  ? Math.max(4, Math.round((d.avgPct / maxDow) * 100))
+                  : 0;
+              return (
+                <div
+                  key={`st-dow-${d.dow}`}
+                  className="flex items-center gap-3 font-mono text-xs tabular-nums"
+                >
+                  <span
+                    className={`w-10 shrink-0 ${
+                      d.dow === todayDowNum
+                        ? "font-semibold text-[var(--text-primary)]"
+                        : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {d.label}
+                  </span>
+                  <div className="h-3 flex-1 overflow-hidden rounded-[1px] bg-[var(--bg-subtle)]">
+                    <div
+                      className="h-full bg-[var(--train-ink)]"
+                      style={{ width: `${widthPct}%` }}
+                    />
+                  </div>
+                  <span className="w-10 shrink-0 text-right font-semibold text-[var(--text-primary)]">
+                    {d.avgPct}%
+                  </span>
+                </div>
+              );
+            });
+          })()}
+        </div>
       ) : view === "week" && weekMode === "panels" && !compact ? (
         /* Small Multiples: 7 synced daily line panels */
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
