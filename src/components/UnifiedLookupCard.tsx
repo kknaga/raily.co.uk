@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeftRight, ArrowRight, Calendar } from "lucide-react";
 import { offsetUkDateStr } from "@/lib/rail/operators";
 import { resolveFirstStationMatch, type HomePopularJourney } from "./HomeFinderHero";
+import { startNavigationProgress } from "./NavigationProgress";
 import { StationCombobox, type StationOption } from "./StationCombobox";
 
 type LookupTab = "station" | "journey";
@@ -78,9 +79,13 @@ export function UnifiedLookupCard({
           : await resolveFirstStationMatch(raw);
       if (target) {
         const suffix = boardType === "arrivals" ? "?type=arrivals" : "";
-        router.push(`/station/${encodeURIComponent(target.code)}${suffix}`);
+        const href = `/station/${encodeURIComponent(target.code)}${suffix}`;
+        startNavigationProgress(href);
+        router.push(href);
       } else {
-        router.push(`/reliability?tab=stations&q=${encodeURIComponent(raw)}`);
+        const href = `/reliability?tab=stations&q=${encodeURIComponent(raw)}`;
+        startNavigationProgress(href);
+        router.push(href);
       }
     } finally {
       setStationSubmitting(false);
@@ -140,7 +145,9 @@ export function UnifiedLookupCard({
       params.set("to", toParam);
       if (date.trim()) params.set("date", date.trim());
       if (drOnly) params.set("dr", "1");
-      router.push(`/journey?${params.toString()}`);
+      const href = `/journey?${params.toString()}`;
+      startNavigationProgress(href);
+      router.push(href);
     } finally {
       setJourneySubmitting(false);
     }

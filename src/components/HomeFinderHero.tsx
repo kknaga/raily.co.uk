@@ -12,6 +12,7 @@ import {
   Route,
 } from "lucide-react";
 import { offsetUkDateStr } from "@/lib/rail/operators";
+import { startNavigationProgress } from "./NavigationProgress";
 import { StationCombobox, type StationOption } from "./StationCombobox";
 
 export interface HomePopularJourney {
@@ -147,7 +148,9 @@ export function JourneyFinderForm({
       if (date.trim()) params.set("date", date.trim());
       if (drOnly) params.set("dr", "1");
 
-      router.push(`/journey?${params.toString()}`);
+      const href = `/journey?${params.toString()}`;
+      startNavigationProgress(href);
+      router.push(href);
     } finally {
       setSubmitting(false);
     }
@@ -430,15 +433,21 @@ export function StationQuickJumpForm({
 
     try {
       if (station && station.name === raw) {
-        router.push(`/station/${encodeURIComponent(station.code)}`);
+        const href = `/station/${encodeURIComponent(station.code)}`;
+        startNavigationProgress(href);
+        router.push(href);
         return;
       }
 
       const resolved = await resolveFirstStationMatch(raw);
       if (resolved) {
-        router.push(`/station/${encodeURIComponent(resolved.code)}`);
+        const href = `/station/${encodeURIComponent(resolved.code)}`;
+        startNavigationProgress(href);
+        router.push(href);
       } else {
-        router.push(`/stations?q=${encodeURIComponent(raw)}`);
+        const href = `/stations?q=${encodeURIComponent(raw)}`;
+        startNavigationProgress(href);
+        router.push(href);
       }
     } finally {
       setSubmitting(false);

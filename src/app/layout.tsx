@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Source_Serif_4 } from "next/font/google";
 import { GoogleTagManager } from "@next/third-parties/google";
 import { PwaRegister } from "@/components/PwaRegister";
+import { NavigationProgress } from "@/components/NavigationProgress";
 import { FeedbackWidget } from "@/components/FeedbackWidget";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
@@ -128,6 +129,7 @@ export default function RootLayout({
       </head>
       {gtmId ? <GoogleTagManager gtmId={gtmId} /> : null}
       <body className="flex min-h-screen flex-col">
+        <NavigationProgress />
         <PwaRegister />
         <SiteHeader />
         <main className="flex-1">{children}</main>

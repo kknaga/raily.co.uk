@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { formatTimeHm } from "@/lib/format";
+import { startNavigationProgress } from "./NavigationProgress";
 import {
   buildCorridorSlug,
   getHomeLines,
@@ -443,7 +444,9 @@ export function CommuterHomeDashboard({
       const fromName = rFrom?.name ?? rawFrom;
 
       if (!rawTo) {
-        router.push(`/station/${encodeURIComponent(fromCode)}`);
+        const href = `/station/${encodeURIComponent(fromCode)}`;
+        startNavigationProgress(href);
+        router.push(href);
         return;
       }
 
@@ -455,12 +458,16 @@ export function CommuterHomeDashboard({
       const toName = rTo?.name ?? rawTo;
 
       if (fromCode.toUpperCase() === toCode.toUpperCase()) {
-        router.push(`/station/${encodeURIComponent(fromCode)}`);
+        const href = `/station/${encodeURIComponent(fromCode)}`;
+        startNavigationProgress(href);
+        router.push(href);
         return;
       }
 
       const slug = buildCorridorSlug(fromName, toName);
-      router.push(`/crowding/${encodeURIComponent(slug)}`);
+      const href = `/crowding/${encodeURIComponent(slug)}`;
+      startNavigationProgress(href);
+      router.push(href);
     } finally {
       setSearching(false);
     }

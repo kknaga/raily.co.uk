@@ -13,6 +13,7 @@ import {
 } from "@/lib/rail/intelligence";
 import { offsetUkDateStr } from "@/lib/rail/operators";
 import { DelayRepayBadge, StatusBadge } from "./Badges";
+import { startNavigationProgress } from "./NavigationProgress";
 import { resolveFirstStationMatch } from "./HomeFinderHero";
 import { OperatorLogo } from "./OperatorLogo";
 import { SortableTable, type SortableColumn } from "./SortableTable";
@@ -127,7 +128,9 @@ export function DelayRepayChecker({
       if (date.trim()) sp.set("date", date.trim());
       if (fareStr.trim()) sp.set("fare", fareStr.trim());
       if (ticketType !== "single") sp.set("ticket", ticketType);
-      router.push(`/delay-repay?${sp.toString()}`);
+      const href = `/delay-repay?${sp.toString()}`;
+      startNavigationProgress(href);
+      router.push(href);
     } finally {
       setSubmitting(false);
     }

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import { formatUkDateShort } from "@/lib/rail/cadence";
 import { addCalendarDays } from "@/lib/rail/operators";
+import { startNavigationProgress } from "./NavigationProgress";
 
 function buildDateHref(
   basePath: string,
@@ -127,7 +128,9 @@ export function TimetableDateBar({
             onChange={(e) => {
               const next = e.target.value;
               if (next && /^\d{4}-\d{2}-\d{2}$/.test(next)) {
-                router.push(buildDateHref(basePath, next, preservedParams));
+                const href = buildDateHref(basePath, next, preservedParams);
+                startNavigationProgress(href);
+                router.push(href);
               }
             }}
             className="min-h-10 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-8 pr-2.5 text-base text-[var(--text-primary)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8 sm:text-xs"
