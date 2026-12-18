@@ -3,10 +3,14 @@ import { cookies } from "next/headers";
 import { CommuterHomeDashboard } from "@/components/CommuterHomeDashboard";
 import {
   computeBatchHash,
+  getCorridorLiveOnlyTrips,
   resolveLiveTripsBatch,
+  type CorridorLiveTripsResult,
   type LiveTripSnapshot,
 } from "@/lib/queries/live-trips";
 import {
+  COMMUTE_COOKIE_NAME,
+  parseHomeCommuteCookie,
   parseTripsCookie,
   TRIPS_COOKIE_NAME,
   type SavedTripSpec,
@@ -27,11 +31,38 @@ export default async function HomePage() {
   const initialSpecs: SavedTripSpec[] = parseTripsCookie(
     cookieStore.get(TRIPS_COOKIE_NAME)?.value,
   );
+  const commuteCookie = parseHomeCommuteCookie(
+    cookieStore.get(COMMUTE_COOKIE_NAME)?.value,
+  );
 
-  let initialTrips: LiveTripSnapshot[] = [];
-  if (initialSpecs.length > 0) {
-    initialTrips = await resolveLiveTripsBatch(initialSpecs);
-  }
+  const initialCorridorSpec =
+    initialSpecs.length > 0
+      ? {
+          fromCode: initialSpecs[0].fromCode,
+          toCode: initialSpecs[0].toCode,
+        }
+      : commuteCookie?.kind === "corridor"
+        ? {
+            fromCode: commuteCookie.fromCode,
+            toCode: commuteCookie.toCode,
+          }
+        : null;
+
+  const [initialTrips, initialCorridor]: [
+    LiveTripSnapshot[],
+    CorridorLiveTripsResult | null,
+  ] = await Promise.all([
+    initialSpecs.length > 0
+      ? resolveLiveTripsBatch(initialSpecs)
+      : Promise.resolve([]),
+    initialCorridorSpec
+      ? getCorridorLiveOnlyTrips({
+          fromQuery: initialCorridorSpec.fromCode,
+          toQuery: initialCorridorSpec.toCode,
+          limit: 6,
+        })
+      : Promise.resolve(null),
+  ]);
   const initialHash = computeBatchHash(initialTrips);
 
   const websiteLd = {
@@ -58,6 +89,7 @@ export default async function HomePage() {
         initialSpecs={initialSpecs}
         initialTrips={initialTrips}
         initialHash={initialHash}
+        initialCorridor={initialCorridor}
       />
     </div>
   );
