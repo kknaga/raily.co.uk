@@ -593,6 +593,61 @@ export async function getCorridorLiveCrowding({
   );
 }
 
+export function collectMatchedSlotScope(
+  rows: Array<Record<string, unknown>>,
+  fallbackSlot30m: number,
+  fallbackDow: number,
+  fallbackDowGroup: "weekday" | "sat" | "sun",
+) {
+  const slots = new Set<number>();
+  const dows = new Set<number>();
+  const dowGroups = new Set<"weekday" | "sat" | "sun">();
+  let preferredDow: number | null = null;
+
+  for (const r of rows) {
+    if (r.dep_scheduled) {
+      const info = getUkSlotInfo(new Date(String(r.dep_scheduled)));
+      slots.add(info.slot30m);
+      dowGroups.add(info.dowGroup);
+      if (preferredDow == null) preferredDow = info.dow;
+    } else {
+      slots.add(fallbackSlot30m);
+      dowGroups.add(fallbackDowGroup);
+    }
+  }
+
+  if (slots.size === 0) slots.add(fallbackSlot30m);
+  if (dowGroups.size === 0) dowGroups.add(fallbackDowGroup);
+
+  for (const grp of dowGroups) {
+    if (grp === "sat") dows.add(5);
+    else if (grp === "sun") dows.add(6);
+    else {
+      for (let d = 0; d <= 4; d++) dows.add(d);
+    }
+  }
+
+  const slotList = Array.from(slots);
+  const dowList = Array.from(dows);
+  const groupList = Array.from(dowGroups);
+
+  return {
+    preferredDow: preferredDow ?? fallbackDow,
+    slotsSql: sql.join(
+      slotList.map((s) => sql`${s}`),
+      sql`, `,
+    ),
+    dowsSql: sql.join(
+      dowList.map((d) => sql`${d}`),
+      sql`, `,
+    ),
+    dowGroupsSql: sql.join(
+      groupList.map((g) => sql`${g}`),
+      sql`, `,
+    ),
+  };
+}
+
 async function loadCorridorLiveCrowding(
   fromResolved: NonNullable<ReturnType<typeof resolveStationFromQuery>>,
   toResolved: NonNullable<ReturnType<typeof resolveStationFromQuery>>,
@@ -623,12 +678,6 @@ async function loadCorridorLiveCrowding(
   const prevDate = addCalendarDays(effectiveDate, -1);
   const nextDate = addCalendarDays(effectiveDate, 1);
   const { dow, dowGroup, slot30m } = getUkSlotInfo(targetInstant);
-  const dowGroupDows =
-    dowGroup === "sat" ? [5] : dowGroup === "sun" ? [6] : [0, 1, 2, 3, 4];
-  const dowGroupSql = sql.join(
-    dowGroupDows.map((d) => sql`${d}`),
-    sql`, `,
-  );
 
   const [routeRes, callsRes, originStation, destStation] =
     await Promise.all([
@@ -713,8 +762,8 @@ async function loadCorridorLiveCrowding(
         .filter((id): id is number => id != null && Number.isFinite(id)),
     ),
   );
-  const slotMin = Math.max(0, slot30m - 1);
-  const slotMax = Math.min(47, slot30m + 4);
+  const { preferredDow, slotsSql, dowsSql, dowGroupsSql } =
+    collectMatchedSlotScope(rows, slot30m, dow, dowGroup);
 
   // Fetch UID typical profiles, slot rollups (route-scoped & station-wide), and segment stops
   const [uidProfilesRes, rollupRes, segmentStopsRes] =
@@ -725,7 +774,7 @@ async function loadCorridorLiveCrowding(
             FROM crowding_uid_profiles
             WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
               AND tiploc IN (${fromTiplocSql})
-              AND dow_group = ${dowGroup}
+              AND dow_group IN (${dowGroupsSql})
           `),
           db.execute(sql`
             SELECT
@@ -741,8 +790,8 @@ async function loadCorridorLiveCrowding(
               coach_sample_cnt
             FROM crowding_stop_rollups
             WHERE tiploc IN (${fromTiplocSql})
-              AND dow IN (${dowGroupSql})
-              AND slot_30m BETWEEN ${slotMin} AND ${slotMax}
+              AND dow IN (${dowsSql})
+              AND slot_30m IN (${slotsSql})
             GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
           `),
           db.execute(sql`
@@ -774,8 +823,8 @@ async function loadCorridorLiveCrowding(
           (r) => r.route_id != null && matchedRouteSet.has(Number(r.route_id)),
         )
       : [];
-  const routeSlotMap = aggregateRollupSlotMap(routeScopedRows, dow);
-  const stationSlotMap = aggregateRollupSlotMap(rollupRows, dow);
+  const routeSlotMap = aggregateRollupSlotMap(routeScopedRows, preferredDow);
+  const stationSlotMap = aggregateRollupSlotMap(rollupRows, preferredDow);
   const slotFallbackMap = new Map<string, RollupSlotProfile>(stationSlotMap);
   for (const [k, v] of routeSlotMap.entries()) {
     const stationVal = stationSlotMap.get(k);
@@ -1136,12 +1185,6 @@ async function loadStationLiveCrowding(
   const prevDate = addCalendarDays(effectiveDate, -1);
   const nextDate = addCalendarDays(effectiveDate, 1);
   const { dow, dowGroup, slot30m } = getUkSlotInfo(targetInstant);
-  const dowGroupDows =
-    dowGroup === "sat" ? [5] : dowGroup === "sun" ? [6] : [0, 1, 2, 3, 4];
-  const dowGroupSql = sql.join(
-    dowGroupDows.map((d) => sql`${d}`),
-    sql`, `,
-  );
 
   const [callsRes, stationCrowding] = await Promise.all([
     db.execute(sql`
@@ -1201,8 +1244,8 @@ async function loadStationLiveCrowding(
 
   const rows = callsRes.rows as Array<Record<string, unknown>>;
   const uids = Array.from(new Set(rows.map((r) => String(r.uid))));
-  const slotMin = Math.max(0, slot30m - 1);
-  const slotMax = Math.min(47, slot30m + 4);
+  const { preferredDow, slotsSql, dowsSql, dowGroupsSql } =
+    collectMatchedSlotScope(rows, slot30m, dow, dowGroup);
 
   const [uidProfilesRes, rollupRes] =
     rows.length > 0
@@ -1212,7 +1255,7 @@ async function loadStationLiveCrowding(
             FROM crowding_uid_profiles
             WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
               AND tiploc IN (${tiplocSql})
-              AND dow_group = ${dowGroup}
+              AND dow_group IN (${dowGroupsSql})
           `),
           db.execute(sql`
             SELECT
@@ -1228,8 +1271,8 @@ async function loadStationLiveCrowding(
               coach_sample_cnt
             FROM crowding_stop_rollups
             WHERE tiploc IN (${tiplocSql})
-              AND dow IN (${dowGroupSql})
-              AND slot_30m BETWEEN ${slotMin} AND ${slotMax}
+              AND dow IN (${dowsSql})
+              AND slot_30m IN (${slotsSql})
             GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
           `),
         ])
@@ -1248,7 +1291,7 @@ async function loadStationLiveCrowding(
   }
 
   const rollupRows = rollupRes.rows as unknown as RollupSlotRow[];
-  const stationSlotMap = aggregateRollupSlotMap(rollupRows, dow);
+  const stationSlotMap = aggregateRollupSlotMap(rollupRows, preferredDow);
   const rowsByRoute = new Map<number, RollupSlotRow[]>();
   for (const r of rollupRows) {
     if (r.route_id == null) continue;
@@ -1259,7 +1302,7 @@ async function loadStationLiveCrowding(
   }
   const routeSlotMaps = new Map<number, Map<string, RollupSlotProfile>>();
   for (const [ridNum, list] of rowsByRoute.entries()) {
-    routeSlotMaps.set(ridNum, aggregateRollupSlotMap(list, dow));
+    routeSlotMaps.set(ridNum, aggregateRollupSlotMap(list, preferredDow));
   }
 
   let hasPerCarriageTelemetry = false;
@@ -1356,15 +1399,22 @@ export async function getCorridorCrowdingHistory({
 
   // Find distinct route_ids that traverse from -> to
   const routeIdsRes = await db.execute(sql`
-    SELECT DISTINCT sr.route_id
-    FROM service_stops s1
-    INNER JOIN service_stops s2
-      ON s2.rid = s1.rid AND s2.stop_seq > s1.stop_seq AND s2.service_date = s1.service_date
-    INNER JOIN service_runs sr ON sr.rid = s1.rid
-    WHERE s1.tiploc IN (${fromTiplocSql})
-      AND s2.tiploc IN (${toTiplocSql})
-      AND sr.route_id IS NOT NULL
-    LIMIT 60
+    SELECT route_id FROM (
+      SELECT DISTINCT sr.route_id
+      FROM service_stops s1
+      INNER JOIN service_stops s2
+        ON s2.rid = s1.rid AND s2.stop_seq > s1.stop_seq AND s2.service_date = s1.service_date
+      INNER JOIN service_runs sr ON sr.rid = s1.rid
+      WHERE s1.tiploc IN (${fromTiplocSql})
+        AND s2.tiploc IN (${toTiplocSql})
+        AND sr.route_id IS NOT NULL
+      UNION
+      SELECT id AS route_id
+      FROM routes
+      WHERE origin_tiploc IN (${fromTiplocSql})
+        AND dest_tiploc IN (${toTiplocSql})
+    ) q
+    LIMIT 120
   `);
   const routeIds = (routeIdsRes.rows as Array<{ route_id: number }>).map((r) =>
     Number(r.route_id),

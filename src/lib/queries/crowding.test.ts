@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   aggregateRollupSlotMap,
   buildCorridorSlug,
+  collectMatchedSlotScope,
   resolveCorridorFromSlug,
   type RollupSlotRow,
 } from "./crowding";
@@ -89,4 +92,21 @@ test("aggregateRollupSlotMap preserves per-carriage coachAvg even when whole-tra
   assert.equal(se.avgPct, 50);
   assert.deepEqual(se.labels, ["1", "2"]);
   assert.deepEqual(se.coachAvg, [30, 70]);
+});
+
+test("collectMatchedSlotScope uses matched departures' actual slot_30m and dow_group", () => {
+  // 2026-12-18 05:30:00Z is Friday (dow 4, weekday), slot_30m = 11
+  const scope = collectMatchedSlotScope(
+    [{ dep_scheduled: "2026-12-18T05:30:00.000Z" }],
+    1, // target query was 00:55 UTC (slot 1)
+    4,
+    "weekday",
+  );
+  assert.equal(scope.preferredDow, 4);
+  const dialect = new PgDialect();
+  assert.deepEqual(dialect.sqlToQuery(sql`${scope.slotsSql}`).params, [11]);
+  assert.deepEqual(
+    dialect.sqlToQuery(sql`${scope.dowGroupsSql}`).params,
+    ["weekday"],
+  );
 });

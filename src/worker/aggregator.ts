@@ -1097,38 +1097,60 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
       updatedAt: new Date(),
     }));
 
+    const darwinTocs = Array.from(new Set(rollupRows.map((r) => r.tocCode)));
+
     await db.transaction(async (tx) => {
-      await tx.execute(sql`
-        DELETE FROM crowding_stop_rollups
-        WHERE year_month = ${yearMonth}
-      `);
-      for (let i = 0; i < rollupRows.length; i += 250) {
-        const chunk = rollupRows.slice(i, i + 250);
-        await tx
-          .insert(crowdingStopRollups)
-          .values(chunk)
-          .onConflictDoUpdate({
-            target: [
-              crowdingStopRollups.yearMonth,
-              crowdingStopRollups.dow,
-              crowdingStopRollups.slot30m,
-              crowdingStopRollups.routeId,
-              crowdingStopRollups.tiploc,
-              crowdingStopRollups.tocCode,
-              crowdingStopRollups.coachCount,
-            ],
-            set: {
-              sampleCount: sql`excluded.sample_count`,
-              sumPct: sql`excluded.sum_pct`,
-              highCount: sql`excluded.high_count`,
-              veryHighCount: sql`excluded.very_high_count`,
-              coachLabels: sql`excluded.coach_labels`,
-              coachSumPct: sql`excluded.coach_sum_pct`,
-              coachSampleCnt: sql`excluded.coach_sample_cnt`,
-              coachHighCnt: sql`excluded.coach_high_cnt`,
-              updatedAt: new Date(),
-            },
-          });
+      if (yearMonth >= "2026-12") {
+        // Scope deletes to Darwin TOCs observed in this batch so historical RDM
+        // operators (e.g. XC, NT, LE) in the same month are never wiped.
+        if (darwinTocs.length > 0) {
+          const darwinTocsSql = sql.join(
+            darwinTocs.map((t) => sql`${t}`),
+            sql`, `,
+          );
+          await tx.execute(sql`
+            DELETE FROM crowding_stop_rollups
+            WHERE year_month = ${yearMonth}
+              AND toc_code IN (${darwinTocsSql})
+          `);
+        }
+        for (let i = 0; i < rollupRows.length; i += 250) {
+          const chunk = rollupRows.slice(i, i + 250);
+          await tx
+            .insert(crowdingStopRollups)
+            .values(chunk)
+            .onConflictDoUpdate({
+              target: [
+                crowdingStopRollups.yearMonth,
+                crowdingStopRollups.dow,
+                crowdingStopRollups.slot30m,
+                crowdingStopRollups.routeId,
+                crowdingStopRollups.tiploc,
+                crowdingStopRollups.tocCode,
+                crowdingStopRollups.coachCount,
+              ],
+              set: {
+                sampleCount: sql`excluded.sample_count`,
+                sumPct: sql`excluded.sum_pct`,
+                highCount: sql`excluded.high_count`,
+                veryHighCount: sql`excluded.very_high_count`,
+                coachLabels: sql`excluded.coach_labels`,
+                coachSumPct: sql`excluded.coach_sum_pct`,
+                coachSampleCnt: sql`excluded.coach_sample_cnt`,
+                coachHighCnt: sql`excluded.coach_high_cnt`,
+                updatedAt: new Date(),
+              },
+            });
+        }
+      } else {
+        // Preserve full-month RDM historical rollups for pre-2026-12 months.
+        for (let i = 0; i < rollupRows.length; i += 250) {
+          const chunk = rollupRows.slice(i, i + 250);
+          await tx
+            .insert(crowdingStopRollups)
+            .values(chunk)
+            .onConflictDoNothing();
+        }
       }
 
       await tx.execute(sql`
