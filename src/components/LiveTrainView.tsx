@@ -420,27 +420,26 @@ export function LiveTripCard({
 
   const tripId = trip.rid ?? trip.uid;
   const tripHref = `/train/${encodeURIComponent(tripId)}?from=${encodeURIComponent(trip.from.code)}&to=${encodeURIComponent(trip.to.code)}`;
-  const historyHref = `${tripHref}&tab=history`;
 
   return (
-    <article className="space-y-3 py-4">
+    <article className="group relative space-y-3 rounded-md py-4 transition-colors hover:bg-[var(--bg-subtle,rgba(0,0,0,0.02))]">
+      <Link
+        href={tripHref}
+        className="absolute inset-0 z-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
+        aria-label={`View live train ${trip.from.name} to ${trip.to.name} at ${depLabel}`}
+      />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
           {showRouteTitle ? (
-            <p className="truncate font-serif text-base font-semibold text-[var(--text-primary)]">
-              <Link href={tripHref} className="hover:underline">
-                {trip.from.name} → {trip.to.name}
-              </Link>
+            <p className="truncate font-serif text-base font-semibold text-[var(--text-primary)] group-hover:underline">
+              {trip.from.name} → {trip.to.name}
             </p>
           ) : null}
 
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
-            <Link
-              href={tripHref}
-              className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)] hover:underline"
-            >
+            <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
               {depLabel}
-            </Link>
+            </span>
             {isDelayed ? (
               <span className="font-mono text-xs font-medium tabular-nums text-[var(--signal-amber)]">
                 +{trip.depDelayMin}m
@@ -470,7 +469,7 @@ export function LiveTripCard({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="relative z-10 flex shrink-0 items-center gap-2">
           {showSaveButton ? (
             <SaveTripButton
               compact
@@ -491,25 +490,12 @@ export function LiveTripCard({
         </div>
       </div>
 
-      <LiveTrainView
-        trip={trip}
-        nowMs={nowMs}
-        size={compact ? "sm" : "md"}
-      />
-
-      <div className="flex items-center justify-end gap-4 text-[11px]">
-        <Link
-          href={tripHref}
-          className="text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
-        >
-          Stops &amp; live →
-        </Link>
-        <Link
-          href={historyHref}
-          className="font-medium text-[var(--text-primary)] transition-opacity hover:opacity-75 hover:underline"
-        >
-          History &amp; carriages →
-        </Link>
+      <div className="pointer-events-none">
+        <LiveTrainView
+          trip={trip}
+          nowMs={nowMs}
+          size={compact ? "sm" : "md"}
+        />
       </div>
     </article>
   );
