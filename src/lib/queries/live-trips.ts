@@ -56,6 +56,7 @@ export interface LiveTripStop {
   isDest: boolean;
   inUserSegment: boolean;
   liveLoadingPct: number | null;
+  liveCoaches?: LiveCoachReading[];
 }
 
 export interface LiveTripSnapshot {
@@ -435,6 +436,19 @@ export function deriveLiveTripStatusAndLocation({
                   s.coachLoadings.length,
               )
             : null,
+      liveCoaches:
+        !s.isCancelled && s.coachLoadings && s.coachLoadings.length > 0
+          ? s.coachLoadings.map((pct, i) => {
+              const label = s.coachLabels?.[i] ?? String(i + 1);
+              const meta = metaByCoach.get(label.toUpperCase());
+              return {
+                coachNumber: label,
+                loadingPct: Math.max(0, Math.min(100, Math.round(pct))),
+                coachClass: meta?.coachClass ?? null,
+                toiletType: meta?.toiletType ?? null,
+              };
+            })
+          : undefined,
     };
   });
 
