@@ -29,6 +29,7 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
   const staticPaths: Array<{ path: string; priority: number }> = [
     { path: "/", priority: 1 },
     { path: "/crowding", priority: 0.9 },
+    { path: "/stats", priority: 0.85 },
     { path: "/stations", priority: 0.8 },
     { path: "/journey", priority: 0.8 },
     { path: "/delay-repay", priority: 0.8 },
@@ -131,6 +132,11 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
               url: absoluteUrl(`/crowding/${cSlug}`),
               changeFrequency: "hourly",
               priority: 0.8,
+            });
+            entries.push({
+              url: absoluteUrl(`/crowding/${cSlug}/history`),
+              changeFrequency: "daily",
+              priority: 0.7,
             });
           }
         }

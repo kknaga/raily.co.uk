@@ -6,6 +6,8 @@ import {
   aggregateRollupSlotMap,
   buildCorridorSlug,
   collectMatchedSlotScope,
+  computeHistoryHeadline,
+  computeLiveAdjustedBoarding,
   resolveCorridorFromSlug,
   type RollupSlotRow,
 } from "./crowding";
@@ -109,4 +111,141 @@ test("collectMatchedSlotScope uses matched departures' actual slot_30m and dow_g
     dialect.sqlToQuery(sql`${scope.dowGroupsSql}`).params,
     ["weekday"],
   );
+});
+
+test("computeLiveAdjustedBoarding shifts Southall expected crowding using upstream Heathrow live delta", () => {
+  const { liveNow, expectedAtBoard, peakOnTrip } = computeLiveAdjustedBoarding({
+    originName: "Southall",
+    isCancelled: false,
+    crowdingTier: "live_train",
+    overallPct: 24,
+    typicalOverallPct: 56,
+    weighedAtName: "Hayes & Harlington",
+    weighedAtAgoMin: 2,
+    liveCoaches: [{ coachNumber: "1", loadingPct: 24 }],
+    hasFromDirectLoad: false,
+    liveTiploc: "HAYESAH",
+    typicalLabels: ["1", "2"],
+    typicalCoaches: [50, 62],
+    coachMetaMap: new Map(),
+    segmentStops: [
+      {
+        stopSeq: 0,
+        tiploc: "HAYESAH",
+        crs: "HAY",
+        stationName: "Hayes & Harlington",
+        scheduledTime: null,
+        actualTime: null,
+        isCancelled: false,
+        loadingPct: 24,
+        typicalPct: 12,
+        coaches: [{ coachNumber: "1", loadingPct: 24 }],
+        typicalCoaches: [{ coachNumber: "1", loadingPct: 12 }],
+        isTrainOrigin: true,
+        isTrainDest: false,
+        isOrigin: false,
+        isDest: false,
+        isLatestLive: true,
+        inUserSegment: false,
+      },
+      {
+        stopSeq: 1,
+        tiploc: "STHALL",
+        crs: "STL",
+        stationName: "Southall",
+        scheduledTime: null,
+        actualTime: null,
+        isCancelled: false,
+        loadingPct: null,
+        typicalPct: 56,
+        coaches: [],
+        typicalCoaches: [
+          { coachNumber: "1", loadingPct: 50 },
+          { coachNumber: "2", loadingPct: 62 },
+        ],
+        isTrainOrigin: false,
+        isTrainDest: false,
+        isOrigin: true,
+        isDest: false,
+        isLatestLive: false,
+        inUserSegment: true,
+      },
+      {
+        stopSeq: 2,
+        tiploc: "LIVSTLL",
+        crs: "LST",
+        stationName: "London Liverpool Street",
+        scheduledTime: null,
+        actualTime: null,
+        isCancelled: false,
+        loadingPct: null,
+        typicalPct: 72,
+        coaches: [],
+        typicalCoaches: [
+          { coachNumber: "1", loadingPct: 68 },
+          { coachNumber: "2", loadingPct: 76 },
+        ],
+        isTrainOrigin: false,
+        isTrainDest: true,
+        isOrigin: false,
+        isDest: true,
+        isLatestLive: false,
+        inUserSegment: true,
+      },
+    ],
+  });
+
+  assert.ok(liveNow);
+  assert.equal(liveNow.isAtOrigin, false);
+  assert.equal(liveNow.deltaVsUsual, 12); // 24 - 12
+
+  assert.ok(expectedAtBoard);
+  assert.equal(expectedAtBoard.isLiveAdjusted, true);
+  assert.equal(expectedAtBoard.adjustmentPct, 9); // Math.round(12 * 0.75)
+  assert.equal(expectedAtBoard.pct, 65); // 56 + 9
+  assert.deepEqual(
+    expectedAtBoard.coaches.map((c) => c.loadingPct),
+    [59, 71],
+  );
+
+  assert.ok(peakOnTrip);
+  assert.equal(peakOnTrip.stationName, "London Liverpool Street");
+  assert.equal(peakOnTrip.pct, 81); // 72 + 9
+});
+
+test("computeHistoryHeadline finds commute-shift savings and largest station drop-off", () => {
+  const headline = computeHistoryHeadline({
+    byTimeOfDay: [
+      { slot30m: 15, label: "07:30", avgPct: 48 },
+      { slot30m: 16, label: "08:00", avgPct: 79 },
+      { slot30m: 17, label: "08:30", avgPct: 68 },
+    ],
+    carriages: [
+      { coachNumber: "1", avgPct: 62 },
+      { coachNumber: "5", avgPct: 41 },
+      { coachNumber: "9", avgPct: 71 },
+    ],
+    byStation: [
+      { stationName: "Southall", avgPct: 54 },
+      { stationName: "Bond Street", avgPct: 84 },
+      { stationName: "Stratford", avgPct: 42 },
+    ],
+  });
+
+  assert.ok(headline);
+  assert.equal(headline.busiestSlotLabel, "08:00");
+  assert.equal(headline.busiestPct, 79);
+  assert.deepEqual(headline.commuteShift, {
+    shiftLabel: "30m earlier",
+    altLabel: "07:30",
+    altPct: 48,
+    deltaPct: -31,
+  });
+  assert.deepEqual(headline.quietestCoach, { coachNumber: "5", avgPct: 41 });
+  assert.deepEqual(headline.busiestStop, { stationName: "Bond Street", avgPct: 84 });
+  assert.deepEqual(headline.biggestDrop, {
+    fromName: "Bond Street",
+    toName: "Stratford",
+    deltaPct: -42,
+  });
 });

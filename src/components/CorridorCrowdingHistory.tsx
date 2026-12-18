@@ -1,22 +1,20 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import type {
   CorridorHistoryResult,
   SegmentStopCrowding,
   StationCrowdingDetailResult,
   StationCrowdingSnapshot,
 } from "@/lib/queries/crowding";
-import { TrainSilhouette } from "./CarriageStrip";
-import { TrainGlyph } from "./CrowdingGlyphs";
 import {
-  formatMinutesHm,
-  HourlyCrowdingScrubber,
-  type CrowdingTimeBar,
-} from "./HourlyCrowdingScrubber";
+  CarriageMatrixView,
+  type CarriageMatrixColumn,
+} from "./CarriageMatrixView";
+import { TrainGlyph } from "./CrowdingGlyphs";
+import { formatMinutesHm } from "./HourlyCrowdingScrubber";
+import { RouteStopSpine } from "./RouteStopSpine";
 import { StationCrowdingPanel } from "./StationCrowdingPanel";
-import { TrainStopProgression } from "./TrainStopProgression";
 import {
   CHART_VIEW_OPTIONS,
   DOW_FILTER_OPTIONS,
@@ -43,6 +41,7 @@ export function CorridorCrowdingHistory({
 }) {
   const [data, setData] = useState(initialData);
   const [view, setView] = useState<CrowdingChartView>("day");
+  const [layout, setLayout] = useState<"matrix" | "rows">("matrix");
   const [dow, setDow] = useState(initialData.filters.dow);
   const [timeBand, setTimeBand] = useState(initialData.filters.timeBand);
   const [year, setYear] = useState(initialData.filters.month);
@@ -88,7 +87,7 @@ export function CorridorCrowdingHistory({
     [data.availableMonths],
   );
 
-  const items: CrowdingTimeBar[] = useMemo(() => {
+  const items: CarriageMatrixColumn[] = useMemo(() => {
     if (view === "day") {
       return data.byTimeOfDay.map((b) => {
         const minuteOfDay = b.slot30m * 30;
@@ -99,6 +98,7 @@ export function CorridorCrowdingHistory({
           rangeLabel: `${b.label}–${formatMinutesHm(minuteOfDay + 30)}`,
           avgPct: b.avgPct,
           sampleCount: b.sampleCount,
+          coaches: b.coaches,
         };
       });
     }
@@ -114,6 +114,7 @@ export function CorridorCrowdingHistory({
         tickLabel: d.label,
         avgPct: d.avgPct,
         sampleCount: d.sampleCount,
+        coaches: d.coaches,
       }));
     }
 
@@ -129,6 +130,7 @@ export function CorridorCrowdingHistory({
       tickLabel: formatMonthTickLabel(m.yearMonth, idx, months.length, singleYear),
       avgPct: m.avgPct,
       sampleCount: m.sampleCount,
+      coaches: m.coaches,
     }));
   }, [data.byDayOfWeek, data.byMonth, data.byTimeOfDay, view]);
 
@@ -144,20 +146,10 @@ export function CorridorCrowdingHistory({
     );
   }, [items, selection, view]);
 
-  // Linked per-carriage breakdown for the active Day slot / Week day / Year month
-  const activeCoaches = useMemo(() => {
-    if (!activeItem) return data.carriages;
-    if (view === "day") {
-      const match = data.byTimeOfDay.find((b) => b.slot30m === activeItem.slot);
-      return match?.coaches.length ? match.coaches : data.carriages;
-    }
-    if (view === "week") {
-      const match = data.byDayOfWeek.find((d) => d.dow === activeItem.slot);
-      return match?.coaches.length ? match.coaches : data.carriages;
-    }
-    const match = data.byMonth[activeItem.slot];
-    return match?.coaches.length ? match.coaches : data.carriages;
-  }, [activeItem, data.byDayOfWeek, data.byMonth, data.byTimeOfDay, data.carriages, view]);
+  const hasPerCarriage = useMemo(
+    () => items.some((i) => i.coaches.length > 0),
+    [items],
+  );
 
   const originSnap = liveOriginStation ?? data.originStation;
   const destSnap = liveDestStation ?? data.destStation;
@@ -201,18 +193,84 @@ export function CorridorCrowdingHistory({
     }));
   }, [data.byStation]);
 
+  const headline = data.headline;
+
   return (
-    <section
-      aria-label="Typical train and station crowding"
-      className="space-y-8 border-t border-[var(--border-subtle)] pt-8"
-    >
-      {/* Unified switchable Train Crowding chart (Day | Week | Year) */}
-      <div className="space-y-3">
+    <div className="space-y-9">
+      {/* Answer-First Top Strip (lean summary insights + commute-shift tip) */}
+      {headline && data.totalSamples > 0 ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {headline.busiestSlotLabel !== "-" ? (
+            <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                Busiest time
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                {headline.busiestSlotLabel}{" "}
+                <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                  ({headline.busiestPct}%)
+                </span>
+              </p>
+              {headline.commuteShift ? (
+                <p className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]">
+                  {headline.commuteShift.altLabel}: {headline.commuteShift.altPct}% (
+                  {headline.commuteShift.deltaPct}%)
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {headline.quietestCoach ? (
+            <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                Quietest coach
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                Coach {headline.quietestCoach.coachNumber}{" "}
+                <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                  ({headline.quietestCoach.avgPct}%)
+                </span>
+              </p>
+            </div>
+          ) : null}
+
+          {headline.busiestStop ? (
+            <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                Peak stop
+              </p>
+              <p className="mt-0.5 truncate font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                {headline.busiestStop.stationName}{" "}
+                <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                  ({headline.busiestStop.avgPct}%)
+                </span>
+              </p>
+            </div>
+          ) : null}
+
+          {headline.biggestDrop ? (
+            <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                Empties at
+              </p>
+              <p className="mt-0.5 truncate font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                {headline.biggestDrop.toName}{" "}
+                <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                  ({headline.biggestDrop.deltaPct}%)
+                </span>
+              </p>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Carriage & Train Crowding Over Time (Day | Week | Year + Matrix | Rows) */}
+      <section aria-label="Carriage crowding over time" className="space-y-3">
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <TrainGlyph className="h-3.5 w-6 shrink-0 text-[var(--text-primary)]" />
             <h2 className="font-serif text-base font-semibold tracking-tight text-[var(--text-primary)]">
-              Train crowding
+              Carriage crowding over time
             </h2>
             {data.totalSamples > 0 ? (
               <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
@@ -221,33 +279,64 @@ export function CorridorCrowdingHistory({
             ) : null}
           </div>
 
-          <div
-            role="group"
-            aria-label="Train crowding timescale"
-            className="inline-flex shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
-          >
-            {CHART_VIEW_OPTIONS.map((opt) => {
-              const active = view === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setView(opt.id)}
-                  aria-pressed={active}
-                  className={`cursor-pointer rounded-[2px] px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                    active
-                      ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hasPerCarriage ? (
+              <div
+                role="group"
+                aria-label="Chart layout"
+                className="inline-flex shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+              >
+                {(
+                  [
+                    { id: "matrix", label: "Matrix" },
+                    { id: "rows", label: "Rows" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setLayout(m.id)}
+                    aria-pressed={layout === m.id}
+                    className={`cursor-pointer rounded-[2px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      layout === m.id
+                        ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            <div
+              role="group"
+              aria-label="Train crowding timescale"
+              className="inline-flex shrink-0 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
+            >
+              {CHART_VIEW_OPTIONS.map((opt) => {
+                const active = view === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setView(opt.id)}
+                    aria-pressed={active}
+                    className={`cursor-pointer rounded-[2px] px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                      active
+                        ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Inline controls + live readout */}
+        {/* Inline filters + scrubbed readout */}
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           <p
             aria-live="polite"
@@ -323,58 +412,35 @@ export function CorridorCrowdingHistory({
           </div>
         </div>
 
-        {items.length > 0 ? (
-          <>
-            <HourlyCrowdingScrubber
-              hideHeader
-              items={items}
-              stepMinutes={30}
-              selectedSlot={activeItem?.slot ?? null}
-              onSelectSlot={(slot) => setSelection({ view, slot })}
-              ariaLabel={`Train crowding ${view} chart`}
-            />
+        <CarriageMatrixView
+          items={items}
+          selectedSlot={activeItem?.slot ?? null}
+          onSelectSlot={(slot) => setSelection({ view, slot })}
+          layout={layout}
+          stepMinutes={30}
+          ariaLabel={`Train crowding ${view} chart`}
+        />
+      </section>
 
-            {(activeCoaches.length > 0 || activeItem != null) ? (
-              <div className="pt-1">
-                <TrainSilhouette
-                  coaches={activeCoaches.map((c) => ({
-                    coachNumber: c.coachNumber,
-                    loadingPct: c.avgPct,
-                  }))}
-                  overallPct={activeItem?.avgPct ?? data.overallAvgPct}
-                  carriageCount={activeCoaches.length || null}
-                  isTypical
-                />
-              </div>
-            ) : null}
+      {/* Distinct Spatial Route Spine (Crowding along the line from start to finish) */}
+      {historicalStops.length > 1 ? (
+        <section
+          aria-label="Crowding along the line"
+          className="space-y-3 border-t border-[var(--border-subtle)] pt-8"
+        >
+          <h2 className="font-serif text-base font-semibold tracking-tight text-[var(--text-primary)]">
+            Crowding along the line
+          </h2>
+          <RouteStopSpine stops={historicalStops} defaultScope="all" />
+        </section>
+      ) : null}
 
-            {historicalStops.length > 1 ? (
-              <details className="group border-t border-[var(--border-subtle)] pt-3">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
-                  <span>
-                    Across all stations ({historicalStops.length} stops)
-                  </span>
-                  <ChevronDown
-                    className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <div className="pt-3">
-                  <TrainStopProgression stops={historicalStops} defaultScope="all" />
-                </div>
-              </details>
-            ) : null}
-          </>
-        ) : (
-          <div className="flex h-28 items-center justify-center border-b border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-            No historical train runs recorded for this filter.
-          </div>
-        )}
-      </div>
-
-      {/* Distinct Station Crowding area charts (aligned side by side) */}
-      {(hasOriginStation || hasDestStation) ? (
-        <div className="grid items-stretch gap-8 border-t border-[var(--border-subtle)] pt-8 md:grid-cols-2">
+      {/* Station line charts (Origin & Destination aligned side-by-side) */}
+      {hasOriginStation || hasDestStation ? (
+        <section
+          aria-label="Station crowding trends"
+          className="grid items-stretch gap-8 border-t border-[var(--border-subtle)] pt-8 md:grid-cols-2"
+        >
           {hasOriginStation ? (
             <StationCrowdingPanel
               initialSnapshot={originSnap}
@@ -382,6 +448,7 @@ export function CorridorCrowdingHistory({
               code={data.from.code}
               name={data.from.name}
               focusMinuteOfDay={originSnap.atTrainMinuteOfDay}
+              compact
             />
           ) : null}
           {hasDestStation ? (
@@ -391,10 +458,11 @@ export function CorridorCrowdingHistory({
               code={data.to.code}
               name={data.to.name}
               focusMinuteOfDay={destSnap.atTrainMinuteOfDay}
+              compact
             />
           ) : null}
-        </div>
+        </section>
       ) : null}
-    </section>
+    </div>
   );
 }

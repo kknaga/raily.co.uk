@@ -1,5 +1,11 @@
 import type { CoachCrowdingPoint } from "@/lib/queries/crowding";
 
+/**
+ * Pure monochrome train/carriage capacity silhouette.
+ * Carriage fills stay strictly black/white (`--train-ink`) to avoid the
+ * "green = empty" traffic-light conflict; `--live-ink` is reserved for the
+ * explicit live indicator dot/status text.
+ */
 export function TrainSilhouette({
   coaches,
   overallPct,
@@ -8,6 +14,7 @@ export function TrainSilhouette({
   isTypical = false,
   isCancelled = false,
   size = "md",
+  showDirection = true,
 }: {
   coaches: CoachCrowdingPoint[];
   overallPct: number | null;
@@ -16,14 +23,12 @@ export function TrainSilhouette({
   isTypical?: boolean;
   isCancelled?: boolean;
   size?: "sm" | "md";
+  showDirection?: boolean;
 }) {
   const boxHeight = size === "sm" ? "h-8 sm:h-9" : "h-10 sm:h-11";
-  const fillBg = isTypical ? "bg-[var(--train-ink)]" : "bg-[var(--live-ink)]";
-  const pctText = isTypical
-    ? "text-[var(--text-primary)]"
-    : "text-[var(--live-ink)]";
+  const fillBg = "bg-[var(--train-ink)]";
+  const pctText = "text-[var(--text-primary)]";
 
-  // Cancelled or no crowding telemetry: single empty outlined train silhouette
   if (isCancelled || (coaches.length === 0 && overallPct == null)) {
     return (
       <div className="space-y-1.5">
@@ -48,7 +53,7 @@ export function TrainSilhouette({
     );
   }
 
-  // Whole-train fallback: ONE continuous undivided silhouette filled bottom-up
+  // Whole-train fallback
   if (coaches.length === 0 && overallPct != null) {
     const clamped = Math.max(0, Math.min(100, overallPct));
     const typicalClamped =
@@ -61,7 +66,7 @@ export function TrainSilhouette({
         <div
           className="relative pb-[3px]"
           role="img"
-          aria-label={`Whole train ${clamped}%${isTypical ? " typical" : " live"}${typicalClamped != null ? `, usually ${typicalClamped}%` : ""}`}
+          aria-label={`Whole train ${clamped}%${isTypical ? " usual" : " live"}${typicalClamped != null ? `, usually ${typicalClamped}%` : ""}`}
         >
           <div
             className={`relative flex w-full items-end overflow-hidden rounded-tl-[18px] rounded-bl-[3px] rounded-tr-[8px] rounded-br-[3px] border-[1.5px] border-[var(--train-border)] bg-[var(--train-empty)] ${boxHeight}`}
@@ -93,12 +98,20 @@ export function TrainSilhouette({
           <span className={`font-semibold ${pctText}`}>{clamped}%</span>
           <span className="text-[var(--text-muted)]">
             {isTypical ? (
-              "typical"
+              "usual"
             ) : (
-              <>
-                <span className="text-[var(--live-ink)]">live</span>
-                {typicalClamped != null ? ` · usually ${typicalClamped}%` : ""}
-              </>
+              <span className="inline-flex items-center gap-1">
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                  aria-hidden="true"
+                />
+                <span className="font-medium text-[var(--live-ink)]">live</span>
+                {typicalClamped != null ? (
+                  <span className="text-[var(--text-muted)]">
+                    · usual {typicalClamped}%
+                  </span>
+                ) : null}
+              </span>
             )}
           </span>
         </div>
@@ -106,9 +119,8 @@ export function TrainSilhouette({
     );
   }
 
-  // Per-carriage mode: segmented horizontal train on rail with exact % beneath every carriage
+  // Per-carriage segmented silhouette
   const isWide = coaches.length > 10;
-
   const gridStyle = {
     gridTemplateColumns: isWide
       ? `repeat(${coaches.length}, minmax(32px, 1fr))`
@@ -117,6 +129,13 @@ export function TrainSilhouette({
 
   const innerTrain = (
     <div className={isWide ? "min-w-max space-y-1" : "w-full space-y-1"}>
+      {showDirection && coaches.length > 1 ? (
+        <div className="flex items-center justify-between font-mono text-[9px] leading-none text-[var(--text-muted)]">
+          <span>← Front</span>
+          <span>Rear →</span>
+        </div>
+      ) : null}
+
       {/* Coach numbers */}
       <div className="grid gap-[4px]" style={gridStyle}>
         {coaches.map((c, idx) => (
@@ -151,9 +170,9 @@ export function TrainSilhouette({
               c.toiletType && c.toiletType.toLowerCase().includes("access");
             const titleText = `Coach ${c.coachNumber}: ${c.loadingPct}%${
               isTypical
-                ? " typical"
+                ? " usual"
                 : c.typicalPct != null
-                  ? ` live (usually ${c.typicalPct}%)`
+                  ? ` live (usual ${c.typicalPct}%)`
                   : " live"
             }${isFirstClass ? " · First Class" : ""}${
               hasAccToilet ? " · Accessible WC" : ""

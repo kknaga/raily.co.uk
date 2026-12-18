@@ -622,6 +622,14 @@ export const stationLiveCrowding = pgTable("station_live_crowding", {
     .defaultNow(),
 });
 
+export const crowdingNetworkSnapshots = pgTable("crowding_network_snapshots", {
+  key: text("key").primaryKey(),
+  payload: jsonb("payload").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export type RouteRow = typeof routes.$inferSelect;
 export type ServiceRunRow = typeof serviceRuns.$inferSelect;
 export type ServiceStopRow = typeof serviceStops.$inferSelect;

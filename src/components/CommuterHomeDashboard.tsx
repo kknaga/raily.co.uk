@@ -208,13 +208,36 @@ function HomeLineRow({
     (activeService.crowdingTier === "typical_coaches" ||
       activeService.crowdingTier === "typical_train");
 
-  const statusNote = !activeService
-    ? loading
-      ? "Loading…"
-      : "No upcoming departures"
-    : activeService.isCancelled
-      ? "Cancelled"
-      : isLive && activeService.weighedAtName
+  const isUpstreamLive = Boolean(
+    activeService &&
+      !activeService.isCancelled &&
+      activeService.liveNow &&
+      !activeService.liveNow.isAtOrigin &&
+      activeService.expectedAtBoard,
+  );
+  const shownCoaches =
+    isUpstreamLive && activeService?.expectedAtBoard?.coaches.length
+      ? activeService.expectedAtBoard.coaches
+      : activeService?.coaches ?? [];
+  const shownPct =
+    isUpstreamLive && activeService?.expectedAtBoard
+      ? activeService.expectedAtBoard.pct
+      : activeService?.overallPct ?? null;
+  const shownTypical = isUpstreamLive
+    ? null
+    : activeService?.typicalOverallPct ?? null;
+  const shownIsTypical = isUpstreamLive ? true : isTypical;
+
+  const liveStationText =
+    activeService?.liveNow != null
+      ? `Live ${activeService.liveNow.pct}% at ${activeService.liveNow.stationName}${
+          activeService.liveNow.agoMin != null
+            ? activeService.liveNow.agoMin === 0
+              ? " now"
+              : ` (${activeService.liveNow.agoMin}m)`
+            : ""
+        }`
+      : isLive && activeService?.weighedAtName
         ? `Live · weighed at ${activeService.weighedAtName}${
             activeService.weighedAtAgoMin != null
               ? activeService.weighedAtAgoMin === 0
@@ -338,18 +361,37 @@ function HomeLineRow({
 
           <Link href={titleHref} className="block transition-opacity hover:opacity-90">
             <TrainSilhouette
-              coaches={activeService.coaches}
-              overallPct={activeService.overallPct}
-              typicalOverallPct={activeService.typicalOverallPct}
+              coaches={shownCoaches}
+              overallPct={shownPct}
+              typicalOverallPct={shownTypical}
               carriageCount={activeService.carriageCount}
-              isTypical={isTypical}
+              isTypical={shownIsTypical}
               isCancelled={activeService.isCancelled}
             />
           </Link>
 
-          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-            <span className={isLive ? "font-medium text-[var(--live-ink)]" : ""}>
-              {statusNote ?? ""}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+            <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              {activeService.isCancelled ? (
+                <span>Cancelled</span>
+              ) : liveStationText ? (
+                <>
+                  <span className="inline-flex items-center gap-1 font-medium text-[var(--live-ink)]">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                      aria-hidden="true"
+                    />
+                    {liveStationText}
+                  </span>
+                  {isUpstreamLive && activeService.expectedAtBoard ? (
+                    <span>
+                      · Est. {activeService.expectedAtBoard.pct}% at {fromName}
+                    </span>
+                  ) : null}
+                </>
+              ) : loading ? (
+                <span>Loading…</span>
+              ) : null}
             </span>
             <Link
               href={titleHref}
@@ -361,7 +403,7 @@ function HomeLineRow({
         </>
       ) : (
         <div className="flex items-center justify-between py-2 text-xs text-[var(--text-muted)]">
-          <span>{statusNote}</span>
+          <span>{loading ? "Loading…" : "No upcoming departures"}</span>
           <Link
             href={titleHref}
             className="font-medium text-[var(--text-primary)] hover:underline"

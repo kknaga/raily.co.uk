@@ -15,6 +15,7 @@ import {
   refreshCrowdingRollups,
   refreshDailyRollups,
 } from "./aggregator";
+import { refreshNetworkCrowdingStats } from "@/lib/queries/stats-builder";
 import { TflCrowdingPoller } from "./tfl-crowding-poller";
 import {
   backfillStoredStationNames,
@@ -343,6 +344,14 @@ async function run(): Promise<void> {
       }
     } catch (err) {
       console.error("[worker] Retention prune error:", err);
+    }
+    try {
+      const statsRes = await refreshNetworkCrowdingStats();
+      console.log(
+        `[worker] Refreshed network crowding snapshots in ${(statsRes.elapsedMs / 1000).toFixed(1)}s (${statsRes.macroRows} macro rows).`,
+      );
+    } catch (err) {
+      console.error("[worker] Network stats snapshot error:", err);
     }
   };
 

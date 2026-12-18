@@ -47,13 +47,21 @@ export default async function CrowdingHubPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(datasetLd) }}
       />
-      <section className="space-y-1.5 border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-          UK Train Crowding Coverage
-        </h1>
-        <p className="text-xs text-[var(--text-muted)]">
-          Live per-carriage sensors, whole-train load feeds, and operator coverage.
-        </p>
+      <section className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[var(--border-subtle)] pb-5">
+        <div className="space-y-1.5">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+            UK Train Crowding Coverage
+          </h1>
+          <p className="text-xs text-[var(--text-muted)]">
+            Live per-carriage sensors, whole-train load feeds, and operator coverage.
+          </p>
+        </div>
+        <Link
+          href="/stats"
+          className="text-xs font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
+        >
+          Network statistics →
+        </Link>
       </section>
 
       <section aria-label="Commuter corridors" className="space-y-3">
@@ -116,7 +124,11 @@ export default async function CrowdingHubPage() {
                 />
 
                 {t.weighedAtName ? (
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--live-ink)]">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                      aria-hidden="true"
+                    />
                     Live · {t.weighedAtName}
                   </p>
                 ) : null}

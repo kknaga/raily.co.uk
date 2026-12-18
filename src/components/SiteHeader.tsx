@@ -23,6 +23,11 @@ const NAV_ITEMS: Array<{
     matchPrefixes: ["/crowding", "/journey", "/route/"],
   },
   {
+    href: "/stats",
+    label: "Network Stats",
+    matchPrefixes: ["/stats"],
+  },
+  {
     href: "/stations",
     label: "Stations",
     matchPrefixes: ["/stations", "/station/"],

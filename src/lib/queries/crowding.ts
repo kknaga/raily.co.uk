@@ -124,6 +124,43 @@ export interface StationCrowdingDetailResult {
     avgPct: number;
     sampleCount: number;
   }>;
+  todayDow: number;
+  byDayTimeCurves: Array<{
+    dow: number;
+    label: string;
+    points: Array<{
+      slot: number;
+      minuteOfDay: number;
+      label: string;
+      avgPct: number;
+    }>;
+  }>;
+}
+
+export interface ServiceLiveNowSnapshot {
+  pct: number;
+  coaches: CoachCrowdingPoint[];
+  stationName: string;
+  tiploc: string | null;
+  agoMin: number | null;
+  isAtOrigin: boolean;
+  deltaVsUsual: number | null;
+}
+
+export interface ServiceExpectedAtBoardSnapshot {
+  pct: number;
+  coaches: CoachCrowdingPoint[];
+  stationName: string;
+  isLiveAdjusted: boolean;
+  adjustmentPct: number | null;
+}
+
+export interface ServicePeakOnTripSnapshot {
+  pct: number;
+  stationName: string;
+  coaches: CoachCrowdingPoint[];
+  isLive: boolean;
+  isLiveAdjusted: boolean;
 }
 
 export interface CorridorServiceCrowding {
@@ -156,6 +193,9 @@ export interface CorridorServiceCrowding {
   weighedAtAgoMin: number | null;
   coaches: CoachCrowdingPoint[];
   segmentStops: SegmentStopCrowding[];
+  liveNow?: ServiceLiveNowSnapshot | null;
+  expectedAtBoard?: ServiceExpectedAtBoardSnapshot | null;
+  peakOnTrip?: ServicePeakOnTripSnapshot | null;
 }
 
 export interface StationLiveCrowdingResult {
@@ -373,8 +413,289 @@ export interface CorridorHistoryResult {
     isDest: boolean;
     coaches: Array<{ coachNumber: string; avgPct: number }>;
   }>;
+  headline?: CorridorHistoryHeadline | null;
   originStation: StationCrowdingSnapshot;
   destStation: StationCrowdingSnapshot;
+}
+
+export interface CorridorHistoryHeadline {
+  busiestSlotLabel: string;
+  busiestPct: number;
+  commuteShift: {
+    shiftLabel: string;
+    altLabel: string;
+    altPct: number;
+    deltaPct: number;
+  } | null;
+  quietestCoach: { coachNumber: string; avgPct: number } | null;
+  busiestCoach: { coachNumber: string; avgPct: number } | null;
+  busiestStop: { stationName: string; avgPct: number } | null;
+  biggestDrop: { fromName: string; toName: string; deltaPct: number } | null;
+}
+
+function clampPct(val: number): number {
+  return Math.max(0, Math.min(100, Math.round(val)));
+}
+
+/**
+ * Projects expected crowding at the boarding station (and peak along the user's
+ * trip) by adjusting historical stop-level baselines with any fresh upstream live
+ * deviation. Kept pure so unit tests can assert boundary behavior directly.
+ */
+export function computeLiveAdjustedBoarding({
+  originName,
+  isCancelled,
+  crowdingTier,
+  overallPct,
+  typicalOverallPct,
+  weighedAtName,
+  weighedAtAgoMin,
+  liveCoaches,
+  hasFromDirectLoad,
+  liveTiploc,
+  typicalLabels,
+  typicalCoaches,
+  coachMetaMap,
+  segmentStops,
+}: {
+  originName: string;
+  isCancelled: boolean;
+  crowdingTier: CrowdingTier;
+  overallPct: number | null;
+  typicalOverallPct: number | null;
+  weighedAtName: string | null;
+  weighedAtAgoMin: number | null;
+  liveCoaches: CoachCrowdingPoint[];
+  hasFromDirectLoad: boolean;
+  liveTiploc: string | null;
+  typicalLabels: string[] | null;
+  typicalCoaches: number[] | null;
+  coachMetaMap: Map<string, CoachMetaEntry>;
+  segmentStops: SegmentStopCrowding[];
+}): {
+  liveNow: ServiceLiveNowSnapshot | null;
+  expectedAtBoard: ServiceExpectedAtBoardSnapshot | null;
+  peakOnTrip: ServicePeakOnTripSnapshot | null;
+} {
+  if (isCancelled) {
+    return { liveNow: null, expectedAtBoard: null, peakOnTrip: null };
+  }
+
+  const boardStop = segmentStops.find((s) => s.isOrigin) ?? null;
+  const latestLiveStop =
+    segmentStops.find((s) => s.isLatestLive) ??
+    segmentStops.filter((s) => s.loadingPct != null).at(-1) ??
+    null;
+
+  const hasLiveSignal =
+    crowdingTier === "live_coaches" || crowdingTier === "live_train";
+
+  let liveNow: ServiceLiveNowSnapshot | null = null;
+  if (hasLiveSignal && overallPct != null) {
+    const isAtOrigin = Boolean(
+      hasFromDirectLoad ||
+        (latestLiveStop && latestLiveStop.isOrigin) ||
+        (weighedAtName && weighedAtName === originName),
+    );
+    const liveStopPct = latestLiveStop?.loadingPct ?? overallPct;
+    const liveStopUsual = latestLiveStop?.typicalPct ?? null;
+    const deltaVsUsual =
+      liveStopUsual != null ? liveStopPct - liveStopUsual : null;
+
+    liveNow = {
+      pct: overallPct,
+      coaches: liveCoaches,
+      stationName: weighedAtName ?? latestLiveStop?.stationName ?? originName,
+      tiploc: liveTiploc ?? latestLiveStop?.tiploc ?? null,
+      agoMin: weighedAtAgoMin,
+      isAtOrigin,
+      deltaVsUsual,
+    };
+  }
+
+  const toCoachPoints = (
+    raw: Array<{ coachNumber: string; loadingPct: number }> | null | undefined,
+    adjDelta: number,
+  ): CoachCrowdingPoint[] => {
+    if (!raw || raw.length === 0) return [];
+    return raw.map((c) => {
+      const meta = coachMetaMap.get(c.coachNumber.toUpperCase());
+      return {
+        coachNumber: c.coachNumber,
+        loadingPct: clampPct(c.loadingPct + adjDelta),
+        typicalPct: c.loadingPct,
+        coachClass: meta?.coachClass ?? null,
+        toiletType: meta?.toiletType ?? null,
+        toiletStatus: meta?.toiletStatus ?? null,
+      };
+    });
+  };
+
+  const fallbackTypicalCoachPoints: CoachCrowdingPoint[] =
+    typicalCoaches && typicalCoaches.length > 0
+      ? typicalCoaches.map((pct, i) => {
+          const label = typicalLabels?.[i] ?? String(i + 1);
+          const meta = coachMetaMap.get(label.toUpperCase());
+          return {
+            coachNumber: label,
+            loadingPct: pct,
+            typicalPct: pct,
+            coachClass: meta?.coachClass ?? null,
+            toiletType: meta?.toiletType ?? null,
+            toiletStatus: meta?.toiletStatus ?? null,
+          };
+        })
+      : [];
+
+  const boardBasePct = boardStop?.typicalPct ?? typicalOverallPct;
+  const boardBaseCoaches =
+    boardStop && boardStop.typicalCoaches.length > 0
+      ? toCoachPoints(boardStop.typicalCoaches, 0)
+      : fallbackTypicalCoachPoints;
+
+  const canLiveAdjust =
+    liveNow != null && !liveNow.isAtOrigin && liveNow.deltaVsUsual != null;
+  const adj = canLiveAdjust ? Math.round((liveNow!.deltaVsUsual ?? 0) * 0.75) : 0;
+
+  let expectedAtBoard: ServiceExpectedAtBoardSnapshot | null = null;
+  if (boardBasePct != null || boardBaseCoaches.length > 0) {
+    const baseNum =
+      boardBasePct ??
+      Math.round(
+        boardBaseCoaches.reduce((a, c) => a + c.loadingPct, 0) /
+          boardBaseCoaches.length,
+      );
+    expectedAtBoard = {
+      pct: clampPct(baseNum + adj),
+      coaches: toCoachPoints(boardBaseCoaches, adj),
+      stationName: boardStop?.stationName ?? originName,
+      isLiveAdjusted: canLiveAdjust && adj !== 0,
+      adjustmentPct: canLiveAdjust && adj !== 0 ? adj : null,
+    };
+  }
+
+  let peakOnTrip: ServicePeakOnTripSnapshot | null = null;
+  const seg = segmentStops.filter((s) => s.inUserSegment && !s.isCancelled);
+  for (const s of seg) {
+    const useLive = s.loadingPct != null;
+    const rawPct = useLive ? s.loadingPct : s.typicalPct;
+    if (rawPct == null) continue;
+    const useAdj = !useLive && canLiveAdjust && adj !== 0;
+    const effectivePct = clampPct(rawPct + (useAdj ? adj : 0));
+    if (!peakOnTrip || effectivePct > peakOnTrip.pct) {
+      const stopCoaches = useLive
+        ? s.coaches
+        : toCoachPoints(s.typicalCoaches, useAdj ? adj : 0);
+      peakOnTrip = {
+        pct: effectivePct,
+        stationName: s.stationName,
+        coaches: stopCoaches,
+        isLive: useLive,
+        isLiveAdjusted: useAdj,
+      };
+    }
+  }
+
+  return { liveNow, expectedAtBoard, peakOnTrip };
+}
+
+/**
+ * Extracts concise answer-first headline insights for a corridor history view.
+ */
+export function computeHistoryHeadline({
+  byTimeOfDay,
+  carriages,
+  byStation,
+}: {
+  byTimeOfDay: Array<{ slot30m: number; label: string; avgPct: number }>;
+  carriages: Array<{ coachNumber: string; avgPct: number }>;
+  byStation: Array<{ stationName: string; avgPct: number }>;
+}): CorridorHistoryHeadline | null {
+  if (byTimeOfDay.length === 0 && carriages.length === 0 && byStation.length === 0) {
+    return null;
+  }
+
+  let peakIdx = 0;
+  for (let i = 1; i < byTimeOfDay.length; i++) {
+    if (byTimeOfDay[i].avgPct > byTimeOfDay[peakIdx].avgPct) peakIdx = i;
+  }
+  const peakSlot = byTimeOfDay[peakIdx] ?? null;
+
+  let commuteShift: CorridorHistoryHeadline["commuteShift"] = null;
+  if (peakSlot) {
+    const candidates: Array<{
+      shiftLabel: string;
+      altLabel: string;
+      altPct: number;
+      deltaPct: number;
+    }> = [];
+    const earlier = byTimeOfDay[peakIdx - 1];
+    if (earlier && peakSlot.slot30m - earlier.slot30m <= 2) {
+      const delta = earlier.avgPct - peakSlot.avgPct;
+      if (delta <= -5) {
+        candidates.push({
+          shiftLabel: `${(peakSlot.slot30m - earlier.slot30m) * 30}m earlier`,
+          altLabel: earlier.label,
+          altPct: earlier.avgPct,
+          deltaPct: delta,
+        });
+      }
+    }
+    const later = byTimeOfDay[peakIdx + 1];
+    if (later && later.slot30m - peakSlot.slot30m <= 2) {
+      const delta = later.avgPct - peakSlot.avgPct;
+      if (delta <= -5) {
+        candidates.push({
+          shiftLabel: `${(later.slot30m - peakSlot.slot30m) * 30}m later`,
+          altLabel: later.label,
+          altPct: later.avgPct,
+          deltaPct: delta,
+        });
+      }
+    }
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => a.deltaPct - b.deltaPct);
+      commuteShift = candidates[0];
+    }
+  }
+
+  const sortedCoaches = [...carriages].sort((a, b) => a.avgPct - b.avgPct);
+  const quietestCoach = sortedCoaches[0] ?? null;
+  const busiestCoach = sortedCoaches.at(-1) ?? null;
+
+  let busiestStop: { stationName: string; avgPct: number } | null = null;
+  let biggestDrop: CorridorHistoryHeadline["biggestDrop"] = null;
+  for (let i = 0; i < byStation.length; i++) {
+    const cur = byStation[i];
+    if (!busiestStop || cur.avgPct > busiestStop.avgPct) {
+      busiestStop = { stationName: cur.stationName, avgPct: cur.avgPct };
+    }
+    if (i > 0) {
+      const prev = byStation[i - 1];
+      const delta = cur.avgPct - prev.avgPct;
+      if (delta <= -5 && (!biggestDrop || delta < biggestDrop.deltaPct)) {
+        biggestDrop = {
+          fromName: prev.stationName,
+          toName: cur.stationName,
+          deltaPct: delta,
+        };
+      }
+    }
+  }
+
+  return {
+    busiestSlotLabel: peakSlot?.label ?? "-",
+    busiestPct: peakSlot?.avgPct ?? 0,
+    commuteShift,
+    quietestCoach: quietestCoach
+      ? { coachNumber: quietestCoach.coachNumber, avgPct: quietestCoach.avgPct }
+      : null,
+    busiestCoach: busiestCoach
+      ? { coachNumber: busiestCoach.coachNumber, avgPct: busiestCoach.avgPct }
+      : null,
+    busiestStop,
+    biggestDrop,
+  };
 }
 
 export interface ShowcaseCorridor {
@@ -1674,6 +1995,25 @@ function buildServiceCrowdingEntry({
         ? coaches.length
         : null;
 
+  const { liveNow, expectedAtBoard, peakOnTrip } = computeLiveAdjustedBoarding({
+    originName,
+    isCancelled,
+    crowdingTier,
+    overallPct,
+    typicalOverallPct,
+    weighedAtName,
+    weighedAtAgoMin,
+    liveCoaches: coaches,
+    hasFromDirectLoad: Boolean(
+      (fromLoads && fromLoads.length > 0) || row.from_loading_pct != null,
+    ),
+    liveTiploc: row.live_loading_tiploc ? String(row.live_loading_tiploc) : null,
+    typicalLabels,
+    typicalCoaches,
+    coachMetaMap: metaByCoach,
+    segmentStops,
+  });
+
   return {
     rid,
     uid,
@@ -1704,6 +2044,9 @@ function buildServiceCrowdingEntry({
     weighedAtAgoMin,
     coaches,
     segmentStops,
+    liveNow,
+    expectedAtBoard,
+    peakOnTrip,
   };
 }
 
@@ -2245,6 +2588,7 @@ export async function getCorridorCrowdingHistory({
       byDayOfWeek: [],
       byMonth: [],
       byStation: [],
+      headline: null,
       originStation,
       destStation,
     };
@@ -2579,6 +2923,12 @@ export async function getCorridorCrowdingHistory({
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
+  const headline = computeHistoryHeadline({
+    byTimeOfDay,
+    carriages,
+    byStation,
+  });
+
   return {
     from: { code: fromCode, name: fromResolved.name, crs: fromResolved.crs },
     to: { code: toCode, name: toResolved.name, crs: toResolved.crs },
@@ -2594,6 +2944,7 @@ export async function getCorridorCrowdingHistory({
     byDayOfWeek,
     byMonth,
     byStation,
+    headline,
     originStation,
     destStation,
   };
@@ -2727,6 +3078,10 @@ export async function getStationCrowdingDetail({
       const timeBuckets = new Map<number, { weightedSum: number; weight: number }>();
       const dowBuckets = new Map<number, { weightedSum: number; weight: number }>();
       const monthBuckets = new Map<string, { weightedSum: number; weight: number }>();
+      const dayTimeBuckets = Array.from(
+        { length: 7 },
+        () => new Map<number, { weightedSum: number; weight: number }>(),
+      );
       let overallWeighted = 0;
       let overallWeight = 0;
 
@@ -2763,6 +3118,17 @@ export async function getStationCrowdingDetail({
           (month.length === 4 ? !pk.startsWith(`${month}-`) : pk !== month)
         ) {
           continue;
+        }
+
+        // Accumulate per-weekday curves regardless of dow filter for Overlay / 7-panels comparison
+        for (const d of dows) {
+          const dtMap = dayTimeBuckets[d];
+          if (dtMap) {
+            const prev = dtMap.get(s15) ?? { weightedSum: 0, weight: 0 };
+            prev.weightedSum += pct * weight;
+            prev.weight += weight;
+            dtMap.set(s15, prev);
+          }
         }
 
         // Day-of-week breakdown (respects month & timeBand)
@@ -2817,6 +3183,24 @@ export async function getStationCrowdingDetail({
         };
       });
 
+      const byDayTimeCurves = [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+        dow: d,
+        label: dowLabels[d],
+        points: Array.from(dayTimeBuckets[d].entries())
+          .sort((a, b) => a[0] - b[0])
+          .map(([s15, b]) => {
+            const minuteOfDay = s15 * 15;
+            return {
+              slot: s15,
+              minuteOfDay,
+              label: `${String(Math.floor(minuteOfDay / 60)).padStart(2, "0")}:${String(minuteOfDay % 60).padStart(2, "0")}`,
+              avgPct: b.weight > 0 ? Math.round(b.weightedSum / b.weight) : 0,
+            };
+          }),
+      }));
+
+      const todayDow = getUkSlotInfo(realNow).dow;
+
       const byMonth = Array.from(monthBuckets.entries())
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(([ym, b]) => ({
@@ -2857,6 +3241,8 @@ export async function getStationCrowdingDetail({
         byTimeOfDay,
         byDayOfWeek,
         byMonth,
+        todayDow,
+        byDayTimeCurves,
       };
     },
     { ttlSec: 300, swrSec: 600 },

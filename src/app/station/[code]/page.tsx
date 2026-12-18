@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorCrowdingExplorer } from "@/components/CorridorCrowdingExplorer";
+import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
 import { LazyStationTimetable } from "@/components/LazyStationTimetable";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
@@ -136,13 +137,16 @@ export default async function StationProfilePage({
           {station.name}
         </h1>
 
-        <PinButton
-          item={{
-            kind: "station",
-            code: station.code,
-            name: station.name,
-          }}
-        />
+        <div className="flex shrink-0 items-center gap-1.5">
+          <CrowdingLegendPopover />
+          <PinButton
+            item={{
+              kind: "station",
+              code: station.code,
+              name: station.name,
+            }}
+          />
+        </div>
       </div>
 
       {/* Live & Upcoming Departures + Station Crowding at Train Time & Progressive-Disclosure History */}
