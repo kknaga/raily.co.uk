@@ -179,7 +179,7 @@ export function SiteHeader() {
             aria-expanded={drawerOpen}
             aria-controls="mobile-nav-drawer"
             aria-label="Open navigation menu"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
           >
             <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
@@ -188,7 +188,7 @@ export function SiteHeader() {
             <Link
               href="/"
               aria-label="raily.co.uk"
-              className="inline-flex shrink-0 items-center rounded-[2px] py-0.5 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
+              className="inline-flex shrink-0 items-center rounded-[2px] py-0.5 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--train-ink)]"
             >
               <RailyLogo
                 variant="full"
@@ -257,9 +257,9 @@ export function SiteHeader() {
                         href={item.href}
                         onClick={() => dialogRef.current?.close()}
                         aria-current={active ? "page" : undefined}
-                        className={`flex min-h-11 items-center justify-between gap-3 rounded-[3px] px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                        className={`flex min-h-11 items-center justify-between gap-3 rounded-[3px] px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
                           active
-                            ? "border-l-2 border-l-[var(--signal-crimson)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]"
+                            ? "border-l-2 border-l-[var(--train-ink)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]"
                             : "font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                         }`}
                       >
@@ -280,9 +280,9 @@ export function SiteHeader() {
                           href={item.href}
                           onClick={() => dialogRef.current?.close()}
                           aria-current={active ? "page" : undefined}
-                          className={`flex min-h-11 items-center rounded-[3px] px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                          className={`flex min-h-11 items-center rounded-[3px] px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
                             active
-                              ? "border-l-2 border-l-[var(--signal-crimson)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]"
+                              ? "border-l-2 border-l-[var(--train-ink)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]"
                               : "font-medium text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                           }`}
                         >

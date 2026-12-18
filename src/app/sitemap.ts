@@ -8,6 +8,8 @@ import {
   getCutoffDateStr,
   sqlExcludedTocs,
 } from "@/lib/queries/leaderboards";
+import { buildCorridorSlug } from "@/lib/saved-rail";
+import { displayStationName } from "@/lib/rail/stations";
 import { getAllOperators, getTodayUkDateStr } from "@/lib/rail/operators";
 import { RAIL_GUIDES } from "@/lib/rail/guides";
 import { absoluteUrl } from "@/lib/seo";
@@ -24,23 +26,25 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 }
 
 async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
-  const staticPaths = [
-    "/",
-    "/journey",
-    "/delay-repay",
-    "/reliability",
-    "/trains",
-    "/guides",
-    "/about",
-    "/contact",
-    "/privacy",
-    "/terms",
+  const staticPaths: Array<{ path: string; priority: number }> = [
+    { path: "/", priority: 1 },
+    { path: "/crowding", priority: 0.9 },
+    { path: "/stations", priority: 0.8 },
+    { path: "/journey", priority: 0.8 },
+    { path: "/delay-repay", priority: 0.8 },
+    { path: "/reliability", priority: 0.8 },
+    { path: "/trains", priority: 0.8 },
+    { path: "/guides", priority: 0.8 },
+    { path: "/about", priority: 0.6 },
+    { path: "/contact", priority: 0.6 },
+    { path: "/privacy", priority: 0.5 },
+    { path: "/terms", priority: 0.5 },
   ];
 
   const entries: MetadataRoute.Sitemap = staticPaths.map((p) => ({
-    url: absoluteUrl(p),
+    url: absoluteUrl(p.path),
     changeFrequency: "hourly",
-    priority: p === "/" ? 1 : 0.8,
+    priority: p.priority,
   }));
 
   for (const guide of RAIL_GUIDES) {
@@ -66,14 +70,20 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
   try {
     const [routeRowsRes, stationRows, fleetRows] = await Promise.all([
       db.execute(sql`
-        SELECT r.slug
+        SELECT
+          r.slug,
+          r.origin_tiploc,
+          r.dest_tiploc,
+          r.origin_name,
+          r.dest_name,
+          r.is_circular
         FROM daily_route_stats d
         INNER JOIN routes r ON r.id = d.route_id
         WHERE d.stat_date >= ${cutoff30d}
           AND d.stat_date <= ${today}
           AND d.toc_code NOT IN (${excludedTocs})
           AND (r.origin_tiploc <> r.dest_tiploc OR r.is_circular)
-        GROUP BY r.id, r.slug
+        GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.is_circular
         HAVING SUM(d.total_runs) >= 50
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 400
@@ -101,7 +111,30 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
       `),
     ]);
 
-    for (const r of routeRowsRes.rows as Array<{ slug: string }>) {
+    const seenCorridors = new Set<string>();
+    for (const r of routeRowsRes.rows as Array<{
+      slug: string;
+      origin_tiploc: string;
+      dest_tiploc: string;
+      origin_name: string;
+      dest_name: string;
+      is_circular: boolean;
+    }>) {
+      if (!r.is_circular && seenCorridors.size < 300) {
+        const fromName = displayStationName(r.origin_tiploc, r.origin_name);
+        const toName = displayStationName(r.dest_tiploc, r.dest_name);
+        if (fromName !== toName) {
+          const cSlug = buildCorridorSlug(fromName, toName);
+          if (!seenCorridors.has(cSlug)) {
+            seenCorridors.add(cSlug);
+            entries.push({
+              url: absoluteUrl(`/crowding/${cSlug}`),
+              changeFrequency: "hourly",
+              priority: 0.8,
+            });
+          }
+        }
+      }
       entries.push({
         url: absoluteUrl(`/route/${r.slug}`),
         changeFrequency: "hourly",

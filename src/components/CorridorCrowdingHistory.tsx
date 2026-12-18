@@ -1,13 +1,17 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { CorridorHistoryResult } from "@/lib/queries/crowding";
+import type {
+  CorridorHistoryResult,
+  StationCrowdingSnapshot,
+} from "@/lib/queries/crowding";
 import { TrainSilhouette } from "./CarriageStrip";
 import {
   formatMinutesHm,
   HourlyCrowdingScrubber,
   type CrowdingTimeBar,
 } from "./HourlyCrowdingScrubber";
+import { StationCrowdingPanel } from "./StationCrowdingPanel";
 
 const DOW_OPTIONS = [
   { id: "all", label: "All days" },
@@ -38,13 +42,21 @@ interface SlotBarEntry extends CrowdingTimeBar {
 
 export function CorridorCrowdingHistory({
   initialData,
+  liveOriginStation,
+  liveDestStation,
 }: {
   initialData: CorridorHistoryResult;
+  liveOriginStation?: StationCrowdingSnapshot;
+  liveDestStation?: StationCrowdingSnapshot;
 }) {
   const [data, setData] = useState<CorridorHistoryResult>(initialData);
   const [dow, setDow] = useState(initialData.filters.dow);
   const [month, setMonth] = useState(initialData.filters.month);
+  const [showAllMonths, setShowAllMonths] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const originSnapshot = liveOriginStation ?? data.originStation;
+  const destSnapshot = liveDestStation ?? data.destStation;
 
   const slotEntries = useMemo<SlotBarEntry[]>(() => {
     return data.byTimeOfDay
@@ -100,11 +112,11 @@ export function CorridorCrowdingHistory({
 
   const hasTrainHistory = data.totalSamples > 0;
   const hasOriginStation =
-    data.originStation.quarterHourCurve.length > 0 ||
-    data.originStation.hourlyCurve.length > 0;
+    originSnapshot.quarterHourCurve.length > 0 ||
+    originSnapshot.hourlyCurve.length > 0;
   const hasDestStation =
-    data.destStation.quarterHourCurve.length > 0 ||
-    data.destStation.hourlyCurve.length > 0;
+    destSnapshot.quarterHourCurve.length > 0 ||
+    destSnapshot.hourlyCurve.length > 0;
 
   if (!hasTrainHistory && !hasOriginStation && !hasDestStation) {
     return null;
@@ -123,6 +135,11 @@ export function CorridorCrowdingHistory({
 
   const linkedOverallPct =
     activeSlotEntry?.avgPct ?? data.overallAvgPct ?? null;
+
+  const displayedMonths =
+    showAllMonths || data.byMonth.length <= 12
+      ? data.byMonth
+      : data.byMonth.slice(-12);
 
   return (
     <section
@@ -227,7 +244,7 @@ export function CorridorCrowdingHistory({
             <h3 className="text-sm font-medium text-[var(--text-primary)]">
               By day of week
             </h3>
-            <div className="space-y-2">
+            <div className="space-y-1">
               {data.byDayOfWeek.map((d) => {
                 const isSelected = dow === String(d.dow);
                 const pct = Math.max(0, Math.min(100, d.avgPct));
@@ -240,7 +257,7 @@ export function CorridorCrowdingHistory({
                         dow: isSelected ? "all" : String(d.dow),
                       })
                     }
-                    className="flex w-full items-center gap-3 text-left text-xs transition-opacity hover:opacity-80"
+                    className="flex min-h-9 w-full items-center gap-3 py-1 text-left text-xs transition-opacity hover:opacity-80 sm:min-h-7 sm:py-0.5"
                   >
                     <span
                       className={`w-9 shrink-0 ${
@@ -257,7 +274,7 @@ export function CorridorCrowdingHistory({
                           className={`h-full rounded-[2px] ${
                             dow === "all" || isSelected
                               ? "bg-[var(--train-ink)]"
-                              : "bg-[var(--train-typical-line)]/50"
+                              : "bg-[var(--train-ink)]/35"
                           }`}
                           style={{
                             width: pct === 0 ? "0%" : `${Math.max(3, pct)}%`,
@@ -275,11 +292,24 @@ export function CorridorCrowdingHistory({
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-sm font-medium text-[var(--text-primary)]">
-              By month
-            </h3>
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-sm font-medium text-[var(--text-primary)]">
+                By month
+              </h3>
+              {data.byMonth.length > 12 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAllMonths((v) => !v)}
+                  className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  {showAllMonths
+                    ? "Latest 12"
+                    : `Show all ${data.byMonth.length}`}
+                </button>
+              ) : null}
+            </div>
             <div className="space-y-2">
-              {data.byMonth.map((m) => {
+              {displayedMonths.map((m) => {
                 const pct = Math.max(0, Math.min(100, m.avgPct));
                 return (
                   <div
@@ -308,35 +338,20 @@ export function CorridorCrowdingHistory({
         </div>
       ) : null}
 
-      {/* Station 15-min Crowding Scrubbers (aligned side-by-side) */}
+      {/* Station Crowding Panels (synced to train time + progressive disclosure breakdown) */}
       {hasOriginStation || hasDestStation ? (
-        <div className="grid items-stretch gap-8 border-t border-[var(--border-subtle)] pt-6 md:grid-cols-2">
-          {[data.originStation, data.destStation].map((st) => {
-            const has15m = st.quarterHourCurve.length > 0;
-            const items: CrowdingTimeBar[] = has15m
-              ? st.quarterHourCurve.map((pt) => ({
-                  slot: pt.slot15m,
-                  minuteOfDay: pt.minuteOfDay,
-                  label: pt.label,
-                  avgPct: pt.pct,
-                }))
-              : st.hourlyCurve.map((pt) => ({
-                  slot: pt.hour,
-                  minuteOfDay: pt.hour * 60,
-                  label: pt.label,
-                  avgPct: pt.pct,
-                }));
-            if (items.length === 0) return null;
-            return (
-              <HourlyCrowdingScrubber
+        <div className="grid items-start gap-8 border-t border-[var(--border-subtle)] pt-6 md:grid-cols-2">
+          {[originSnapshot, destSnapshot].map((st) =>
+            st.quarterHourCurve.length > 0 || st.hourlyCurve.length > 0 ? (
+              <StationCrowdingPanel
                 key={st.code}
-                title={st.name}
-                liveBadgePct={st.livePct}
-                stepMinutes={has15m ? 15 : 60}
-                items={items}
+                initialSnapshot={st}
+                code={st.code}
+                name={st.name}
+                focusMinuteOfDay={st.atTrainMinuteOfDay}
               />
-            );
-          })}
+            ) : null,
+          )}
         </div>
       ) : null}
     </section>

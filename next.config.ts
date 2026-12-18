@@ -47,6 +47,19 @@ const nextConfig: NextConfig = {
 
     return [
       {
+        source: "/:path*",
+        headers: [
+          {
+            key: "X-Frame-Options",
+            value: "SAMEORIGIN",
+          },
+          {
+            key: "Referrer-Policy",
+            value: "strict-origin-when-cross-origin",
+          },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           {
@@ -68,6 +81,8 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      { source: "/crowding", headers: shortCache },
+      { source: "/crowding/:path*", headers: shortCache },
       { source: "/station/:path*", headers: shortCache },
       { source: "/journey", headers: shortCache },
       { source: "/reliability", headers: pageCache },
@@ -88,6 +103,8 @@ const nextConfig: NextConfig = {
       { source: "/api/random-ride", headers: apiCache },
       { source: "/api/search", headers: apiCache },
       { source: "/api/stations", headers: apiCache },
+      { source: "/api/commute/station-crowding", headers: apiCache },
+      { source: "/api/station-board", headers: shortCache },
     ];
   },
 };

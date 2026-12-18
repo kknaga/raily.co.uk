@@ -12,7 +12,7 @@ import {
   getCorridorLiveCrowding,
   resolveCorridorFromSlug,
 } from "@/lib/queries/crowding";
-import { buildSocialMetadata } from "@/lib/seo";
+import { buildSocialMetadata, serializeJsonLd, absoluteUrl } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -40,10 +40,12 @@ export async function generateMetadata({
 
 export default async function CorridorCrowdingPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ date?: string; at?: string }>;
 }) {
-  const { slug } = await params;
+  const [{ slug }, { date, at }] = await Promise.all([params, searchParams]);
   const resolved = resolveCorridorFromSlug(slug);
   if (!resolved) notFound();
 
@@ -54,6 +56,8 @@ export default async function CorridorCrowdingPage({
     getCorridorLiveCrowding({
       fromQuery: fromCode,
       toQuery: toCode,
+      date: date ?? null,
+      atTime: at ?? null,
       limit: 18,
     }),
     getCorridorCrowdingHistory({
@@ -65,9 +69,37 @@ export default async function CorridorCrowdingPage({
   if (!live) notFound();
 
   const reverseSlug = buildCorridorSlug(live.to.name, live.from.name);
+  const breadcrumbLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "raily.co.uk",
+        item: absoluteUrl("/"),
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Crowding",
+        item: absoluteUrl("/crowding"),
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: `${live.from.name} to ${live.to.name}`,
+        item: absoluteUrl(`/crowding/${live.corridorSlug}`),
+      },
+    ],
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbLd) }}
+      />
       <RecordVisit
         item={{
           kind: "journey",
@@ -118,7 +150,12 @@ export default async function CorridorCrowdingPage({
         </div>
       </div>
 
-      <CorridorCrowdingExplorer initialLive={live} initialHistory={history} />
+      <CorridorCrowdingExplorer
+        initialLive={live}
+        initialHistory={history}
+        initialDate={date ?? null}
+        initialAtTime={at ?? null}
+      />
 
       <AdSlot id="corridor-crowding-mid" placement="mid" />
 

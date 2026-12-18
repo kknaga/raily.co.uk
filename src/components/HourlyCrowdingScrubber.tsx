@@ -132,7 +132,7 @@ export function HourlyCrowdingScrubber({
             selectSlot(items[curIdx - 1].slot);
           }
         }}
-        className="select-none rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+        className="select-none rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
       >
         <div className="relative flex h-28 items-end">
           <div

@@ -9,7 +9,7 @@ export function SiteFooter() {
           <Link
             href="/"
             aria-label="raily.co.uk"
-            className="inline-flex shrink-0 items-center rounded-[2px] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--rail-blue)]"
+            className="inline-flex shrink-0 items-center rounded-[2px] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--train-ink)]"
           >
             <RailyLogo variant="full" size="sm" decorative />
           </Link>
@@ -18,8 +18,11 @@ export function SiteFooter() {
             aria-label="Footer"
             className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium text-[var(--text-muted)]"
           >
-            <Link href="/" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
-              Departures
+            <Link href="/crowding" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
+              Crowding
+            </Link>
+            <Link href="/stations" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
+              Stations
             </Link>
             <Link href="/delay-repay" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Delay Repay

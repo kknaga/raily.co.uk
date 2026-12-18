@@ -223,10 +223,10 @@ export function StationCombobox({
           className={`${inputSizeClass} w-full rounded-[3px] border ${
             error
               ? "border-[var(--signal-crimson)]"
-              : "border-[var(--border-control)] focus:border-[var(--rail-blue)]"
+              : "border-[var(--border-control)] focus:border-[var(--train-border)]"
           } bg-[var(--bg-surface)] pl-10 ${
             value?.crs || query.length > 0 ? "pr-20" : "pr-3.5"
-          } text-base sm:text-sm text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]`}
+          } text-base sm:text-sm text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]`}
         />
 
         {(value?.crs || query.length > 0) && (
@@ -236,7 +236,7 @@ export function StationCombobox({
               type="button"
               onClick={handleClear}
               aria-label={`Clear ${label}`}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--rail-blue)] sm:h-8 sm:w-8"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--train-ink)] sm:h-8 sm:w-8"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

@@ -538,6 +538,15 @@ export const crowdingStopRollups = pgTable(
       table.tiploc,
       table.yearMonth,
     ),
+    index("crowding_stop_rollups_tiploc_dow_slot_idx").on(
+      table.tiploc,
+      table.dow,
+      table.slot30m,
+    ),
+    index("crowding_stop_rollups_tiploc_route_idx").on(
+      table.tiploc,
+      table.routeId,
+    ),
   ],
 );
 

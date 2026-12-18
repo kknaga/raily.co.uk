@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import type {
   CoachCrowdingPoint,
   CorridorServiceCrowding,
@@ -324,7 +325,7 @@ export function TrainCrowdingRow({
           </span>
         </div>
 
-        <div className="shrink-0 font-mono text-xs tabular-nums">
+        <div className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
           {service.isCancelled ? (
             <span className="text-[var(--text-muted)]">Cancelled</span>
           ) : service.overallPct != null ? (
@@ -336,6 +337,12 @@ export function TrainCrowdingRow({
                 </span>
               ) : null}
             </span>
+          ) : null}
+          {hasDetails && !service.isCancelled ? (
+            <ChevronDown
+              className="h-3.5 w-3.5 text-[var(--text-muted)] transition-transform group-open:rotate-180"
+              aria-hidden="true"
+            />
           ) : null}
         </div>
       </div>

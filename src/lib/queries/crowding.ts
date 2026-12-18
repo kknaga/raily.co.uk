@@ -52,15 +52,64 @@ export interface StationCrowdingSnapshot {
   livePct: number | null;
   liveUpdatedLabel: string | null;
   typicalNowPct: number | null;
+  atTrainTimePct: number | null;
+  atTrainTimeLabel: string | null;
+  atTrainMinuteOfDay: number | null;
+  stepMinutes: 15 | 30 | 60;
   amPeakBand: string | null;
   pmPeakBand: string | null;
-  source: "tfl_live" | "tfl_numbat" | "tfl_baseline" | "darwin_stops" | null;
+  source:
+    | "tfl_live"
+    | "tfl_numbat"
+    | "tfl_baseline"
+    | "rdm_rollups"
+    | "darwin_stops"
+    | null;
   hourlyCurve: Array<{ hour: number; label: string; pct: number }>;
   quarterHourCurve: Array<{
     slot15m: number;
     minuteOfDay: number;
     label: string;
     pct: number;
+  }>;
+}
+
+export interface StationCrowdingDetailResult {
+  station: { code: string; name: string; crs: string | null };
+  filters: {
+    dow: string; // all | weekday | weekend | 0..6
+    timeBand: string; // all | am_peak | midday | pm_peak | evening
+    month: string; // all | YYYY-MM
+  };
+  livePct: number | null;
+  liveUpdatedLabel: string | null;
+  source:
+    | "tfl_numbat"
+    | "tfl_baseline"
+    | "rdm_rollups"
+    | "darwin_stops"
+    | null;
+  stepMinutes: 15 | 30 | 60;
+  availableMonths: string[];
+  overallAvgPct: number | null;
+  byTimeOfDay: Array<{
+    slot: number;
+    minuteOfDay: number;
+    label: string;
+    avgPct: number;
+    sampleCount: number;
+  }>;
+  byDayOfWeek: Array<{
+    dow: number;
+    label: string;
+    avgPct: number;
+    sampleCount: number;
+  }>;
+  byMonth: Array<{
+    yearMonth: string;
+    label: string;
+    avgPct: number;
+    sampleCount: number;
   }>;
 }
 
@@ -378,6 +427,8 @@ function getUkSlotInfo(dt: Date): {
   dowGroup: "weekday" | "sat" | "sun";
   slot30m: number;
   slot15m: number;
+  minuteOfDay: number;
+  hmLabel: string;
 } {
   const parts: Record<string, string> = {};
   for (const p of new Intl.DateTimeFormat("en-GB", {
@@ -406,6 +457,8 @@ function getUkSlotInfo(dt: Date): {
     dowGroup: dow === 5 ? "sat" : dow === 6 ? "sun" : "weekday",
     slot30m: hh * 2 + (mm >= 30 ? 1 : 0),
     slot15m: hh * 4 + Math.floor(mm / 15),
+    minuteOfDay: hh * 60 + mm,
+    hmLabel: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
   };
 }
 
@@ -431,7 +484,8 @@ export function resolveCorridorFromSlug(slug: string): {
 
 export async function getStationCrowdingSummary(
   codeOrTiploc: string,
-  now: Date = new Date(),
+  targetInstant: Date = new Date(),
+  options: { isNowMode?: boolean } = {},
 ): Promise<StationCrowdingSnapshot> {
   const st = resolveStationFromQuery(codeOrTiploc) ?? resolveStation(codeOrTiploc);
   const code = st.crs ?? st.tiploc;
@@ -446,9 +500,21 @@ export async function getStationCrowdingSummary(
     sql`, `,
   );
 
-  const { dow, dowGroup, slot15m } = getUkSlotInfo(now);
+  const realNow = new Date();
+  const isNowMode = options.isNowMode ?? true;
+  const { dow, dowGroup, slot15m, slot30m, minuteOfDay, hmLabel } =
+    getUkSlotInfo(targetInstant);
   const dayNames = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-  const numbatDow = dow === 4 ? "fri" : dow === 5 ? "sat" : dow === 6 ? "sun" : dow === 0 ? "mon" : "twt";
+  const numbatDow =
+    dow === 4
+      ? "fri"
+      : dow === 5
+        ? "sat"
+        : dow === 6
+          ? "sun"
+          : dow === 0
+            ? "mon"
+            : "twt";
   const tflDay = dayNames[dow] ?? "mon";
 
   const [liveRes, profRes] = await Promise.all([
@@ -460,13 +526,14 @@ export async function getStationCrowdingSummary(
       LIMIT 1
     `),
     db.execute(sql`
-      SELECT source, dow_group, slot_15m, avg_crowding_pct
+      SELECT source, dow_group, slot_15m, sample_count, avg_crowding_pct
       FROM station_crowding_profiles
       WHERE tiploc IN (${tplSql})
         AND avg_crowding_pct IS NOT NULL
         AND (
           (source = 'tfl_numbat' AND dow_group = ${numbatDow})
           OR (source = 'tfl_baseline' AND dow_group = ${tflDay})
+          OR (source = 'rdm_rollups' AND dow_group = ${tflDay})
           OR (source = 'darwin_stops' AND dow_group = ${dowGroup})
         )
     `),
@@ -477,50 +544,62 @@ export async function getStationCrowdingSummary(
     ? new Date(String(liveRow.updated_at))
     : null;
   const isFreshLive =
+    isNowMode &&
     liveUpdatedAt != null &&
-    now.getTime() - liveUpdatedAt.getTime() < 25 * 60_000;
+    realNow.getTime() - liveUpdatedAt.getTime() < 25 * 60_000;
   const livePct =
     isFreshLive && liveRow?.percentage_of_baseline != null
       ? Number(liveRow.percentage_of_baseline)
       : null;
 
-  // Pick preferred profile source: tfl_numbat > tfl_baseline > darwin_stops
-  const bySource = new Map<string, Map<number, number[]>>();
+  // Pick preferred profile source: tfl_numbat > tfl_baseline > rdm_rollups > darwin_stops
+  const bySource = new Map<
+    string,
+    Map<number, { sumWeighted: number; weight: number }>
+  >();
   for (const r of profRes.rows as Array<Record<string, unknown>>) {
     const src = String(r.source);
     const s15 = Number(r.slot_15m);
     const pct = Number(r.avg_crowding_pct);
+    const w = Math.max(1, Number(r.sample_count ?? 1));
     let slotMap = bySource.get(src);
     if (!slotMap) {
       slotMap = new Map();
       bySource.set(src, slotMap);
     }
-    const arr = slotMap.get(s15) ?? [];
-    arr.push(pct);
-    slotMap.set(s15, arr);
+    const prev = slotMap.get(s15) ?? { sumWeighted: 0, weight: 0 };
+    prev.sumWeighted += pct * w;
+    prev.weight += w;
+    slotMap.set(s15, prev);
   }
 
   const chosenSource = bySource.has("tfl_numbat")
     ? "tfl_numbat"
     : bySource.has("tfl_baseline")
       ? "tfl_baseline"
-      : bySource.has("darwin_stops")
-        ? "darwin_stops"
-        : null;
+      : bySource.has("rdm_rollups")
+        ? "rdm_rollups"
+        : bySource.has("darwin_stops")
+          ? "darwin_stops"
+          : null;
 
-  const slotMap = chosenSource ? bySource.get(chosenSource)! : new Map<number, number[]>();
-  const avgVals = (vals: number[] | undefined) =>
-    vals && vals.length > 0
-      ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)
-      : null;
+  const slotMap = chosenSource ? bySource.get(chosenSource)! : new Map();
+  const slotPct = (s: number): number | null => {
+    const entry = slotMap.get(s);
+    if (!entry || entry.weight <= 0) return null;
+    return Math.round(entry.sumWeighted / entry.weight);
+  };
 
-  const typicalNowPct = avgVals(slotMap.get(slot15m));
+  const stepMinutes: 15 | 30 | 60 =
+    chosenSource === "rdm_rollups" ? 30 : 15;
+  const atTrainTimePct =
+    stepMinutes === 30 ? slotPct(slot30m * 2) : slotPct(slot15m);
 
   const hourlyCurve: Array<{ hour: number; label: string; pct: number }> = [];
   for (let h = 5; h <= 23; h++) {
     const vals: number[] = [];
     for (let q = 0; q < 4; q++) {
-      const v = avgVals(slotMap.get(h * 4 + q));
+      const v = slotPct(h * 4 + q);
       if (v != null) vals.push(v);
     }
     if (vals.length > 0) {
@@ -538,14 +617,15 @@ export async function getStationCrowdingSummary(
     label: string;
     pct: number;
   }> = [];
-  for (let s15 = 20; s15 <= 95; s15++) {
-    const pct = avgVals(slotMap.get(s15));
+  const stepS15 = stepMinutes === 30 ? 2 : 1;
+  for (let s15 = 20; s15 <= 95; s15 += stepS15) {
+    const pct = slotPct(s15);
     if (pct == null) continue;
-    const minuteOfDay = s15 * 15;
+    const mOfDay = s15 * 15;
     quarterHourCurve.push({
       slot15m: s15,
-      minuteOfDay,
-      label: `${String(Math.floor(minuteOfDay / 60)).padStart(2, "0")}:${String(minuteOfDay % 60).padStart(2, "0")}`,
+      minuteOfDay: mOfDay,
+      label: `${String(Math.floor(mOfDay / 60)).padStart(2, "0")}:${String(mOfDay % 60).padStart(2, "0")}`,
       pct,
     });
   }
@@ -558,10 +638,17 @@ export async function getStationCrowdingSummary(
       isFreshLive && liveRow?.time_local
         ? String(liveRow.time_local).slice(11, 16)
         : null,
-    typicalNowPct,
+    typicalNowPct: atTrainTimePct,
+    atTrainTimePct,
+    atTrainTimeLabel: hmLabel,
+    atTrainMinuteOfDay: minuteOfDay,
+    stepMinutes,
     amPeakBand: liveRow?.am_peak_band ? String(liveRow.am_peak_band) : null,
     pmPeakBand: liveRow?.pm_peak_band ? String(liveRow.pm_peak_band) : null,
-    source: livePct != null ? "tfl_live" : (chosenSource as StationCrowdingSnapshot["source"]),
+    source:
+      livePct != null
+        ? "tfl_live"
+        : (chosenSource as StationCrowdingSnapshot["source"]),
     hourlyCurve,
     quarterHourCurve,
   };
@@ -704,80 +791,88 @@ async function loadCorridorLiveCrowding(
   const nextDate = addCalendarDays(effectiveDate, 1);
   const { dow, dowGroup, slot30m } = getUkSlotInfo(targetInstant);
 
-  const [routeRes, callsRes, originStation, destStation] =
-    await Promise.all([
-      db.execute(sql`
-        SELECT slug
-        FROM routes
-        WHERE origin_tiploc IN (${fromTiplocSql})
-          AND dest_tiploc IN (${toTiplocSql})
-        ORDER BY id ASC
-        LIMIT 1
-      `),
-      db.execute(sql`
-        WITH matched AS (
-          SELECT DISTINCT ON (sr.rid)
-            sr.rid,
-            sr.uid,
-            sr.headcode,
-            sr.service_date,
-            sr.toc_code,
-            sr.route_id,
-            sr.origin_tiploc,
-            sr.dest_tiploc,
-            sr.train_class,
-            sr.carriage_count,
-            sr.total_seats,
-            sr.coach_meta,
-            sr.status,
-            sr.is_cancelled AS run_cancelled,
-            sr.live_loading_pct,
-            sr.live_loading_coaches,
-            sr.live_loading_tiploc,
-            sr.live_loading_updated_at,
-            sr.typical_loading_pct AS run_typical_pct,
-            r.origin_name AS route_origin_name,
-            r.dest_name AS route_dest_name,
-            s1.stop_seq AS from_seq,
-            s2.stop_seq AS to_seq,
-            s1.tiploc AS from_tiploc,
-            COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_scheduled,
-            COALESCE(s1.actual_dep, s1.actual_arr) AS dep_actual,
-            s1.platform AS dep_platform,
-            s1.delay_dep_min,
-            s1.is_cancelled AS dep_cancelled,
-            s1.loading_pct AS from_loading_pct,
-            s1.coach_labels AS from_coach_labels,
-            s1.coach_loadings AS from_coach_loadings,
-            s1.typical_loading_pct AS from_typical_pct,
-            COALESCE(s2.scheduled_arr, s2.scheduled_dep) AS arr_scheduled,
-            COALESCE(s2.actual_arr, s2.actual_dep) AS arr_actual,
-            s2.is_cancelled AS arr_cancelled
-          FROM service_stops s1
-          INNER JOIN service_stops s2
-            ON s2.rid = s1.rid
-            AND s2.stop_seq > s1.stop_seq
-            AND s2.service_date = s1.service_date
-          INNER JOIN service_runs sr ON sr.rid = s1.rid
-          LEFT JOIN routes r ON r.id = sr.route_id
-          WHERE s1.tiploc IN (${fromTiplocSql})
-            AND s2.tiploc IN (${toTiplocSql})
-            AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
-            AND sr.toc_code NOT IN (${excludedTocs})
-          ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
-        )
-        SELECT *
-        FROM matched
-        WHERE COALESCE(dep_actual, dep_scheduled) >= ${windowStart}
-          AND COALESCE(dep_actual, dep_scheduled) < ${windowEnd}
-        ORDER BY COALESCE(dep_scheduled, dep_actual) ASC NULLS LAST
-        LIMIT ${limit}
-      `),
-      getStationCrowdingSummary(fromCode, targetInstant),
-      getStationCrowdingSummary(toCode, targetInstant),
-    ]);
+  const [routeRes, callsRes] = await Promise.all([
+    db.execute(sql`
+      SELECT slug
+      FROM routes
+      WHERE origin_tiploc IN (${fromTiplocSql})
+        AND dest_tiploc IN (${toTiplocSql})
+      ORDER BY id ASC
+      LIMIT 1
+    `),
+    db.execute(sql`
+      WITH matched AS (
+        SELECT DISTINCT ON (sr.rid)
+          sr.rid,
+          sr.uid,
+          sr.headcode,
+          sr.service_date,
+          sr.toc_code,
+          sr.route_id,
+          sr.origin_tiploc,
+          sr.dest_tiploc,
+          sr.train_class,
+          sr.carriage_count,
+          sr.total_seats,
+          sr.coach_meta,
+          sr.status,
+          sr.is_cancelled AS run_cancelled,
+          sr.live_loading_pct,
+          sr.live_loading_coaches,
+          sr.live_loading_tiploc,
+          sr.live_loading_updated_at,
+          sr.typical_loading_pct AS run_typical_pct,
+          r.origin_name AS route_origin_name,
+          r.dest_name AS route_dest_name,
+          s1.stop_seq AS from_seq,
+          s2.stop_seq AS to_seq,
+          s1.tiploc AS from_tiploc,
+          COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_scheduled,
+          COALESCE(s1.actual_dep, s1.actual_arr) AS dep_actual,
+          s1.platform AS dep_platform,
+          s1.delay_dep_min,
+          s1.is_cancelled AS dep_cancelled,
+          s1.loading_pct AS from_loading_pct,
+          s1.coach_labels AS from_coach_labels,
+          s1.coach_loadings AS from_coach_loadings,
+          s1.typical_loading_pct AS from_typical_pct,
+          COALESCE(s2.scheduled_arr, s2.scheduled_dep) AS arr_scheduled,
+          COALESCE(s2.actual_arr, s2.actual_dep) AS arr_actual,
+          s2.is_cancelled AS arr_cancelled
+        FROM service_stops s1
+        INNER JOIN service_stops s2
+          ON s2.rid = s1.rid
+          AND s2.stop_seq > s1.stop_seq
+          AND s2.service_date = s1.service_date
+        INNER JOIN service_runs sr ON sr.rid = s1.rid
+        LEFT JOIN routes r ON r.id = sr.route_id
+        WHERE s1.tiploc IN (${fromTiplocSql})
+          AND s2.tiploc IN (${toTiplocSql})
+          AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
+          AND sr.toc_code NOT IN (${excludedTocs})
+        ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
+      )
+      SELECT *
+      FROM matched
+      WHERE COALESCE(dep_actual, dep_scheduled) >= ${windowStart}
+        AND COALESCE(dep_actual, dep_scheduled) < ${windowEnd}
+      ORDER BY COALESCE(dep_scheduled, dep_actual) ASC NULLS LAST
+      LIMIT ${limit}
+    `),
+  ]);
 
   const rows = callsRes.rows as Array<Record<string, unknown>>;
+  const isNowMode =
+    effectiveDate === todayUk &&
+    Math.abs(targetInstant.getTime() - now.getTime()) < 20 * 60_000;
+  const firstRow = rows[0];
+  const firstDepInstant = firstRow?.dep_scheduled
+    ? new Date(String(firstRow.dep_scheduled))
+    : targetInstant;
+  const firstArrInstant = firstRow?.arr_scheduled
+    ? new Date(String(firstRow.arr_scheduled))
+    : firstDepInstant;
+
   const rids = rows.map((r) => String(r.rid));
   const uids = Array.from(new Set(rows.map((r) => String(r.uid))));
   const matchedRouteIds = Array.from(
@@ -790,18 +885,22 @@ async function loadCorridorLiveCrowding(
   const { preferredDow, slotsSql, dowsSql, dowGroupsSql } =
     collectMatchedSlotScope(rows, slot30m, dow, dowGroup);
 
-  // Fetch UID typical profiles, slot rollups (route-scoped & station-wide), and segment stops
-  const [uidProfilesRes, rollupRes, segmentStopsRes] =
-    rids.length > 0
-      ? await Promise.all([
-          db.execute(sql`
+  // Fetch station summaries (synced to first train dep/arr time), UID profiles, rollups, and segment stops
+  const [originStation, destStation, uidProfilesRes, rollupRes, segmentStopsRes] =
+    await Promise.all([
+      getStationCrowdingSummary(fromCode, firstDepInstant, { isNowMode }),
+      getStationCrowdingSummary(toCode, firstArrInstant, { isNowMode }),
+      rids.length > 0
+        ? db.execute(sql`
             SELECT uid, tiploc, avg_pct, coach_labels, coach_avg_pct
             FROM crowding_uid_profiles
             WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
               AND tiploc IN (${fromTiplocSql})
               AND dow_group IN (${dowGroupsSql})
-          `),
-          db.execute(sql`
+          `)
+        : Promise.resolve({ rows: [] }),
+      rids.length > 0
+        ? db.execute(sql`
             SELECT
               toc_code,
               dow,
@@ -818,15 +917,17 @@ async function loadCorridorLiveCrowding(
               AND dow IN (${dowsSql})
               AND slot_30m IN (${slotsSql})
             GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
-          `),
-          db.execute(sql`
+          `)
+        : Promise.resolve({ rows: [] }),
+      rids.length > 0
+        ? db.execute(sql`
             SELECT rid, stop_seq, tiploc, COALESCE(scheduled_dep, scheduled_arr) AS sched_ts, loading_pct, typical_loading_pct
             FROM service_stops
             WHERE rid IN (${sql.join(rids.map((id) => sql`${id}`), sql`, `)})
             ORDER BY rid, stop_seq ASC
-          `),
-        ])
-      : [{ rows: [] }, { rows: [] }, { rows: [] }];
+          `)
+        : Promise.resolve({ rows: [] }),
+    ]);
 
   const uidProfileMap = new Map<
     string,
@@ -1211,8 +1312,7 @@ async function loadStationLiveCrowding(
   const nextDate = addCalendarDays(effectiveDate, 1);
   const { dow, dowGroup, slot30m } = getUkSlotInfo(targetInstant);
 
-  const [callsRes, stationCrowding] = await Promise.all([
-    db.execute(sql`
+  const callsRes = await db.execute(sql`
       WITH matched AS (
         SELECT DISTINCT ON (sr.rid)
           sr.rid,
@@ -1263,45 +1363,51 @@ async function loadStationLiveCrowding(
         AND COALESCE(dep_actual, dep_scheduled) < ${windowEnd}
       ORDER BY COALESCE(dep_scheduled, dep_actual) ASC NULLS LAST
       LIMIT ${limit}
-    `),
-    getStationCrowdingSummary(code, targetInstant),
-  ]);
+    `);
 
   const rows = callsRes.rows as Array<Record<string, unknown>>;
+  const isNowMode =
+    effectiveDate === todayUk &&
+    Math.abs(targetInstant.getTime() - now.getTime()) < 20 * 60_000;
+  const firstDepInstant = rows[0]?.dep_scheduled
+    ? new Date(String(rows[0].dep_scheduled))
+    : targetInstant;
   const uids = Array.from(new Set(rows.map((r) => String(r.uid))));
   const { preferredDow, slotsSql, dowsSql, dowGroupsSql } =
     collectMatchedSlotScope(rows, slot30m, dow, dowGroup);
 
-  const [uidProfilesRes, rollupRes] =
+  const [stationCrowding, uidProfilesRes, rollupRes] = await Promise.all([
+    getStationCrowdingSummary(code, firstDepInstant, { isNowMode }),
     rows.length > 0
-      ? await Promise.all([
-          db.execute(sql`
-            SELECT uid, tiploc, avg_pct, coach_labels, coach_avg_pct
-            FROM crowding_uid_profiles
-            WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
-              AND tiploc IN (${tiplocSql})
-              AND dow_group IN (${dowGroupsSql})
-          `),
-          db.execute(sql`
-            SELECT
-              toc_code,
-              dow,
-              route_id,
-              slot_30m,
-              coach_count,
-              SUM(sample_count)::int AS samples,
-              SUM(sum_pct)::int AS sum_pct,
-              coach_labels,
-              coach_sum_pct,
-              coach_sample_cnt
-            FROM crowding_stop_rollups
-            WHERE tiploc IN (${tiplocSql})
-              AND dow IN (${dowsSql})
-              AND slot_30m IN (${slotsSql})
-            GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
-          `),
-        ])
-      : [{ rows: [] }, { rows: [] }];
+      ? db.execute(sql`
+          SELECT uid, tiploc, avg_pct, coach_labels, coach_avg_pct
+          FROM crowding_uid_profiles
+          WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
+            AND tiploc IN (${tiplocSql})
+            AND dow_group IN (${dowGroupsSql})
+        `)
+      : Promise.resolve({ rows: [] }),
+    rows.length > 0
+      ? db.execute(sql`
+          SELECT
+            toc_code,
+            dow,
+            route_id,
+            slot_30m,
+            coach_count,
+            SUM(sample_count)::int AS samples,
+            SUM(sum_pct)::int AS sum_pct,
+            coach_labels,
+            coach_sum_pct,
+            coach_sample_cnt
+          FROM crowding_stop_rollups
+          WHERE tiploc IN (${tiplocSql})
+            AND dow IN (${dowsSql})
+            AND slot_30m IN (${slotsSql})
+          GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
+        `)
+      : Promise.resolve({ rows: [] }),
+  ]);
 
   const uidProfileMap = new Map<
     string,
@@ -1392,6 +1498,55 @@ function slot30mLabel(slot: number): string {
   return `${String(hh).padStart(2, "0")}:${mm}`;
 }
 
+async function getCorridorRouteIds(
+  fromCode: string,
+  toCode: string,
+): Promise<number[]> {
+  return cachedQuery(
+    `corridor:routes:${fromCode}:${toCode}`,
+    async () => {
+      const fromTiplocs = getTiplocsForStationCode(fromCode);
+      const toTiplocs = getTiplocsForStationCode(toCode);
+      const fromTiplocSql = sql.join(
+        fromTiplocs.map((t) => sql`${t}`),
+        sql`, `,
+      );
+      const toTiplocSql = sql.join(
+        toTiplocs.map((t) => sql`${t}`),
+        sql`, `,
+      );
+      const cutoff14d = addCalendarDays(getTodayUkDateStr(), -14);
+
+      const routeIdsRes = await db.execute(sql`
+        SELECT route_id FROM (
+          SELECT DISTINCT sr.route_id
+          FROM service_stops s1
+          INNER JOIN service_stops s2
+            ON s2.rid = s1.rid
+            AND s2.stop_seq > s1.stop_seq
+            AND s2.service_date = s1.service_date
+          INNER JOIN service_runs sr ON sr.rid = s1.rid
+          WHERE s1.tiploc IN (${fromTiplocSql})
+            AND s2.tiploc IN (${toTiplocSql})
+            AND s1.service_date >= ${cutoff14d}
+            AND s2.service_date >= ${cutoff14d}
+            AND sr.route_id IS NOT NULL
+          UNION
+          SELECT id AS route_id
+          FROM routes
+          WHERE origin_tiploc IN (${fromTiplocSql})
+            AND dest_tiploc IN (${toTiplocSql})
+        ) q
+        LIMIT 120
+      `);
+      return (routeIdsRes.rows as Array<{ route_id: number }>).map((r) =>
+        Number(r.route_id),
+      );
+    },
+    { ttlSec: 3600, swrSec: 7200 },
+  );
+}
+
 export async function getCorridorCrowdingHistory({
   fromQuery,
   toQuery,
@@ -1411,44 +1566,21 @@ export async function getCorridorCrowdingHistory({
 
   const fromCode = fromResolved.crs ?? fromResolved.tiploc;
   const toCode = toResolved.crs ?? toResolved.tiploc;
-  const fromTiplocs = getTiplocsForStationCode(fromCode);
-  const toTiplocs = getTiplocsForStationCode(toCode);
-  const fromTiplocSql = sql.join(
-    fromTiplocs.map((t) => sql`${t}`),
-    sql`, `,
-  );
-  const toTiplocSql = sql.join(
-    toTiplocs.map((t) => sql`${t}`),
-    sql`, `,
-  );
 
-  // Find distinct route_ids that traverse from -> to
-  const routeIdsRes = await db.execute(sql`
-    SELECT route_id FROM (
-      SELECT DISTINCT sr.route_id
-      FROM service_stops s1
-      INNER JOIN service_stops s2
-        ON s2.rid = s1.rid AND s2.stop_seq > s1.stop_seq AND s2.service_date = s1.service_date
-      INNER JOIN service_runs sr ON sr.rid = s1.rid
-      WHERE s1.tiploc IN (${fromTiplocSql})
-        AND s2.tiploc IN (${toTiplocSql})
-        AND sr.route_id IS NOT NULL
-      UNION
-      SELECT id AS route_id
-      FROM routes
-      WHERE origin_tiploc IN (${fromTiplocSql})
-        AND dest_tiploc IN (${toTiplocSql})
-    ) q
-    LIMIT 120
-  `);
-  const routeIds = (routeIdsRes.rows as Array<{ route_id: number }>).map((r) =>
-    Number(r.route_id),
-  );
+  return cachedQuery(
+    `corridor:history:${fromCode}:${toCode}:${dow}:${timeBand}:${month}`,
+    async () => {
+      const fromTiplocs = getTiplocsForStationCode(fromCode);
+      const fromTiplocSql = sql.join(
+        fromTiplocs.map((t) => sql`${t}`),
+        sql`, `,
+      );
 
-  const [originStation, destStation] = await Promise.all([
-    getStationCrowdingSummary(fromCode),
-    getStationCrowdingSummary(toCode),
-  ]);
+      const [routeIds, originStation, destStation] = await Promise.all([
+        getCorridorRouteIds(fromCode, toCode),
+        getStationCrowdingSummary(fromCode),
+        getStationCrowdingSummary(toCode),
+      ]);
 
   if (routeIds.length === 0) {
     return {
@@ -1708,6 +1840,249 @@ export async function getCorridorCrowdingHistory({
     originStation,
     destStation,
   };
+    },
+    { ttlSec: 300, swrSec: 600 },
+  );
+}
+
+const DAY_KEY_TO_DOWS: Record<string, number[]> = {
+  mon: [0],
+  tue: [1],
+  wed: [2],
+  thu: [3],
+  fri: [4],
+  sat: [5],
+  sun: [6],
+  twt: [1, 2, 3],
+  weekday: [0, 1, 2, 3, 4],
+};
+
+function matchesStationDowFilter(d: number, dowFilter: string): boolean {
+  if (dowFilter === "all") return true;
+  if (dowFilter === "weekday") return d >= 0 && d <= 4;
+  if (dowFilter === "weekend") return d === 5 || d === 6;
+  const parsed = Number.parseInt(dowFilter, 10);
+  return Number.isFinite(parsed) ? d === parsed : true;
+}
+
+function matchesSlot15mTimeBand(s15: number, timeBand: string): boolean {
+  if (timeBand === "all") return true;
+  if (timeBand === "am_peak") return s15 >= 28 && s15 <= 39; // 07:00 - 09:59
+  if (timeBand === "midday") return s15 >= 40 && s15 <= 63; // 10:00 - 15:59
+  if (timeBand === "pm_peak") return s15 >= 64 && s15 <= 75; // 16:00 - 18:59
+  if (timeBand === "evening") return s15 >= 76; // 19:00+
+  return true;
+}
+
+export async function getStationCrowdingDetail({
+  stationQuery,
+  dow = "all",
+  timeBand = "all",
+  month = "all",
+}: {
+  stationQuery: string;
+  dow?: string;
+  timeBand?: string;
+  month?: string;
+}): Promise<StationCrowdingDetailResult | null> {
+  const st = resolveStationFromQuery(stationQuery);
+  if (!st) return null;
+
+  const code = st.crs ?? st.tiploc;
+  return cachedQuery(
+    `station:detail:${code}:${dow}:${timeBand}:${month}`,
+    async () => {
+      const tiplocs = getTiplocsForStationCode(code);
+      const tflMap = resolveTflMapping(code) ?? resolveTflMapping(st.tiploc);
+      const allTiplocs = Array.from(
+        new Set([...tiplocs, ...(tflMap?.tiplocs ?? [])]),
+      );
+      const tplSql = sql.join(
+        allTiplocs.map((t) => sql`${t}`),
+        sql`, `,
+      );
+
+      const [liveRes, profRes] = await Promise.all([
+        db.execute(sql`
+          SELECT percentage_of_baseline, time_local, updated_at
+          FROM station_live_crowding
+          WHERE tiploc IN (${tplSql})
+          ORDER BY updated_at DESC
+          LIMIT 1
+        `),
+        db.execute(sql`
+          SELECT source, period_key, dow_group, slot_15m, sample_count, avg_crowding_pct
+          FROM station_crowding_profiles
+          WHERE tiploc IN (${tplSql})
+            AND avg_crowding_pct IS NOT NULL
+        `),
+      ]);
+
+      const realNow = new Date();
+      const liveRow = liveRes.rows[0] as Record<string, unknown> | undefined;
+      const liveUpdatedAt = liveRow?.updated_at
+        ? new Date(String(liveRow.updated_at))
+        : null;
+      const isFreshLive =
+        liveUpdatedAt != null &&
+        realNow.getTime() - liveUpdatedAt.getTime() < 25 * 60_000;
+
+      const allRows = profRes.rows as Array<Record<string, unknown>>;
+      const sourcesPresent = new Set<string>(allRows.map((r) => String(r.source)));
+
+      // Monthly curve & available months come from monthly-granular sources
+      const monthSource = sourcesPresent.has("rdm_rollups")
+        ? "rdm_rollups"
+        : sourcesPresent.has("darwin_stops")
+          ? "darwin_stops"
+          : null;
+
+      const availableMonths = monthSource
+        ? Array.from(
+            new Set(
+              allRows
+                .filter(
+                  (r) =>
+                    String(r.source) === monthSource &&
+                    /^\d{4}-\d{2}$/.test(String(r.period_key)),
+                )
+                .map((r) => String(r.period_key)),
+            ),
+          ).sort((a, b) => b.localeCompare(a))
+        : [];
+
+      const activeCurveSource =
+        month !== "all" && monthSource
+          ? monthSource
+          : sourcesPresent.has("tfl_numbat")
+            ? "tfl_numbat"
+            : sourcesPresent.has("tfl_baseline")
+              ? "tfl_baseline"
+              : sourcesPresent.has("rdm_rollups")
+                ? "rdm_rollups"
+                : sourcesPresent.has("darwin_stops")
+                  ? "darwin_stops"
+                  : null;
+
+      const stepMinutes: 15 | 30 | 60 =
+        activeCurveSource === "rdm_rollups" ? 30 : 15;
+
+      const timeBuckets = new Map<number, { weightedSum: number; weight: number }>();
+      const dowBuckets = new Map<number, { weightedSum: number; weight: number }>();
+      const monthBuckets = new Map<string, { weightedSum: number; weight: number }>();
+      let overallWeighted = 0;
+      let overallWeight = 0;
+
+      for (const r of allRows) {
+        const src = String(r.source);
+        const pk = String(r.period_key);
+        const dg = String(r.dow_group).toLowerCase();
+        const s15 = Number(r.slot_15m);
+        const pct = Number(r.avg_crowding_pct);
+        const weight = Math.max(1, Number(r.sample_count ?? 1));
+        const dows = DAY_KEY_TO_DOWS[dg];
+        if (!dows || !Number.isFinite(pct) || s15 < 20 || s15 > 95) continue;
+
+        // Month breakdown (from monthSource, respects dow & timeBand)
+        if (src === monthSource && /^\d{4}-\d{2}$/.test(pk)) {
+          if (
+            matchesSlot15mTimeBand(s15, timeBand) &&
+            dows.some((d) => matchesStationDowFilter(d, dow))
+          ) {
+            const mb = monthBuckets.get(pk) ?? { weightedSum: 0, weight: 0 };
+            mb.weightedSum += pct * weight;
+            mb.weight += weight;
+            monthBuckets.set(pk, mb);
+          }
+        }
+
+        if (src !== activeCurveSource) continue;
+        if (month !== "all" && pk !== month) continue;
+
+        // Day-of-week breakdown (respects month & timeBand)
+        if (matchesSlot15mTimeBand(s15, timeBand)) {
+          for (const d of dows) {
+            const dbkt = dowBuckets.get(d) ?? { weightedSum: 0, weight: 0 };
+            dbkt.weightedSum += pct * weight;
+            dbkt.weight += weight;
+            dowBuckets.set(d, dbkt);
+          }
+        }
+
+        // Time-of-day breakdown (respects month & dow filter; expand matching days cleanly)
+        const matchingDowsCount = dows.filter((d) =>
+          matchesStationDowFilter(d, dow),
+        ).length;
+        if (matchingDowsCount > 0) {
+          const effWeight = weight * matchingDowsCount;
+          const tb = timeBuckets.get(s15) ?? { weightedSum: 0, weight: 0 };
+          tb.weightedSum += pct * effWeight;
+          tb.weight += effWeight;
+          timeBuckets.set(s15, tb);
+
+          if (matchesSlot15mTimeBand(s15, timeBand)) {
+            overallWeighted += pct * effWeight;
+            overallWeight += effWeight;
+          }
+        }
+      }
+
+      const byTimeOfDay = Array.from(timeBuckets.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([s15, b]) => {
+          const minuteOfDay = s15 * 15;
+          return {
+            slot: s15,
+            minuteOfDay,
+            label: `${String(Math.floor(minuteOfDay / 60)).padStart(2, "0")}:${String(minuteOfDay % 60).padStart(2, "0")}`,
+            avgPct: b.weight > 0 ? Math.round(b.weightedSum / b.weight) : 0,
+            sampleCount: b.weight,
+          };
+        });
+
+      const dowLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const byDayOfWeek = [0, 1, 2, 3, 4, 5, 6].map((d) => {
+        const b = dowBuckets.get(d);
+        return {
+          dow: d,
+          label: dowLabels[d],
+          avgPct: b && b.weight > 0 ? Math.round(b.weightedSum / b.weight) : 0,
+          sampleCount: b?.weight ?? 0,
+        };
+      });
+
+      const byMonth = Array.from(monthBuckets.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([ym, b]) => ({
+          yearMonth: ym,
+          label: ym,
+          avgPct: b.weight > 0 ? Math.round(b.weightedSum / b.weight) : 0,
+          sampleCount: b.weight,
+        }));
+
+      return {
+        station: { code, name: st.name, crs: st.crs },
+        filters: { dow, timeBand, month },
+        livePct:
+          isFreshLive && liveRow?.percentage_of_baseline != null
+            ? Number(liveRow.percentage_of_baseline)
+            : null,
+        liveUpdatedLabel:
+          isFreshLive && liveRow?.time_local
+            ? String(liveRow.time_local).slice(11, 16)
+            : null,
+        source: activeCurveSource as StationCrowdingDetailResult["source"],
+        stepMinutes,
+        availableMonths,
+        overallAvgPct:
+          overallWeight > 0 ? Math.round(overallWeighted / overallWeight) : null,
+        byTimeOfDay,
+        byDayOfWeek,
+        byMonth,
+      };
+    },
+    { ttlSec: 300, swrSec: 600 },
+  );
 }
 
 export async function getCrowdingHubData(): Promise<{
@@ -1734,7 +2109,6 @@ export async function getCrowdingHubData(): Promise<{
   return cachedQuery(
     "crowding:hub:v1",
     async () => {
-      const today = getTodayUkDateStr();
       const [activeRes, opRes] = await Promise.all([
         db.execute(sql`
           SELECT
@@ -1755,18 +2129,14 @@ export async function getCrowdingHubData(): Promise<{
         `),
         db.execute(sql`
           SELECT
-            sr.toc_code,
-            COUNT(DISTINCT sr.rid)::int AS runs_with_load,
-            COUNT(*)::int AS stops_with_load,
-            COUNT(*) FILTER (WHERE st.coach_loadings IS NOT NULL)::int AS coach_stops,
-            ROUND(AVG(st.loading_pct))::int AS avg_pct
-          FROM service_stops st
-          INNER JOIN service_runs sr ON sr.rid = st.rid
-          WHERE st.service_date <= ${today}
-            AND st.service_date >= (CURRENT_DATE - INTERVAL '7 days')::text
-            AND st.loading_pct IS NOT NULL
-          GROUP BY sr.toc_code
-          ORDER BY coach_stops DESC, stops_with_load DESC
+            c.toc_code,
+            SUM(c.sample_count)::bigint AS stops_with_load,
+            COALESCE(SUM(c.sample_count) FILTER (WHERE c.coach_sum_pct IS NOT NULL), 0)::bigint AS coach_samples,
+            ROUND(SUM(c.sum_pct)::numeric / NULLIF(SUM(c.sample_count), 0))::int AS avg_pct
+          FROM crowding_stop_rollups c
+          WHERE c.sample_count > 0
+          GROUP BY c.toc_code
+          ORDER BY coach_samples DESC, stops_with_load DESC
         `),
       ]);
 
@@ -1801,14 +2171,14 @@ export async function getCrowdingHubData(): Promise<{
         .filter((r) => !isExcludedToc(String(r.toc_code)))
         .map((r) => {
           const toc = String(r.toc_code);
-          const coachStops = Number(r.coach_stops ?? 0);
+          const coachSamples = Number(r.coach_samples ?? 0);
           return {
             tocCode: toc,
             name: resolveOperator(toc).name,
-            tier: (coachStops > 0 || toc === "XR" || toc === "SE"
+            tier: (coachSamples > 0 || toc === "XR" || toc === "SE"
               ? "Per-carriage"
               : "Whole-train") as "Per-carriage" | "Whole-train" | "Formation only",
-            runs7d: Number(r.runs_with_load ?? 0),
+            runs7d: 0,
             stopsWithLoading7d: Number(r.stops_with_load ?? 0),
             avgPct: r.avg_pct != null ? Number(r.avg_pct) : null,
           };

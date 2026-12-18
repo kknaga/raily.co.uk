@@ -30,7 +30,7 @@ export function PinButton({ item }: { item: SavedRailItem }) {
       aria-label={saved ? "Remove from saved lines" : "Save to home"}
       title={saved ? "Saved" : "Save"}
       onClick={() => setSaved(toggleSavedRailItem(item))}
-      className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:h-8 sm:w-8"
+      className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:h-8 sm:w-8"
     >
       <Star
         className={`h-4 w-4 ${saved ? "fill-current text-[var(--text-primary)]" : ""}`}

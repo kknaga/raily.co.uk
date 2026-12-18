@@ -4,8 +4,8 @@
   --fb-text: var(--text-primary, #161b22);
   --fb-muted: var(--text-muted, #4d5560);
   --fb-border: var(--border-subtle, #dcd7cc);
-  --fb-accent: var(--rail-blue, #0c3b66);
-  --fb-accent-ink: var(--on-rail-blue, #ffffff);
+  --fb-accent: var(--train-ink, #000000);
+  --fb-accent-ink: var(--bg-page, #ffffff);
   --fb-danger: var(--signal-crimson, #b4232a);
   --fb-success: var(--signal-green, #15633a);
 
@@ -78,8 +78,8 @@ dialog.fb-dialog {
   --fb-text: var(--text-primary, #161b22);
   --fb-muted: var(--text-muted, #4d5560);
   --fb-border: var(--border-subtle, #dcd7cc);
-  --fb-accent: var(--rail-blue, #0c3b66);
-  --fb-accent-ink: var(--on-rail-blue, #ffffff);
+  --fb-accent: var(--train-ink, #000000);
+  --fb-accent-ink: var(--bg-page, #ffffff);
   --fb-danger: var(--signal-crimson, #b4232a);
   --fb-success: var(--signal-green, #15633a);
 

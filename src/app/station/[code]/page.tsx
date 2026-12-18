@@ -1,23 +1,23 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorCrowdingExplorer } from "@/components/CorridorCrowdingExplorer";
-import { HourlyCrowdingScrubber } from "@/components/HourlyCrowdingScrubber";
+import { LazyStationTimetable } from "@/components/LazyStationTimetable";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
 import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
-import { StationBoardExplorer } from "@/components/StationBoardExplorer";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
-import { TimetableDateBar } from "@/components/TimetableDateBar";
-import { WindowTabs } from "@/components/WindowTabs";
 import { getStationBoard, type BoardType } from "@/lib/queries/board";
-import { getStationLiveCrowding } from "@/lib/queries/crowding";
-import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
+import {
+  getStationCrowdingDetail,
+  getStationLiveCrowding,
+} from "@/lib/queries/crowding";
 import { getStationProfile } from "@/lib/queries/profiles";
 import { parseDateParam } from "@/lib/rail/cadence";
-import { buildSocialMetadata } from "@/lib/seo";
+import { getTodayUkDateStr } from "@/lib/rail/operators";
+import { parseTimeWindow } from "@/lib/queries/leaderboards";
+import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +37,7 @@ export async function generateMetadata({
 
   const codeLabel = profile.station.crs ?? profile.station.tiploc;
   const title = `${profile.station.name} (${codeLabel}) Train Crowding & Departures`;
-  const description = `${profile.station.name} live train and carriage crowding, hourly station busyness, and departures.`;
+  const description = `${profile.station.name} live train and carriage crowding, 15-minute station busyness, and departures.`;
   const canonical = `/station/${codeLabel}`;
   const shouldNoindex =
     Boolean(type || date || rawWindow) ||
@@ -58,40 +58,71 @@ export default async function StationProfilePage({
   searchParams,
 }: {
   params: Promise<{ code: string }>;
-  searchParams: Promise<{ type?: string; date?: string; window?: string }>;
+  searchParams: Promise<{
+    type?: string;
+    date?: string;
+    at?: string;
+    window?: string;
+  }>;
 }) {
-  const [{ code }, { type, date: rawDate, window: rawWindow }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [{ code }, { type, date: rawDate, at: rawAt, window: rawWindow }] =
+    await Promise.all([params, searchParams]);
 
   const boardType: BoardType = type === "arrivals" ? "arrivals" : "departures";
   const validDate = parseDateParam(rawDate);
   const window = parseTimeWindow(rawWindow);
+  const needsBoardSsr = Boolean(type || validDate);
 
-  const [stationLive, board, profile, archiveCoverage] = await Promise.all([
-    getStationLiveCrowding({ stationQuery: code, limit: 18 }),
-    getStationBoard({ stationCode: code, date: validDate, boardType }),
+  const [stationLive, stationDetail, board, profile] = await Promise.all([
+    getStationLiveCrowding({
+      stationQuery: code,
+      date: validDate ?? null,
+      atTime: rawAt ?? null,
+      limit: 18,
+    }),
+    getStationCrowdingDetail({ stationQuery: code }),
+    needsBoardSsr
+      ? getStationBoard({ stationCode: code, date: validDate, boardType })
+      : Promise.resolve(null),
     getStationProfile(code, window),
-    getArchiveCoverage(),
   ]);
 
-  if (!board || !profile) notFound();
+  if (!profile) notFound();
 
   const { station, summary, routes } = profile;
-  const stationCrowding = stationLive?.stationCrowding ?? null;
-  const basePath = `/station/${encodeURIComponent(station.code)}`;
-
-  const buildTypeHref = (nextType: BoardType) => {
-    const sp = new URLSearchParams();
-    sp.set("type", nextType);
-    if (validDate) sp.set("date", validDate);
-    if (rawWindow) sp.set("window", window);
-    return `${basePath}?${sp.toString()}`;
+  const todayUk = getTodayUkDateStr();
+  const effectiveDate = validDate ?? todayUk;
+  const breadcrumbLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "raily.co.uk",
+        item: absoluteUrl("/"),
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Stations",
+        item: absoluteUrl("/stations"),
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: station.name,
+        item: absoluteUrl(`/station/${station.code}`),
+      },
+    ],
   };
 
   return (
     <div className="mx-auto max-w-3xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbLd) }}
+      />
       <RecordVisit
         item={{
           kind: "station",
@@ -114,162 +145,80 @@ export default async function StationProfilePage({
         />
       </div>
 
-      {/* Live & Upcoming Departures with Monochrome Train Silhouettes */}
+      {/* Live & Upcoming Departures + Station Crowding at Train Time & Progressive-Disclosure History */}
       {stationLive ? (
         <CorridorCrowdingExplorer
           initialLive={stationLive}
           initialHistory={null}
+          initialStationDetail={stationDetail}
           showDestination
+          initialDate={validDate ?? null}
+          initialAtTime={rawAt ?? null}
         />
-      ) : null}
-
-      {/* Station Crowding Scrubber (15-min resolution when available) */}
-      {stationCrowding &&
-      (stationCrowding.quarterHourCurve.length > 0 ||
-        stationCrowding.hourlyCurve.length > 0) ? (
-        <section
-          aria-label="Station crowding by time of day"
-          className="border-t border-[var(--border-subtle)] pt-8"
-        >
-          <HourlyCrowdingScrubber
-            title="Station crowding by time of day"
-            liveBadgePct={stationCrowding.livePct}
-            stepMinutes={stationCrowding.quarterHourCurve.length > 0 ? 15 : 60}
-            items={
-              stationCrowding.quarterHourCurve.length > 0
-                ? stationCrowding.quarterHourCurve.map((pt) => ({
-                    slot: pt.slot15m,
-                    minuteOfDay: pt.minuteOfDay,
-                    label: pt.label,
-                    avgPct: pt.pct,
-                  }))
-                : stationCrowding.hourlyCurve.map((pt) => ({
-                    slot: pt.hour,
-                    minuteOfDay: pt.hour * 60,
-                    label: pt.label,
-                    avgPct: pt.pct,
-                  }))
-            }
-          />
-        </section>
       ) : null}
 
       <AdSlot id="station-mid" placement="mid" />
 
-      {/* Progressive Disclosure: Full Timetable Board & Reliability Stats */}
-      <details className="border-t border-[var(--border-subtle)] pt-5">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-2 text-xs font-medium text-[var(--text-muted)] select-none hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
-          <span>
-            Full departures, arrivals &amp; reliability ({summary.avgCallsPerDay} trains/day · {summary.avgDelayMin.toFixed(1)}m mean delay)
-          </span>
-          <span>Show ▾</span>
-        </summary>
-
-        <div className="mt-6 space-y-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div
-              role="group"
-              aria-label="Board direction"
-              className="inline-flex rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
-            >
-              <Link
-                rel="nofollow"
-                href={buildTypeHref("departures")}
-                aria-current={boardType === "departures" ? "page" : undefined}
-                className={
-                  boardType === "departures"
-                    ? "inline-flex min-h-9 items-center rounded-[2px] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-7"
-                    : "inline-flex min-h-9 items-center rounded-[2px] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-7"
-                }
-              >
-                Departures
-              </Link>
-              <Link
-                rel="nofollow"
-                href={buildTypeHref("arrivals")}
-                aria-current={boardType === "arrivals" ? "page" : undefined}
-                className={
-                  boardType === "arrivals"
-                    ? "inline-flex min-h-9 items-center rounded-[2px] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-7"
-                    : "inline-flex min-h-9 items-center rounded-[2px] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-7"
-                }
-              >
-                Arrivals
-              </Link>
-            </div>
-
-            <WindowTabs
-              basePath={basePath}
-              current={window}
-              archiveCoverage={archiveCoverage}
-            />
-          </div>
-
-          <TimetableDateBar
-            basePath={basePath}
-            selectedDate={board.selectedDate}
-            todayUk={board.todayUk}
-            preservedParams={{
-              type: boardType,
-              window: rawWindow ? window : undefined,
-            }}
+      {/* Progressive Disclosure: Lazy-Loaded Full Timetable Board & Reliability Stats */}
+      <LazyStationTimetable
+        stationCode={station.code}
+        boardType={boardType}
+        selectedDate={effectiveDate}
+        todayUk={todayUk}
+        windowParam={rawWindow ? window : undefined}
+        initialBoard={board}
+        defaultOpen={needsBoardSsr}
+        summaryText={`Full departures, arrivals & reliability (${summary.avgCallsPerDay} trains/day · ${summary.avgDelayMin.toFixed(1)}m mean delay)`}
+      >
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <MetricCard
+            label="Trains / day"
+            value={summary.avgCallsPerDay.toLocaleString()}
+            subtext={`${summary.totalCalls.toLocaleString()} calls in window`}
           />
-
-          <StationBoardExplorer
-            key={`${board.station.code}-${board.boardType}-${board.selectedDate}`}
-            board={board}
+          <MetricCard
+            label="Starting / terminating"
+            value={`${summary.originCount.toLocaleString()} / ${summary.destCount.toLocaleString()}`}
+            subtext="Origin starts / destination arrivals"
           />
-
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            <MetricCard
-              label="Trains / day"
-              value={summary.avgCallsPerDay.toLocaleString()}
-              subtext={`${summary.totalCalls.toLocaleString()} calls in window`}
-            />
-            <MetricCard
-              label="Starting / terminating"
-              value={`${summary.originCount.toLocaleString()} / ${summary.destCount.toLocaleString()}`}
-              subtext="Origin starts / destination arrivals"
-            />
-            <MetricCard
-              label="Mean delay"
-              value={`${summary.avgDelayMin.toFixed(1)} min`}
-              tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
-              subtext="Measured across calling services"
-            />
-            <MetricCard
-              label="Cancelled"
-              value={`${summary.cancelRatePct.toFixed(1)}%`}
-              tone={summary.cancelRatePct >= 5 ? "bad" : "default"}
-              barPct={summary.cancelRatePct}
-              subtext={`${summary.cancelledCalls.toLocaleString()} cancelled calls`}
-            />
-          </div>
-
-          <section className="space-y-4">
-            <h2 className="font-serif text-lg font-semibold tracking-tight">
-              Direct Routes
-            </h2>
-            <RouteLeaderboardTable
-              caption={`Direct routes serving ${station.name}`}
-              rows={routes}
-              mode="delays"
-            />
-          </section>
-
-          <TechnicalDetails
-            title="Station reference codes"
-            items={[
-              { label: "National Rail CRS", value: station.crs ?? "-", mono: true },
-              {
-                label: "Operational TIPLOC(s)",
-                value: station.tiplocs.join(", "),
-                mono: true,
-              },
-            ]}
+          <MetricCard
+            label="Mean delay"
+            value={`${summary.avgDelayMin.toFixed(1)} min`}
+            tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
+            subtext="Measured across calling services"
+          />
+          <MetricCard
+            label="Cancelled"
+            value={`${summary.cancelRatePct.toFixed(1)}%`}
+            tone={summary.cancelRatePct >= 5 ? "bad" : "default"}
+            barPct={summary.cancelRatePct}
+            subtext={`${summary.cancelledCalls.toLocaleString()} cancelled calls`}
           />
         </div>
-      </details>
+
+        <section className="space-y-4">
+          <h2 className="font-serif text-lg font-semibold tracking-tight">
+            Direct Routes
+          </h2>
+          <RouteLeaderboardTable
+            caption={`Direct routes serving ${station.name}`}
+            rows={routes}
+            mode="delays"
+          />
+        </section>
+
+        <TechnicalDetails
+          title="Station reference codes"
+          items={[
+            { label: "National Rail CRS", value: station.crs ?? "-", mono: true },
+            {
+              label: "Operational TIPLOC(s)",
+              value: station.tiplocs.join(", "),
+              mono: true,
+            },
+          ]}
+        />
+      </LazyStationTimetable>
     </div>
   );
 }

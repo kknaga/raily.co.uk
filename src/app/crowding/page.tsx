@@ -7,6 +7,7 @@ import {
   getCrowdingHubData,
   SHOWCASE_CORRIDORS,
 } from "@/lib/queries/crowding";
+import { buildSocialMetadata, serializeJsonLd, SITE_URL } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -15,13 +16,37 @@ export const metadata: Metadata = {
   description:
     "Live UK train and carriage crowding coverage by operator, active per-carriage sensor readings, and commuter corridor crowding guides.",
   alternates: { canonical: "/crowding" },
+  ...buildSocialMetadata({
+    title: "UK Train Crowding Hub | Live Per-Carriage Data",
+    description:
+      "Live UK train and carriage crowding coverage by operator, active per-carriage sensor readings, and commuter corridor crowding guides.",
+    url: "/crowding",
+  }),
 };
 
 export default async function CrowdingHubPage() {
   const { activePerCarriageTrains, operatorStats } = await getCrowdingHubData();
+  const datasetLd = {
+    "@context": "https://schema.org",
+    "@type": "Dataset",
+    name: "UK Rail Train & Carriage Crowding Statistics",
+    description:
+      "Live Darwin PushPort load telemetry, Network Rail Consist formations, TfL NUMBAT station flows, and Rail Data Marketplace historical passenger loadings across UK train operators.",
+    url: `${SITE_URL}/crowding`,
+    license: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    creator: {
+      "@type": "Organization",
+      name: "raily.co.uk",
+      url: SITE_URL,
+    },
+  };
 
   return (
     <div className="mx-auto max-w-4xl space-y-10 px-4 py-6 sm:px-6 sm:py-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(datasetLd) }}
+      />
       <section className="space-y-1.5 border-b border-[var(--border-subtle)] pb-5">
         <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
           UK Train Crowding Coverage

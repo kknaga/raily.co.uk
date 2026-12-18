@@ -1,38 +1,28 @@
 # raily.co.uk
 
-> raily is a free UK rail statistics site built from live Rail Data Marketplace feeds: National Rail Darwin real-time train information and Network Rail passenger train allocation and consist data. It shows delays, cancellations, punctuality and reliability by station, route and operator, plus guidance on claiming Delay Repay compensation. It is for UK rail passengers and anyone interested in how the network is actually performing. Train movements stream in continuously and the published statistics are rolled up every few minutes.
+> raily is a free UK commuter crowding and rail performance site built from live Rail Data Marketplace feeds (National Rail Darwin PushPort v18 & Network Rail Consist), TfL station crowding data, and historical operator load-weighing datasets. It shows live per-carriage crowding percentages, whole-train loading where carriage sensors are unavailable, and interactive historical crowding by time of day, day of week, and month across stations and corridors.
 
-The site is free to use and needs no account. Figures are derived from the live feeds described above, so very recent services may still be updating, and historical statistics only cover the period the site has been collecting data. Delay Repay pages explain the compensation rules in general terms; claims are made with the train operator, not through this site.
+The site is free to use and needs no account. Delay Repay pages explain operator compensation rules in general terms; claims are made directly with the train operator.
 
-## Stations, routes and operators
+## Commuter crowding
+
+- [Home](https://raily.co.uk/): Commuter search for station and corridor train crowding with pinned and recently checked lines.
+- [Crowding hub](https://raily.co.uk/crowding): Active per-carriage trains and crowding coverage across UK operators.
+- [Corridor crowding pattern](https://raily.co.uk/crowding/{from}-to-{to}): Live and upcoming departures, per-carriage percentages, historical crowding by 30-min time slot, day of week, and month, plus 15/30-min origin and destination station crowding.
+- [Station crowding & departures](https://raily.co.uk/station/{code}): Live departures with carriage loading, 15/30-min station crowding scrubber with day/time/month filters, and reliability metrics.
+
+## Reliability, operators & Delay Repay
 
 - [Stations](https://raily.co.uk/stations): Browse UK stations.
-- [Station page pattern](https://raily.co.uk/station/{code}): Departures, delays and punctuality for one station, using its station code.
-- [Route page pattern](https://raily.co.uk/route/{slug}): Performance statistics for one route.
 - [Operators](https://raily.co.uk/operators): Browse train operating companies.
 - [Operator page pattern](https://raily.co.uk/operator/{toc}): Punctuality, cancellations and reliability for one operator.
-- [Trains](https://raily.co.uk/trains): Browse trains and rolling stock.
-- [Train page pattern](https://raily.co.uk/train/{id}): Details for one train service or unit.
-- [Train class page pattern](https://raily.co.uk/train-class/{slug}): Statistics for one class of train.
-
-## Performance
-
-- [Delays](https://raily.co.uk/delays): Current and recent delays across the network.
-- [Cancellations](https://raily.co.uk/cancellations): Cancelled services.
-- [Punctuality](https://raily.co.uk/punctuality): Punctuality statistics and leaderboards.
+- [Delay Repay](https://raily.co.uk/delay-repay): How Delay Repay compensation works and eligible delayed trains.
 - [Reliability](https://raily.co.uk/reliability): Reliability statistics by operator and route.
-- [Crowding](https://raily.co.uk/crowding): How busy trains are, where formation data allows.
-- [Journeys](https://raily.co.uk/journeys): Browse recorded journeys.
-- [Journey planner](https://raily.co.uk/journey): Look up a journey between stations.
+- [Trains](https://raily.co.uk/trains): Browse trains and rolling stock classes.
+- [Guides](https://raily.co.uk/guides): Guides to UK rail data, punctuality and compensation.
 
-## Guides
+## Legal & info
 
-- [Delay Repay](https://raily.co.uk/delay-repay): How Delay Repay compensation works and how to claim.
-- [Guides](https://raily.co.uk/guides): Guides to UK rail data, punctuality and compensation. Individual guides live at https://raily.co.uk/guides/{slug}.
-
-## Optional
-
-- [Random ride](https://raily.co.uk/random-ride): A randomly chosen train journey.
 - [About](https://raily.co.uk/about): About the site and its data sources.
 - [Contact](https://raily.co.uk/contact): Contact details.
 - [Privacy](https://raily.co.uk/privacy): Privacy policy.

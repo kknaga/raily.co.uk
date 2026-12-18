@@ -10,6 +10,7 @@ import {
   parseHomeCommuteCookie,
   type HomeLineEntry,
 } from "@/lib/saved-rail";
+import { SITE_URL, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -80,8 +81,26 @@ export default async function HomePage() {
     }
   }
 
+  const websiteLd = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "raily.co.uk",
+    url: SITE_URL,
+    description:
+      "Live UK train and per-carriage crowding, exact carriage fill percentages, and historical crowding by station and route.",
+    potentialAction: {
+      "@type": "SearchAction",
+      target: `${SITE_URL}/station/{search_term_string}`,
+      "query-input": "required name=search_term_string",
+    },
+  };
+
   return (
     <div className="mx-auto max-w-4xl px-4 pb-12 pt-4 sm:px-6 sm:pt-8">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(websiteLd) }}
+      />
       <CommuterHomeDashboard
         initialSeedEntry={initialSeedEntry}
         initialPayload={initialPayload}

@@ -20,7 +20,8 @@
     "timetables:ingest": "tsx scripts/ingest-timetables.ts",
     "crowding:import-numbat": "tsx scripts/import-tfl-numbat.ts",
     "crowding:import-class345": "tsx scripts/import-rdm-class345.ts",
-    "crowding:import-rdm": "tsx scripts/import-rdm-crowding.ts"
+    "crowding:import-rdm": "tsx scripts/import-rdm-crowding.ts",
+    "crowding:build-station-profiles": "tsx scripts/build-rdm-station-profiles.ts"
   },
   "dependencies": {
     "@google-cloud/storage": "^9.0.0",

@@ -81,7 +81,7 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "raily.co.uk | UK Train Departures, Delays & Delay Repay",
+        alt: "raily.co.uk | Live UK Train & Carriage Crowding",
       },
     ],
   },
