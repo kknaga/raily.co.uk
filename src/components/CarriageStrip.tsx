@@ -2,69 +2,198 @@ import Link from "next/link";
 import type {
   CoachCrowdingPoint,
   CorridorServiceCrowding,
-  CrowdingTier,
 } from "@/lib/queries/crowding";
 import { formatTimeHm } from "@/lib/format";
-import { OperatorLogo } from "./OperatorLogo";
 
-export function crowdingColorVars(pct: number): {
-  text: string;
-  bar: string;
-  tint: string;
-  label: string;
-} {
-  if (pct >= 85) {
-    return {
-      text: "text-[var(--crowd-very-busy)]",
-      bar: "bg-[var(--crowd-very-busy)]",
-      tint: "bg-[var(--crowd-very-busy-tint)] border-[var(--crowd-very-busy)]/30",
-      label: "Very busy",
-    };
-  }
-  if (pct >= 65) {
-    return {
-      text: "text-[var(--crowd-busy)]",
-      bar: "bg-[var(--crowd-busy)]",
-      tint: "bg-[var(--crowd-busy-tint)] border-[var(--crowd-busy)]/30",
-      label: "Busy",
-    };
-  }
-  if (pct >= 40) {
-    return {
-      text: "text-[var(--crowd-moderate)]",
-      bar: "bg-[var(--crowd-moderate)]",
-      tint: "bg-[var(--crowd-moderate-tint)] border-[var(--crowd-moderate)]/30",
-      label: "Moderate",
-    };
-  }
-  return {
-    text: "text-[var(--crowd-quiet)]",
-    bar: "bg-[var(--crowd-quiet)]",
-    tint: "bg-[var(--crowd-quiet-tint)] border-[var(--crowd-quiet)]/30",
-    label: "Quiet",
-  };
-}
-
-export function CrowdingPill({
-  pct,
-  tier,
+export function TrainSilhouette({
+  coaches,
+  overallPct,
+  carriageCount = null,
+  isTypical = false,
+  isCancelled = false,
+  size = "md",
 }: {
-  pct: number | null;
-  tier?: CrowdingTier;
+  coaches: CoachCrowdingPoint[];
+  overallPct: number | null;
+  carriageCount?: number | null;
+  isTypical?: boolean;
+  isCancelled?: boolean;
+  size?: "sm" | "md";
 }) {
-  if (pct == null) return null;
-  const tone = crowdingColorVars(pct);
-  const isTypical = tier === "typical_coaches" || tier === "typical_train";
+  const boxHeight = size === "sm" ? "h-8 sm:h-9" : "h-10 sm:h-11";
+
+  // Cancelled or no crowding telemetry: single empty outlined train silhouette
+  if (isCancelled || (coaches.length === 0 && overallPct == null)) {
+    return (
+      <div className="space-y-1.5">
+        <div className="relative pb-[3px]">
+          <div
+            className={`w-full rounded-tl-[18px] rounded-bl-[3px] rounded-tr-[8px] rounded-br-[3px] border-[1.5px] border-dashed border-[var(--border-control)] bg-transparent ${boxHeight}`}
+            aria-hidden="true"
+          />
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/25"
+            aria-hidden="true"
+          />
+        </div>
+        <p className="font-mono text-[11px] text-[var(--text-muted)]">
+          {isCancelled
+            ? "Cancelled"
+            : carriageCount
+              ? `${carriageCount} carriages · no crowding data`
+              : "No crowding data"}
+        </p>
+      </div>
+    );
+  }
+
+  // Whole-train fallback: ONE continuous undivided silhouette filled bottom-up
+  if (coaches.length === 0 && overallPct != null) {
+    const clamped = Math.max(0, Math.min(100, overallPct));
+    return (
+      <div className="space-y-1.5">
+        <div
+          className="relative pb-[3px]"
+          role="img"
+          aria-label={`Whole train ${clamped}%${isTypical ? " typical" : ""} crowding${carriageCount ? ` across ${carriageCount} carriages` : ""}`}
+        >
+          <div
+            className={`flex w-full items-end overflow-hidden rounded-tl-[18px] rounded-bl-[3px] rounded-tr-[8px] rounded-br-[3px] border-[1.5px] border-[var(--train-border)] bg-[var(--train-empty)] ${boxHeight}`}
+          >
+            <div
+              className={`w-full bg-[var(--train-ink)] transition-[height] duration-200 ${
+                isTypical ? "opacity-45" : ""
+              }`}
+              style={{ height: clamped === 0 ? "0%" : `${Math.max(3, clamped)}%` }}
+            />
+          </div>
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/35"
+            aria-hidden="true"
+          />
+        </div>
+        <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+          <span className="font-semibold text-[var(--text-primary)]">
+            {clamped}%
+          </span>
+          <span className="text-[var(--text-muted)]">
+            whole train{isTypical ? " (typical)" : ""}
+            {carriageCount ? ` · ${carriageCount} cars` : ""}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // Per-carriage mode: segmented horizontal train on rail with exact % beneath every carriage
+  const isWide = coaches.length > 10;
+  const gridStyle = {
+    gridTemplateColumns: isWide
+      ? `repeat(${coaches.length}, minmax(30px, 1fr))`
+      : `repeat(${coaches.length}, minmax(0, 1fr))`,
+  };
+
+  const innerTrain = (
+    <div className={isWide ? "min-w-max space-y-1" : "w-full space-y-1"}>
+      {/* Coach numbers */}
+      <div className="grid gap-[4px]" style={gridStyle}>
+        {coaches.map((c, idx) => (
+          <span
+            key={`lbl-${c.coachNumber}-${idx}`}
+            className="truncate text-center font-mono text-[10px] leading-none text-[var(--text-muted)]"
+          >
+            {c.coachNumber}
+          </span>
+        ))}
+      </div>
+
+      {/* Train silhouette sitting on track */}
+      <div className="relative pb-[3px]">
+        <div className="grid items-end gap-[4px]" style={gridStyle}>
+          {coaches.map((c, idx) => {
+            const clamped = Math.max(0, Math.min(100, c.loadingPct));
+            const isFirst = idx === 0;
+            const isLast = idx === coaches.length - 1 && coaches.length > 1;
+            const shapeClass = isFirst
+              ? "rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[2px] rounded-br-[2px]"
+              : isLast
+                ? "rounded-tr-[8px] rounded-br-[3px] rounded-tl-[2px] rounded-bl-[2px]"
+                : "rounded-[2px]";
+            const isFirstClass =
+              c.coachClass && c.coachClass.toLowerCase().includes("first");
+            const hasAccToilet =
+              c.toiletType && c.toiletType.toLowerCase().includes("access");
+            const titleText = `Carriage ${c.coachNumber}: ${c.loadingPct}%${
+              c.typicalPct != null && !isTypical ? ` (typical ${c.typicalPct}%)` : ""
+            }${isFirstClass ? " · First Class" : ""}${
+              hasAccToilet ? " · Accessible WC" : ""
+            }`;
+
+            return (
+              <div
+                key={`car-${c.coachNumber}-${idx}`}
+                className="relative min-w-0"
+                title={titleText}
+              >
+                <div
+                  className={`flex w-full items-end overflow-hidden border-[1.5px] border-[var(--train-border)] bg-[var(--train-empty)] ${shapeClass} ${boxHeight}`}
+                >
+                  <div
+                    className={`w-full bg-[var(--train-ink)] transition-[height] duration-200 ${
+                      isTypical ? "opacity-45" : ""
+                    }`}
+                    style={{
+                      height: clamped === 0 ? "0%" : `${Math.max(3, clamped)}%`,
+                    }}
+                  />
+                </div>
+                {idx < coaches.length - 1 ? (
+                  <span
+                    className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--train-border)]"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/35"
+          aria-hidden="true"
+        />
+      </div>
+
+      {/* Exact numeric percentage per carriage */}
+      <div className="grid gap-[4px] pt-0.5" style={gridStyle}>
+        {coaches.map((c, idx) => (
+          <span
+            key={`pct-${c.coachNumber}-${idx}`}
+            className="text-center font-mono text-[11px] font-semibold leading-none tabular-nums text-[var(--text-primary)]"
+          >
+            {c.loadingPct}%
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+
+  if (isWide) {
+    return (
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={`All ${coaches.length} carriages crowding`}
+        className="no-scrollbar overflow-x-auto pb-1"
+      >
+        {innerTrain}
+      </div>
+    );
+  }
 
   return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] font-semibold tabular-nums ${tone.tint} ${tone.text}`}
-    >
-      <span>{pct}%</span>
-      {isTypical ? (
-        <span className="font-normal opacity-80">typical</span>
-      ) : null}
-    </span>
+    <div aria-label={`All ${coaches.length} carriages crowding`}>
+      {innerTrain}
+    </div>
   );
 }
 
@@ -77,81 +206,28 @@ export function AllCarriagesGrid({
   isTypical?: boolean;
   compact?: boolean;
 }) {
-  if (coaches.length === 0) return null;
-
-  const isWide = coaches.length > 10;
-
   return (
-    <div
-      className={
-        isWide
-          ? "no-scrollbar flex gap-1.5 overflow-x-auto pb-1"
-          : "grid gap-1 sm:gap-1.5"
-      }
-      style={
-        isWide
-          ? undefined
-          : {
-              gridTemplateColumns: `repeat(${coaches.length}, minmax(0, 1fr))`,
-            }
-      }
-      aria-label={`All ${coaches.length} carriages crowding`}
-    >
-      {coaches.map((c, idx) => {
-        const clamped = Math.max(0, Math.min(100, c.loadingPct));
-        const tone = crowdingColorVars(clamped);
-        const barHeight = compact ? "h-8" : "h-11 sm:h-12";
-        const isFirst =
-          c.coachClass && c.coachClass.toLowerCase().includes("first");
-        const hasAccToilet =
-          c.toiletType && c.toiletType.toLowerCase().includes("access");
-
-        return (
-          <div
-            key={`${c.coachNumber}-${idx}`}
-            className={`flex flex-col items-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-0.5 py-1.5 ${
-              isWide ? "min-w-[38px] shrink-0" : "min-w-0"
-            }`}
-            title={`Coach ${c.coachNumber}: ${c.loadingPct}%${
-              c.typicalPct != null ? ` (typical ${c.typicalPct}%)` : ""
-            }${isFirst ? " · First Class" : ""}${hasAccToilet ? " · Accessible toilet" : ""}`}
-          >
-            <span className="truncate font-mono text-[10px] font-medium text-[var(--text-muted)]">
-              {c.coachNumber}
-            </span>
-            <div
-              className={`mt-1 flex w-full max-w-[22px] items-end overflow-hidden rounded-[2px] bg-[var(--bg-subtle)] ${barHeight}`}
-            >
-              <div
-                className={`w-full transition-all ${tone.bar} ${isTypical ? "opacity-75" : ""}`}
-                style={{ height: `${Math.max(4, clamped)}%` }}
-              />
-            </div>
-            <span
-              className={`mt-1 font-mono text-[11px] font-semibold tabular-nums leading-none ${tone.text}`}
-            >
-              {c.loadingPct}%
-            </span>
-          </div>
-        );
-      })}
-    </div>
+    <TrainSilhouette
+      coaches={coaches}
+      overallPct={null}
+      isTypical={isTypical}
+      size={compact ? "sm" : "md"}
+    />
   );
 }
 
 export function TrainCrowdingRow({
   service,
-  originStationBusyPct,
+  showDestination = false,
   compact = false,
 }: {
   service: CorridorServiceCrowding;
-  originStationBusyPct?: number | null;
+  showDestination?: boolean;
   compact?: boolean;
 }) {
   const depLabel = formatTimeHm(
     service.actualDeparture ?? service.scheduledDeparture,
   );
-  const schedLabel = formatTimeHm(service.scheduledDeparture);
   const arrLabel = formatTimeHm(
     service.actualArrival ?? service.scheduledArrival,
   );
@@ -171,257 +247,174 @@ export function TrainCrowdingRow({
     service.segmentStops.length > 0 ||
     service.totalSeats != null;
 
-  const headerContent = (
+  const metaNote = service.isCancelled
+    ? null
+    : isLive && service.weighedAtName
+      ? `Live · ${service.weighedAtName}${
+          service.weighedAtAgoMin != null
+            ? service.weighedAtAgoMin === 0
+              ? " now"
+              : ` ${service.weighedAtAgoMin}m ago`
+            : ""
+        }`
+      : isTypical && service.coaches.length > 0
+        ? "Typical by carriage"
+        : null;
+
+  const rowHeader = (
     <div className="space-y-2.5">
-      {/* Top row: Departure, Operator, Platform/Delay, Overall % */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="font-mono text-base font-semibold tabular-nums text-[var(--text-primary)]">
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
+          <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
             {depLabel}
           </span>
-          {isDelayed && schedLabel !== depLabel ? (
-            <span className="font-mono text-xs text-[var(--signal-amber)] tabular-nums">
-              (sched {schedLabel}, +{service.depDelayMin}m)
+          {isDelayed ? (
+            <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+              +{service.depDelayMin}m
             </span>
           ) : null}
-          <span className="text-xs text-[var(--text-muted)]">
-            → {arrLabel}
-          </span>
+          {showDestination ? (
+            <span className="truncate font-medium text-[var(--text-primary)]">
+              → {service.trainDestName}
+            </span>
+          ) : arrLabel !== "-" ? (
+            <span className="font-mono tabular-nums text-[var(--text-muted)]">
+              → {arrLabel}
+            </span>
+          ) : null}
           {service.depPlatform ? (
-            <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-primary)]">
+            <span className="font-mono text-[var(--text-muted)]">
               Plat {service.depPlatform}
             </span>
           ) : null}
-          <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
-            <OperatorLogo tocCode={service.tocCode} size="xs" />
-            <span className="truncate">{service.operatorShortName}</span>
+          <span className="truncate text-[var(--text-muted)]">
+            {service.operatorShortName}
           </span>
-          {service.carriageCount ? (
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">
-              · {service.carriageCount} cars
+        </div>
+
+        <div className="shrink-0 font-mono text-xs tabular-nums">
+          {service.isCancelled ? (
+            <span className="text-[var(--text-muted)]">Cancelled</span>
+          ) : service.overallPct != null ? (
+            <span className="font-semibold text-[var(--text-primary)]">
+              {service.overallPct}%
+              {isTypical ? (
+                <span className="ml-1 font-normal text-[var(--text-muted)]">
+                  typ
+                </span>
+              ) : null}
             </span>
           ) : null}
         </div>
-
-        <div className="flex items-center gap-2">
-          {service.isCancelled ? (
-            <span className="rounded-[2px] border border-[var(--signal-crimson)]/30 bg-[var(--signal-crimson-tint)] px-2 py-0.5 text-[11px] font-semibold text-[var(--signal-crimson)]">
-              Cancelled
-            </span>
-          ) : (
-            <CrowdingPill
-              pct={service.overallPct}
-              tier={service.crowdingTier}
-            />
-          )}
-        </div>
       </div>
 
-      {/* Middle row: Full carriage strip OR clean fallback */}
-      {service.isCancelled ? null : service.coaches.length > 0 ? (
-        <div className="space-y-1">
-          <AllCarriagesGrid
-            coaches={service.coaches}
-            isTypical={isTypical}
-            compact={compact}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-            <span>
-              {isLive && service.weighedAtName
-                ? `Live · weighed at ${service.weighedAtName}${
-                    service.weighedAtAgoMin != null
-                      ? service.weighedAtAgoMin === 0
-                        ? " just now"
-                        : ` (${service.weighedAtAgoMin}m ago)`
-                      : ""
-                  }`
-                : isTypical
-                  ? "Typical per-carriage profile for this train & time"
-                  : "Per-carriage load"}
-            </span>
-            {hasDetails ? (
-              <span className="font-medium text-[var(--rail-blue)]">
-                Details ▾
-              </span>
-            ) : null}
-          </div>
-        </div>
-      ) : service.overallPct != null ? (
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="h-2.5 flex-1 overflow-hidden rounded-[2px] bg-[var(--bg-subtle)]">
-              <div
-                className={`h-full ${crowdingColorVars(service.overallPct).bar} ${
-                  isTypical ? "opacity-75" : ""
-                }`}
-                style={{
-                  width: `${Math.max(4, Math.min(100, service.overallPct))}%`,
-                }}
-              />
-            </div>
-            <span
-              className={`font-mono text-xs font-semibold tabular-nums ${
-                crowdingColorVars(service.overallPct).text
-              }`}
-            >
-              {service.overallPct}% train
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-            <span>
-              {isLive
-                ? `Whole-train live reading${service.weighedAtName ? ` at ${service.weighedAtName}` : ""}`
-                : "Typical whole-train load (per-carriage sensors not published by operator)"}
-            </span>
-            {hasDetails ? (
-              <span className="font-medium text-[var(--rail-blue)]">
-                Details ▾
-              </span>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-2 text-xs text-[var(--text-muted)]">
-          <span>
-            {service.trainClass ? `${service.trainClass} · ` : ""}
-            {service.carriageCount
-              ? `${service.carriageCount} carriages`
-              : "Formation scheduled"}
-            {service.totalSeats
-              ? ` (${service.totalSeats.toLocaleString()} seats)`
-              : ""}
-            {originStationBusyPct != null
-              ? ` · Station busyness ${originStationBusyPct}%`
-              : ""}
-          </span>
-          <span className="text-[11px]">
-            Operator does not publish live train loading
-          </span>
-        </div>
-      )}
+      <TrainSilhouette
+        coaches={service.coaches}
+        overallPct={service.overallPct}
+        carriageCount={service.carriageCount}
+        isTypical={isTypical}
+        isCancelled={service.isCancelled}
+        size={compact ? "sm" : "md"}
+      />
+
+      {metaNote ? (
+        <p className="text-[11px] text-[var(--text-muted)]">{metaNote}</p>
+      ) : null}
     </div>
   );
 
   if (!hasDetails || service.isCancelled) {
-    return (
-      <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 sm:p-4">
-        {headerContent}
-      </div>
-    );
+    return <div className="py-4">{rowHeader}</div>;
   }
 
   return (
-    <details className="group rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-colors open:border-[var(--border-control)]">
-      <summary className="cursor-pointer list-none p-3.5 select-none hover:bg-[var(--bg-subtle)]/40 sm:p-4 [&::-webkit-details-marker]:hidden">
-        {headerContent}
+    <details className="group py-4">
+      <summary className="cursor-pointer list-none select-none transition-opacity hover:opacity-85 [&::-webkit-details-marker]:hidden">
+        {rowHeader}
       </summary>
 
-      <div className="space-y-4 border-t border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-3.5 sm:px-4">
-        {/* Per-carriage attribute breakdown */}
+      <div className="mt-3.5 space-y-4 border-t border-[var(--border-subtle)] pt-3.5">
         {service.coaches.length > 0 ? (
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              All {service.coaches.length} Carriages
-            </p>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-5">
-              {service.coaches.map((c, idx) => {
-                const tone = crowdingColorVars(c.loadingPct);
-                const attrs: string[] = [];
-                if (c.coachClass) attrs.push(c.coachClass);
-                if (c.toiletType) {
-                  attrs.push(
-                    c.toiletType.toLowerCase().includes("access")
-                      ? "Accessible WC"
-                      : "WC",
-                  );
-                }
-                return (
-                  <div
-                    key={`${c.coachNumber}-det-${idx}`}
-                    className="flex items-center justify-between gap-2 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-mono font-semibold text-[var(--text-primary)]">
-                        Car {c.coachNumber}
-                      </span>
-                      {attrs.length > 0 ? (
-                        <p className="truncate text-[10px] text-[var(--text-muted)]">
-                          {attrs.join(" · ")}
-                        </p>
-                      ) : c.typicalPct != null && !isTypical ? (
-                        <p className="text-[10px] text-[var(--text-muted)]">
-                          typ {c.typicalPct}%
-                        </p>
-                      ) : null}
-                    </div>
-                    <span
-                      className={`font-mono text-xs font-semibold tabular-nums ${tone.text}`}
-                    >
-                      {c.loadingPct}%
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-5">
+            {service.coaches.map((c, idx) => {
+              const attrs: string[] = [];
+              if (c.coachClass) attrs.push(c.coachClass);
+              if (c.toiletType) {
+                attrs.push(
+                  c.toiletType.toLowerCase().includes("access")
+                    ? "Accessible WC"
+                    : "WC",
+                );
+              }
+              return (
+                <div
+                  key={`${c.coachNumber}-det-${idx}`}
+                  className="flex items-center justify-between gap-2 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-mono font-medium text-[var(--text-primary)]">
+                      Car {c.coachNumber}
+                    </span>
+                    {attrs.length > 0 ? (
+                      <p className="truncate text-[10px] text-[var(--text-muted)]">
+                        {attrs.join(" · ")}
+                      </p>
+                    ) : c.typicalPct != null && !isTypical ? (
+                      <p className="text-[10px] text-[var(--text-muted)]">
+                        typ {c.typicalPct}%
+                      </p>
+                    ) : null}
+                  </div>
+                  <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+                    {c.loadingPct}%
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {service.segmentStops.length > 0 ? (
+          <div className="no-scrollbar flex items-stretch gap-1.5 overflow-x-auto pb-1">
+            {service.segmentStops.map((st, idx) => {
+              const pct = st.loadingPct ?? st.typicalPct;
+              const isTyp = st.loadingPct == null && st.typicalPct != null;
+              return (
+                <div
+                  key={`${st.tiploc}-${idx}`}
+                  className={`flex min-w-[92px] shrink-0 flex-col justify-between rounded-[2px] border px-2 py-1.5 text-[11px] ${
+                    st.isOrigin || st.isDest
+                      ? "border-[var(--train-border)] bg-[var(--bg-surface)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-page)]"
+                  }`}
+                >
+                  <div className="truncate font-medium text-[var(--text-primary)]">
+                    {st.stationName}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2 font-mono">
+                    <span className="text-[var(--text-muted)]">
+                      {formatTimeHm(st.scheduledTime)}
+                    </span>
+                    <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                      {pct != null ? `${pct}%${isTyp ? "*" : ""}` : "-"}
                     </span>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
           </div>
         ) : null}
 
-        {/* Stop-by-stop crowding along journey */}
-        {service.segmentStops.length > 0 ? (
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Crowding Along Route
-            </p>
-            <div className="no-scrollbar flex items-stretch gap-1.5 overflow-x-auto pb-1">
-              {service.segmentStops.map((st, idx) => {
-                const pct = st.loadingPct ?? st.typicalPct;
-                const isTyp = st.loadingPct == null && st.typicalPct != null;
-                return (
-                  <div
-                    key={`${st.tiploc}-${idx}`}
-                    className={`flex min-w-[96px] shrink-0 flex-col justify-between rounded-[2px] border px-2 py-1.5 text-[11px] ${
-                      st.isOrigin || st.isDest
-                        ? "border-[var(--rail-blue)]/40 bg-[var(--rail-blue-tint)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)]"
-                    }`}
-                  >
-                    <div className="truncate font-medium text-[var(--text-primary)]">
-                      {st.stationName}
-                    </div>
-                    <div className="mt-1 flex items-center justify-between gap-2 font-mono">
-                      <span className="text-[var(--text-muted)]">
-                        {formatTimeHm(st.scheduledTime)}
-                      </span>
-                      <span
-                        className={
-                          pct != null
-                            ? `font-semibold tabular-nums ${crowdingColorVars(pct).text}`
-                            : "text-[var(--text-muted)]"
-                        }
-                      >
-                        {pct != null ? `${pct}%${isTyp ? "*" : ""}` : "-"}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-xs text-[var(--text-muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
           <span>
-            Train: {service.trainOriginName} → {service.trainDestName}
-            {service.headcode ? ` · ${service.headcode}` : ""}
-            {service.totalSeats
-              ? ` · ${service.totalSeats.toLocaleString()} seats`
-              : ""}
+            {service.trainOriginName} → {service.trainDestName}
+            {service.totalSeats ? ` · ${service.totalSeats} seats` : ""}
           </span>
           <Link
             href={`/train/${encodeURIComponent(service.rid)}`}
-            className="font-semibold text-[var(--rail-blue)] hover:underline"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
           >
-            Full train &amp; stops →
+            Train details →
           </Link>
         </div>
       </div>

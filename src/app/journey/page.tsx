@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeftRight, ArrowRight } from "lucide-react";
+import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import {
   CollapsibleJourneyFinder,
@@ -11,31 +11,20 @@ import { JourneyServicesExplorer } from "@/components/JourneyServicesExplorer";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { PinButton } from "@/components/PinButton";
+import { RecordVisit } from "@/components/RecordVisit";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
-import { formatArchiveCoverageNote } from "@/components/WindowTabs";
 import { formatDuration } from "@/lib/format";
 import {
   getCorridorCrowdingHistory,
   getCorridorLiveCrowding,
 } from "@/lib/queries/crowding";
 import { getJourneyLookup } from "@/lib/queries/journey";
-import {
-  getArchiveCoverage,
-  parseTimeWindow,
-  type TimeWindow,
-} from "@/lib/queries/leaderboards";
-import { formatUkDateShort, parseDateParam } from "@/lib/rail/cadence";
+import { parseTimeWindow, type TimeWindow } from "@/lib/queries/leaderboards";
+import { parseDateParam } from "@/lib/rail/cadence";
 import { resolveStationFromQuery } from "@/lib/rail/stations";
 import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
-
-const WINDOWS: Array<{ id: TimeWindow; label: string }> = [
-  { id: "24h", label: "Today" },
-  { id: "7d", label: "7 days" },
-  { id: "30d", label: "30 days" },
-  { id: "90d", label: "90 days" },
-];
 
 export async function generateMetadata({
   searchParams,
@@ -120,7 +109,7 @@ export default async function JourneyPage({
   const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
   const toPre = rawTo.trim() ? resolveStationFromQuery(rawTo) : null;
 
-  const [lookup, archiveCoverage, liveCrowding, crowdingHistory] =
+  const [lookup, liveCrowding, crowdingHistory] =
     rawFrom.trim() && rawTo.trim()
       ? await Promise.all([
           getJourneyLookup({
@@ -130,7 +119,6 @@ export default async function JourneyPage({
             window: isWindowMode ? window : undefined,
             mode: isWindowMode ? "window" : "day",
           }),
-          getArchiveCoverage(),
           getCorridorLiveCrowding({
             fromQuery: rawFrom,
             toQuery: rawTo,
@@ -142,8 +130,7 @@ export default async function JourneyPage({
             toQuery: rawTo,
           }),
         ])
-      : [null, null, null, null];
-  const archiveCoverageNote = formatArchiveCoverageNote(window, archiveCoverage);
+      : [null, null, null];
 
   const isSameStation =
     lookup != null &&
@@ -211,49 +198,50 @@ export default async function JourneyPage({
         </section>
       ) : (
         <>
-          {/* Header & Controls */}
-          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-                <Link
-                  href={`/station/${encodeURIComponent(lookup.from.code)}`}
-                  className="crs-plate hover:border-[var(--rail-blue)]"
-                >
-                  {lookup.from.crs ?? lookup.from.tiploc}
-                </Link>
-                <span>→</span>
-                <Link
-                  href={`/station/${encodeURIComponent(lookup.to.code)}`}
-                  className="crs-plate hover:border-[var(--rail-blue)]"
-                >
-                  {lookup.to.crs ?? lookup.to.tiploc}
-                </Link>
-                <span>·</span>
-                <span>
-                  {lookup.mode === "day" && lookup.date
-                    ? `${formatUkDateShort(lookup.date, lookup.todayUk)} (${lookup.date})`
-                    : `Last ${lookup.window}`}
-                </span>
-              </div>
+          <RecordVisit
+            item={{
+              kind: "journey",
+              fromCode: lookup.from.code,
+              fromName: lookup.from.name,
+              toCode: lookup.to.code,
+              toName: lookup.to.name,
+            }}
+          />
 
-              <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-4xl">
-                <Link
-                  href={`/station/${encodeURIComponent(lookup.from.code)}`}
-                  className="hover:text-[var(--rail-blue)]"
-                >
-                  {lookup.from.name}
-                </Link>{" "}
-                →{" "}
-                <Link
-                  href={`/station/${encodeURIComponent(lookup.to.code)}`}
-                  className="hover:text-[var(--rail-blue)]"
-                >
-                  {lookup.to.name}
-                </Link>
-              </h1>
-            </div>
+          {/* Clean Header & Controls */}
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+            <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
+              <Link
+                href={`/station/${encodeURIComponent(lookup.from.code)}`}
+                className="hover:opacity-75"
+              >
+                {lookup.from.name}
+              </Link>{" "}
+              →{" "}
+              <Link
+                href={`/station/${encodeURIComponent(lookup.to.code)}`}
+                className="hover:opacity-75"
+              >
+                {lookup.to.name}
+              </Link>
+            </h1>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Link
+                href={buildJourneyHref({
+                  from: lookup.to.code,
+                  to: lookup.from.code,
+                  date: lookup.mode === "day" ? lookup.date : undefined,
+                  window: lookup.mode === "window" ? lookup.window : undefined,
+                  dr: drOnly,
+                })}
+                aria-label="Reverse direction"
+                title="Reverse direction"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
+              >
+                <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+
               <PinButton
                 item={{
                   kind: "journey",
@@ -264,100 +252,6 @@ export default async function JourneyPage({
                   isDefault: true,
                 }}
               />
-
-              <Link
-                href={buildJourneyHref({
-                  from: lookup.to.code,
-                  to: lookup.from.code,
-                  date: lookup.mode === "day" ? lookup.date : undefined,
-                  window: lookup.mode === "window" ? lookup.window : undefined,
-                  dr: drOnly,
-                })}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
-              >
-                <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Reverse</span>
-              </Link>
-
-              {lookup.exactRouteSlug ? (
-                <Link
-                  href={`/route/${lookup.exactRouteSlug}?window=${lookup.window}${lookup.mode === "day" && lookup.date ? `&date=${encodeURIComponent(lookup.date)}` : ""}`}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--rail-blue)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
-                >
-                  <span>Route profile</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
-              ) : null}
-
-              {lookup.mode === "day" ? (
-                <div className="flex flex-wrap items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs">
-                  {WINDOWS.filter((w) => w.id !== "24h").map((w) => (
-                    <Link
-                      key={w.id}
-                      rel="nofollow"
-                      href={buildJourneyHref({
-                        from: lookup.from.code,
-                        to: lookup.to.code,
-                        window: w.id,
-                        dr: drOnly,
-                      })}
-                      className="rounded-[2px] px-2 py-1 font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                    >
-                      {w.label}
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-col items-start gap-1 sm:items-end">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      rel="nofollow"
-                      href={buildJourneyHref({
-                        from: lookup.from.code,
-                        to: lookup.to.code,
-                        date: lookup.todayUk,
-                        dr: drOnly,
-                      })}
-                      className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--rail-blue)]/40 bg-[var(--rail-blue-tint)] px-3 py-1 text-xs font-semibold text-[var(--rail-blue)] transition-colors hover:border-[var(--rail-blue)] sm:min-h-8"
-                    >
-                      Today
-                    </Link>
-                    <nav
-                      aria-label="Time window"
-                      className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
-                    >
-                      {WINDOWS.map((w) => {
-                        const active = w.id === lookup.window;
-                        return (
-                          <Link
-                            key={w.id}
-                            rel="nofollow"
-                            href={buildJourneyHref({
-                              from: lookup.from.code,
-                              to: lookup.to.code,
-                              window: w.id,
-                              dr: drOnly,
-                            })}
-                            aria-current={active ? "page" : undefined}
-                            className={
-                              active
-                                ? "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] bg-[var(--rail-blue)] px-2.5 py-1.5 text-xs font-semibold text-[var(--on-rail-blue)] sm:min-h-7 sm:px-3 sm:py-1"
-                                : "inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-[2px] px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-7 sm:px-3 sm:py-1"
-                            }
-                          >
-                            {w.label}
-                          </Link>
-                        );
-                      })}
-                    </nav>
-                  </div>
-                  {archiveCoverageNote ? (
-                    <p className="font-mono text-[11px] text-[var(--text-muted)]">
-                      {archiveCoverageNote}
-                    </p>
-                  ) : null}
-                </div>
-              )}
             </div>
           </div>
 

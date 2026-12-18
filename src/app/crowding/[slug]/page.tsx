@@ -5,6 +5,7 @@ import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorCrowdingExplorer } from "@/components/CorridorCrowdingExplorer";
 import { PinButton } from "@/components/PinButton";
+import { RecordVisit } from "@/components/RecordVisit";
 import {
   buildCorridorSlug,
   getCorridorCrowdingHistory,
@@ -66,35 +67,44 @@ export default async function CorridorCrowdingPage({
   const reverseSlug = buildCorridorSlug(live.to.name, live.from.name);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-            <Link href="/crowding" className="hover:text-[var(--text-primary)]">
-              Crowding
-            </Link>
-            <span>/</span>
-            <Link
-              href={`/station/${encodeURIComponent(live.from.code)}`}
-              className="crs-plate hover:border-[var(--rail-blue)]"
-            >
-              {live.from.crs ?? live.from.tiploc}
-            </Link>
-            <span>→</span>
-            <Link
-              href={`/station/${encodeURIComponent(live.to.code)}`}
-              className="crs-plate hover:border-[var(--rail-blue)]"
-            >
-              {live.to.crs ?? live.to.tiploc}
-            </Link>
-          </div>
+    <div className="mx-auto max-w-3xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <RecordVisit
+        item={{
+          kind: "journey",
+          fromCode: live.from.code,
+          fromName: live.from.name,
+          toCode: live.to.code,
+          toName: live.to.name,
+        }}
+      />
 
-          <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
-            {live.from.name} → {live.to.name} Crowding
-          </h1>
-        </div>
+      <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+          <Link
+            href={`/station/${encodeURIComponent(live.from.code)}`}
+            className="hover:opacity-75"
+          >
+            {live.from.name}
+          </Link>{" "}
+          →{" "}
+          <Link
+            href={`/station/${encodeURIComponent(live.to.code)}`}
+            className="hover:opacity-75"
+          >
+            {live.to.name}
+          </Link>
+        </h1>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Link
+            href={`/crowding/${reverseSlug}`}
+            aria-label="Reverse direction"
+            title="Reverse direction"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
+          >
+            <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+
           <PinButton
             item={{
               kind: "journey",
@@ -105,27 +115,21 @@ export default async function CorridorCrowdingPage({
               isDefault: true,
             }}
           />
-
-          <Link
-            href={`/crowding/${reverseSlug}`}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Reverse</span>
-          </Link>
-
-          <Link
-            href={`/journey?from=${encodeURIComponent(live.from.code)}&to=${encodeURIComponent(live.to.code)}`}
-            className="inline-flex min-h-10 items-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--rail-blue)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
-          >
-            Full day &amp; Delay Repay →
-          </Link>
         </div>
       </div>
 
       <CorridorCrowdingExplorer initialLive={live} initialHistory={history} />
 
       <AdSlot id="corridor-crowding-mid" placement="mid" />
+
+      <div className="border-t border-[var(--border-subtle)] pt-5 text-xs">
+        <Link
+          href={`/journey?from=${encodeURIComponent(live.from.code)}&to=${encodeURIComponent(live.to.code)}`}
+          className="text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
+        >
+          Timetable &amp; Delay Repay →
+        </Link>
+      </div>
     </div>
   );
 }

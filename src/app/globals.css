@@ -75,6 +75,16 @@
   --crowd-very-busy-tint-light: #faeaea;
   --crowd-very-busy-tint-dark: #311c1f;
 
+  /* Monochrome UK platform-screen train tokens */
+  --train-ink-light: #111317;
+  --train-ink-dark: #f2f0ea;
+  --train-empty-light: #ffffff;
+  --train-empty-dark: #15191f;
+  --train-track-light: #e9e6de;
+  --train-track-dark: #232a33;
+  --train-border-light: #181c22;
+  --train-border-dark: #c9cdd4;
+
   --bg-page: var(--bg-page-light);
   --bg-surface: var(--bg-surface-light);
   --bg-subtle: var(--bg-subtle-light);
@@ -100,6 +110,10 @@
   --crowd-busy-tint: var(--crowd-busy-tint-light);
   --crowd-very-busy: var(--crowd-very-busy-light);
   --crowd-very-busy-tint: var(--crowd-very-busy-tint-light);
+  --train-ink: var(--train-ink-light);
+  --train-empty: var(--train-empty-light);
+  --train-track: var(--train-track-light);
+  --train-border: var(--train-border-light);
   --scrollbar-track: #edeae1;
   --scrollbar-thumb: #b9b2a4;
 
@@ -129,6 +143,10 @@
     --crowd-busy-tint: var(--crowd-busy-tint-dark);
     --crowd-very-busy: var(--crowd-very-busy-dark);
     --crowd-very-busy-tint: var(--crowd-very-busy-tint-dark);
+    --train-ink: var(--train-ink-dark);
+    --train-empty: var(--train-empty-dark);
+    --train-track: var(--train-track-dark);
+    --train-border: var(--train-border-dark);
     --scrollbar-track: #171b21;
     --scrollbar-thumb: #3c4553;
   }
@@ -159,6 +177,10 @@
     --crowd-busy-tint: light-dark(var(--crowd-busy-tint-light), var(--crowd-busy-tint-dark));
     --crowd-very-busy: light-dark(var(--crowd-very-busy-light), var(--crowd-very-busy-dark));
     --crowd-very-busy-tint: light-dark(var(--crowd-very-busy-tint-light), var(--crowd-very-busy-tint-dark));
+    --train-ink: light-dark(var(--train-ink-light), var(--train-ink-dark));
+    --train-empty: light-dark(var(--train-empty-light), var(--train-empty-dark));
+    --train-track: light-dark(var(--train-track-light), var(--train-track-dark));
+    --train-border: light-dark(var(--train-border-light), var(--train-border-dark));
     --scrollbar-track: light-dark(#edeae1, #171b21);
     --scrollbar-thumb: light-dark(#b9b2a4, #3c4553);
   }

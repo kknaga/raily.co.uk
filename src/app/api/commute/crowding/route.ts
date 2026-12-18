@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { getCorridorLiveCrowding } from "@/lib/queries/crowding";
+import {
+  getCorridorLiveCrowding,
+  getStationLiveCrowding,
+} from "@/lib/queries/crowding";
 
 export const dynamic = "force-dynamic";
 
@@ -14,24 +17,35 @@ export async function GET(request: Request) {
     ? Math.max(1, Math.min(40, rawLimit))
     : 8;
 
-  if (!from || !to) {
+  if (!from) {
     return NextResponse.json(
-      { error: "Missing from or to query parameter" },
+      { error: "Missing from query parameter" },
       { status: 400 },
     );
   }
 
-  const data = await getCorridorLiveCrowding({
-    fromQuery: from,
-    toQuery: to,
-    date,
-    atTime,
-    limit,
-  });
+  const data = to
+    ? await getCorridorLiveCrowding({
+        fromQuery: from,
+        toQuery: to,
+        date,
+        atTime,
+        limit,
+      })
+    : await getStationLiveCrowding({
+        stationQuery: from,
+        date,
+        atTime,
+        limit,
+      });
 
   if (!data) {
     return NextResponse.json(
-      { error: "Could not resolve one or both stations" },
+      {
+        error: to
+          ? "Could not resolve one or both stations"
+          : "Could not resolve station",
+      },
       { status: 404 },
     );
   }

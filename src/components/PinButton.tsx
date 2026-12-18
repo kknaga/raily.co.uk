@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bookmark } from "lucide-react";
+import { Star } from "lucide-react";
 import {
   isRailItemSaved,
   SAVED_CHANGE_EVENT,
@@ -27,18 +27,15 @@ export function PinButton({ item }: { item: SavedRailItem }) {
     <button
       type="button"
       aria-pressed={saved}
+      aria-label={saved ? "Remove from saved lines" : "Save to home"}
+      title={saved ? "Saved" : "Save"}
       onClick={() => setSaved(toggleSavedRailItem(item))}
-      className={`inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8 ${
-        saved
-          ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)] text-[var(--rail-blue)]"
-          : "border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-      }`}
+      className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:h-8 sm:w-8"
     >
-      <Bookmark
-        className={`h-3.5 w-3.5 ${saved ? "fill-current" : ""}`}
+      <Star
+        className={`h-4 w-4 ${saved ? "fill-current text-[var(--text-primary)]" : ""}`}
         aria-hidden="true"
       />
-      <span>{saved ? "Pinned" : "Pin"}</span>
     </button>
   );
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AdSlot } from "@/components/AdSlot";
-import { AllCarriagesGrid, CrowdingPill } from "@/components/CarriageStrip";
+import { TrainSilhouette } from "@/components/CarriageStrip";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import {
   getCrowdingHubData,
@@ -21,79 +21,78 @@ export default async function CrowdingHubPage() {
   const { activePerCarriageTrains, operatorStats } = await getCrowdingHubData();
 
   return (
-    <div className="mx-auto max-w-5xl space-y-10 px-4 py-6 sm:px-6 sm:py-10">
-      <section className="space-y-2 border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
-          UK Train &amp; Carriage Crowding
+    <div className="mx-auto max-w-4xl space-y-10 px-4 py-6 sm:px-6 sm:py-10">
+      <section className="space-y-1.5 border-b border-[var(--border-subtle)] pb-5">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+          UK Train Crowding Coverage
         </h1>
-        <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-          Live carriage-by-carriage load sensors, whole-train crowding feeds,
-          and historical commuter patterns across Great Britain.
+        <p className="text-xs text-[var(--text-muted)]">
+          Live per-carriage sensors, whole-train load feeds, and operator coverage.
         </p>
       </section>
 
-      {/* Top Commuter Corridors */}
-      <section aria-label="Popular commuter corridors" className="space-y-3">
-        <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
-          Commuter Corridors
+      <section aria-label="Commuter corridors" className="space-y-3">
+        <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
+          Corridors
         </h2>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
           {SHOWCASE_CORRIDORS.map((c) => (
             <Link
               key={c.slug}
               href={`/crowding/${c.slug}`}
-              className="flex items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--rail-blue)]"
+              className="flex items-center justify-between gap-3 py-3 text-sm transition-opacity hover:opacity-75"
             >
-              <div className="min-w-0">
-                <p className="font-serif text-base font-semibold text-[var(--text-primary)]">
-                  {c.fromName} → {c.toName}
-                </p>
-                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  {c.tagline}
-                </p>
-              </div>
-              <span className="shrink-0 text-xs font-semibold text-[var(--rail-blue)]">
-                Open →
+              <span className="font-medium text-[var(--text-primary)]">
+                {c.fromName} → {c.toName}
+              </span>
+              <span className="shrink-0 text-xs text-[var(--text-muted)]">
+                {c.tagline}
               </span>
             </Link>
           ))}
         </div>
       </section>
 
-      {/* Live Per-Carriage Trains Right Now */}
       {activePerCarriageTrains.length > 0 ? (
         <section
           aria-label="Live trains with per-carriage telemetry"
           className="space-y-3"
         >
-          <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
-            Live Per-Carriage Readings Right Now
+          <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
+            Live Per-Carriage Trains Right Now
           </h2>
-          <div className="space-y-3">
+          <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
             {activePerCarriageTrains.map((t) => (
               <Link
                 key={t.rid}
                 href={`/train/${encodeURIComponent(t.rid)}`}
-                className="block space-y-2.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition-colors hover:border-[var(--rail-blue)]"
+                className="block space-y-2.5 py-4 transition-opacity hover:opacity-85"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
                     <OperatorLogo tocCode={t.tocCode} size="xs" />
-                    <span className="font-semibold text-[var(--text-primary)]">
+                    <span className="font-medium text-[var(--text-primary)]">
                       {t.originName} → {t.destName}
                     </span>
-                    <span className="text-xs text-[var(--text-muted)]">
-                      ({t.operatorShortName})
+                    <span className="text-[var(--text-muted)]">
+                      {t.operatorShortName}
                     </span>
                   </div>
-                  <CrowdingPill pct={t.liveLoadingPct} tier="live_coaches" />
+                  <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+                    {t.liveLoadingPct}%
+                  </span>
                 </div>
 
-                <AllCarriagesGrid coaches={t.coaches} compact />
+                <TrainSilhouette
+                  coaches={t.coaches}
+                  overallPct={t.liveLoadingPct}
+                  carriageCount={t.coachCount}
+                  size="sm"
+                />
 
                 {t.weighedAtName ? (
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Last weighed at {t.weighedAtName}
+                    Live · {t.weighedAtName}
                   </p>
                 ) : null}
               </Link>
@@ -104,10 +103,9 @@ export default async function CrowdingHubPage() {
 
       <AdSlot id="crowding-hub-mid" placement="mid" />
 
-      {/* Operator Telemetry Coverage */}
       <section aria-label="Operator crowding telemetry" className="space-y-3">
-        <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
-          Live Loading Coverage by Operator (Last 7 Days)
+        <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
+          Coverage by Operator (Last 7 Days)
         </h2>
         <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <div className="table-wrapper">
@@ -140,22 +138,14 @@ export default async function CrowdingHubPage() {
                     <td className="px-4 py-2.5">
                       <Link
                         href={`/operator/${op.tocCode}`}
-                        className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)]"
+                        className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)] hover:underline"
                       >
                         <OperatorLogo tocCode={op.tocCode} size="xs" />
                         <span>{op.name}</span>
                       </Link>
                     </td>
-                    <td className="px-4 py-2.5">
-                      <span
-                        className={`inline-flex rounded-[2px] border px-2 py-0.5 text-[11px] font-medium ${
-                          op.tier === "Per-carriage"
-                            ? "border-[var(--crowd-quiet)]/30 bg-[var(--crowd-quiet-tint)] text-[var(--crowd-quiet)]"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-muted)]"
-                        }`}
-                      >
-                        {op.tier}
-                      </span>
+                    <td className="px-4 py-2.5 text-[var(--text-muted)]">
+                      {op.tier}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-primary)]">
                       {op.stopsWithLoading7d.toLocaleString()}

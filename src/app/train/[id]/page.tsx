@@ -6,7 +6,7 @@ import {
   DelayRepayBadge,
   StatusBadge,
 } from "@/components/Badges";
-import { AllCarriagesGrid, CrowdingPill } from "@/components/CarriageStrip";
+import { TrainSilhouette } from "@/components/CarriageStrip";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { TrainStopsTable } from "@/components/ProfileTables";
@@ -441,28 +441,20 @@ export default async function TrainProfilePage({
       {latestRun.liveLoadingPct != null &&
       latestRun.status !== "completed" &&
       !latestRun.isCancelled ? (
-        <section className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <h2 className="font-serif text-lg font-semibold">
-                Live Passenger Crowding
-              </h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                Carriage loading reported by {operator.name}
-              </p>
-            </div>
-            <CrowdingPill
-              pct={latestRun.liveLoadingPct}
-              tier={
-                latestRun.liveLoadingCoaches.length > 0
-                  ? "live_coaches"
-                  : "live_train"
-              }
-            />
+        <section className="space-y-4 border-y border-[var(--border-subtle)] py-5">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="font-serif text-lg font-semibold">
+              Live Passenger Crowding
+            </h2>
+            <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+              {latestRun.liveLoadingPct}%
+            </span>
           </div>
-          {latestRun.liveLoadingCoaches.length > 0 ? (
-            <AllCarriagesGrid coaches={latestRun.liveLoadingCoaches} />
-          ) : null}
+          <TrainSilhouette
+            coaches={latestRun.liveLoadingCoaches}
+            overallPct={latestRun.liveLoadingPct}
+            carriageCount={latestRun.carriageCount}
+          />
         </section>
       ) : null}
 

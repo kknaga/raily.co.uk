@@ -4,6 +4,7 @@ import type { CoachMetaEntry } from "@/db/schema";
 import { cachedQuery } from "@/lib/cache";
 import { parseDarwinTime } from "@/lib/feeds/darwin-parser";
 import {
+  addCalendarDays,
   getTodayUkDateStr,
   isExcludedToc,
   resolveOperator,
@@ -87,6 +88,151 @@ export interface CorridorServiceCrowding {
   weighedAtAgoMin: number | null;
   coaches: CoachCrowdingPoint[];
   segmentStops: SegmentStopCrowding[];
+}
+
+export interface StationLiveCrowdingResult {
+  station: { code: string; tiploc: string; name: string; crs: string | null };
+  date: string;
+  todayUk: string;
+  atTime: string;
+  nowIso: string;
+  stationCrowding: StationCrowdingSnapshot;
+  services: CorridorServiceCrowding[];
+  hasPerCarriageTelemetry: boolean;
+  hasTrainTelemetry: boolean;
+}
+
+export interface RollupSlotRow {
+  toc_code: string;
+  slot_30m: number | string;
+  dow?: number | string | null;
+  route_id?: number | string | null;
+  coach_count?: number | string | null;
+  samples?: number | string | null;
+  sample_count?: number | string | null;
+  sum_pct?: number | string | null;
+  coach_labels?: unknown;
+  coach_sum_pct?: unknown;
+  coach_sample_cnt?: unknown;
+}
+
+export interface RollupSlotProfile {
+  avgPct: number;
+  labels: string[] | null;
+  coachAvg: number[] | null;
+}
+
+export function aggregateRollupSlotMap(
+  rows: RollupSlotRow[],
+  preferredDow?: number,
+): Map<string, RollupSlotProfile> {
+  const byKey = new Map<string, RollupSlotRow[]>();
+  for (const r of rows) {
+    const samples = Number(r.samples ?? r.sample_count ?? 0);
+    if (!Number.isFinite(samples) || samples <= 0) continue;
+    const key = `${r.toc_code}|${r.slot_30m}`;
+    const list = byKey.get(key) ?? [];
+    list.push(r);
+    byKey.set(key, list);
+  }
+
+  const computeFromGroup = (group: RollupSlotRow[]) => {
+    let totalSamples = 0;
+    let totalSum = 0;
+    const byCoachCount = new Map<
+      number,
+      { samples: number; labels: string[] | null; sums: number[]; cnts: number[] }
+    >();
+
+    for (const r of group) {
+      const samples = Number(r.samples ?? r.sample_count ?? 0);
+      const sumPct = Number(r.sum_pct ?? 0);
+      totalSamples += samples;
+      totalSum += sumPct;
+
+      const cc = Number(r.coach_count ?? 0);
+      const cSums = parsePgIntArray(r.coach_sum_pct);
+      const cCnts = parsePgIntArray(r.coach_sample_cnt);
+      const cLabels = parsePgTextArray(r.coach_labels);
+      if (
+        cc > 0 &&
+        cSums &&
+        cCnts &&
+        cSums.length === cc &&
+        cCnts.length === cc &&
+        cCnts.some((c) => c > 0)
+      ) {
+        let entry = byCoachCount.get(cc);
+        if (!entry) {
+          entry = {
+            samples: 0,
+            labels: cLabels && cLabels.length === cc ? cLabels : null,
+            sums: new Array<number>(cc).fill(0),
+            cnts: new Array<number>(cc).fill(0),
+          };
+          byCoachCount.set(cc, entry);
+        }
+        entry.samples += samples;
+        if (!entry.labels && cLabels && cLabels.length === cc) {
+          entry.labels = cLabels;
+        }
+        for (let i = 0; i < cc; i++) {
+          entry.sums[i] += cSums[i] ?? 0;
+          entry.cnts[i] += cCnts[i] ?? 0;
+        }
+      }
+    }
+
+    if (totalSamples <= 0) return null;
+
+    let bestCoachEntry: {
+      samples: number;
+      labels: string[] | null;
+      sums: number[];
+      cnts: number[];
+    } | null = null;
+    for (const entry of byCoachCount.values()) {
+      if (!bestCoachEntry || entry.samples > bestCoachEntry.samples) {
+        bestCoachEntry = entry;
+      }
+    }
+
+    const coachAvg = bestCoachEntry
+      ? bestCoachEntry.sums.map((s, idx) =>
+          bestCoachEntry.cnts[idx] > 0 ? Math.round(s / bestCoachEntry.cnts[idx]) : 0,
+        )
+      : null;
+
+    return {
+      avgPct: Math.round(totalSum / totalSamples),
+      labels: bestCoachEntry?.labels ?? null,
+      coachAvg,
+    };
+  };
+
+  const result = new Map<string, RollupSlotProfile>();
+  for (const [key, group] of byKey.entries()) {
+    const exactRows =
+      preferredDow != null
+        ? group.filter((r) => r.dow != null && Number(r.dow) === preferredDow)
+        : [];
+    const primary = exactRows.length > 0 ? computeFromGroup(exactRows) : null;
+    const fallback = computeFromGroup(group);
+    const chosen = primary ?? fallback;
+    if (!chosen) continue;
+    // If exact day has whole-train only while dowGroup has per-carriage data, preserve coachAvg
+    if (primary && !primary.coachAvg && fallback?.coachAvg) {
+      result.set(key, {
+        avgPct: primary.avgPct,
+        labels: fallback.labels,
+        coachAvg: fallback.coachAvg,
+      });
+    } else {
+      result.set(key, chosen);
+    }
+  }
+
+  return result;
 }
 
 export interface CorridorLiveCrowdingResult {
@@ -472,9 +618,18 @@ async function loadCorridorLiveCrowding(
   const targetInstant =
     parseDarwinTime(effectiveDate, effectiveAtTime) ?? now;
   const windowStart = new Date(targetInstant.getTime() - 5 * 60_000);
+  const windowEnd = new Date(targetInstant.getTime() + 24 * 60 * 60_000);
+  const prevDate = addCalendarDays(effectiveDate, -1);
+  const nextDate = addCalendarDays(effectiveDate, 1);
   const { dow, dowGroup, slot30m } = getUkSlotInfo(targetInstant);
+  const dowGroupDows =
+    dowGroup === "sat" ? [5] : dowGroup === "sun" ? [6] : [0, 1, 2, 3, 4];
+  const dowGroupSql = sql.join(
+    dowGroupDows.map((d) => sql`${d}`),
+    sql`, `,
+  );
 
-  const [routeRes, callsRes, originStation, destStation, rollupRes] =
+  const [routeRes, callsRes, originStation, destStation] =
     await Promise.all([
       db.execute(sql`
         SELECT slug
@@ -532,42 +687,36 @@ async function loadCorridorLiveCrowding(
           LEFT JOIN routes r ON r.id = sr.route_id
           WHERE s1.tiploc IN (${fromTiplocSql})
             AND s2.tiploc IN (${toTiplocSql})
-            AND s1.service_date = ${effectiveDate}
+            AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
             AND sr.toc_code NOT IN (${excludedTocs})
           ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
         )
         SELECT *
         FROM matched
         WHERE COALESCE(dep_actual, dep_scheduled) >= ${windowStart}
+          AND COALESCE(dep_actual, dep_scheduled) < ${windowEnd}
         ORDER BY COALESCE(dep_scheduled, dep_actual) ASC NULLS LAST
         LIMIT ${limit}
       `),
       getStationCrowdingSummary(fromCode, targetInstant),
       getStationCrowdingSummary(toCode, targetInstant),
-      db.execute(sql`
-        SELECT
-          toc_code,
-          slot_30m,
-          coach_count,
-          SUM(sample_count)::int AS samples,
-          SUM(sum_pct)::int AS sum_pct,
-          coach_labels,
-          coach_sum_pct,
-          coach_sample_cnt
-        FROM crowding_stop_rollups
-        WHERE tiploc IN (${fromTiplocSql})
-          AND dow = ${dow}
-          AND slot_30m BETWEEN ${Math.max(0, slot30m - 1)} AND ${Math.min(47, slot30m + 4)}
-        GROUP BY toc_code, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
-      `),
     ]);
 
   const rows = callsRes.rows as Array<Record<string, unknown>>;
   const rids = rows.map((r) => String(r.rid));
   const uids = Array.from(new Set(rows.map((r) => String(r.uid))));
+  const matchedRouteIds = Array.from(
+    new Set(
+      rows
+        .map((r) => (r.route_id != null ? Number(r.route_id) : null))
+        .filter((id): id is number => id != null && Number.isFinite(id)),
+    ),
+  );
+  const slotMin = Math.max(0, slot30m - 1);
+  const slotMax = Math.min(47, slot30m + 4);
 
-  // Fetch UID typical profiles and segment stops for matched trains
-  const [uidProfilesRes, segmentStopsRes] =
+  // Fetch UID typical profiles, slot rollups (route-scoped & station-wide), and segment stops
+  const [uidProfilesRes, rollupRes, segmentStopsRes] =
     rids.length > 0
       ? await Promise.all([
           db.execute(sql`
@@ -578,14 +727,31 @@ async function loadCorridorLiveCrowding(
               AND dow_group = ${dowGroup}
           `),
           db.execute(sql`
+            SELECT
+              toc_code,
+              dow,
+              route_id,
+              slot_30m,
+              coach_count,
+              SUM(sample_count)::int AS samples,
+              SUM(sum_pct)::int AS sum_pct,
+              coach_labels,
+              coach_sum_pct,
+              coach_sample_cnt
+            FROM crowding_stop_rollups
+            WHERE tiploc IN (${fromTiplocSql})
+              AND dow IN (${dowGroupSql})
+              AND slot_30m BETWEEN ${slotMin} AND ${slotMax}
+            GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
+          `),
+          db.execute(sql`
             SELECT rid, stop_seq, tiploc, COALESCE(scheduled_dep, scheduled_arr) AS sched_ts, loading_pct, typical_loading_pct
             FROM service_stops
             WHERE rid IN (${sql.join(rids.map((id) => sql`${id}`), sql`, `)})
-              AND service_date = ${effectiveDate}
             ORDER BY rid, stop_seq ASC
           `),
         ])
-      : [{ rows: [] }, { rows: [] }];
+      : [{ rows: [] }, { rows: [] }, { rows: [] }];
 
   const uidProfileMap = new Map<
     string,
@@ -599,28 +765,27 @@ async function loadCorridorLiveCrowding(
     });
   }
 
-  // Fallback slot rollup by TOC
-  const slotFallbackMap = new Map<
-    string,
-    { avgPct: number; labels: string[] | null; coachAvg: number[] | null }
-  >();
-  for (const r of rollupRes.rows as Array<Record<string, unknown>>) {
-    const samples = Number(r.samples ?? 0);
-    if (samples <= 0) continue;
-    const key = `${r.toc_code}|${r.slot_30m}`;
-    const cSums = parsePgIntArray(r.coach_sum_pct);
-    const cCnts = parsePgIntArray(r.coach_sample_cnt);
-    const cLabels = parsePgTextArray(r.coach_labels);
-    const coachAvg =
-      cSums && cCnts && cSums.length === cCnts.length
-        ? cSums.map((s, idx) => (cCnts[idx] > 0 ? Math.round(s / cCnts[idx]) : 0))
-        : null;
-    if (!slotFallbackMap.has(key)) {
-      slotFallbackMap.set(key, {
-        avgPct: Math.round(Number(r.sum_pct) / samples),
-        labels: cLabels,
-        coachAvg,
+  const rollupRows = rollupRes.rows as unknown as RollupSlotRow[];
+  const matchedRouteSet = new Set(matchedRouteIds);
+  const routeScopedRows =
+    matchedRouteSet.size > 0
+      ? rollupRows.filter(
+          (r) => r.route_id != null && matchedRouteSet.has(Number(r.route_id)),
+        )
+      : [];
+  const routeSlotMap = aggregateRollupSlotMap(routeScopedRows, dow);
+  const stationSlotMap = aggregateRollupSlotMap(rollupRows, dow);
+  const slotFallbackMap = new Map<string, RollupSlotProfile>(stationSlotMap);
+  for (const [k, v] of routeSlotMap.entries()) {
+    const stationVal = stationSlotMap.get(k);
+    if (!v.coachAvg && stationVal?.coachAvg) {
+      slotFallbackMap.set(k, {
+        avgPct: v.avgPct,
+        labels: stationVal.labels,
+        coachAvg: stationVal.coachAvg,
       });
+    } else {
+      slotFallbackMap.set(k, v);
     }
   }
 
@@ -637,160 +802,12 @@ async function loadCorridorLiveCrowding(
 
   const services: CorridorServiceCrowding[] = rows.map((row) => {
     const rid = String(row.rid);
-    const uid = String(row.uid);
-    const tocCode = String(row.toc_code ?? "UNK");
-    const op = resolveOperator(tocCode);
     const depSched = row.dep_scheduled
       ? new Date(String(row.dep_scheduled))
       : null;
-    const depActual = row.dep_actual ? new Date(String(row.dep_actual)) : null;
-    const arrSched = row.arr_scheduled
-      ? new Date(String(row.arr_scheduled))
-      : null;
-    const arrActual = row.arr_actual ? new Date(String(row.arr_actual)) : null;
-    const isCancelled = Boolean(
-      row.run_cancelled || row.dep_cancelled || row.arr_cancelled,
-    );
-
-    const coachMeta = Array.isArray(row.coach_meta)
-      ? (row.coach_meta as CoachMetaEntry[])
-      : [];
-    const metaByCoach = new Map<string, CoachMetaEntry>();
-    for (const m of coachMeta) {
-      if (m.coachNumber) metaByCoach.set(m.coachNumber.toUpperCase(), m);
-    }
-
-    const fromLabels = parsePgTextArray(row.from_coach_labels);
-    const fromLoads = parsePgIntArray(row.from_coach_loadings);
-    const runLiveCoaches = Array.isArray(row.live_loading_coaches)
-      ? (row.live_loading_coaches as Array<{ coachNumber: string; loadingPct: number }>)
-      : null;
-    const liveUpdatedAt = row.live_loading_updated_at
-      ? new Date(String(row.live_loading_updated_at))
-      : null;
-    const liveAgeMin =
-      liveUpdatedAt != null
-        ? Math.max(0, Math.round((now.getTime() - liveUpdatedAt.getTime()) / 60_000))
-        : null;
-    const isLiveFresh = liveAgeMin != null && liveAgeMin <= 30;
-
-    // Typical profile lookup
-    const uidProf = uidProfileMap.get(uid);
+    const tocCode = String(row.toc_code ?? "UNK");
     const depSlot = depSched ? getUkSlotInfo(depSched).slot30m : slot30m;
-    const slotFallback = slotFallbackMap.get(`${tocCode}|${depSlot}`);
-    const typicalLabels = uidProf?.labels ?? slotFallback?.labels ?? null;
-    const typicalCoaches = uidProf?.coachAvg ?? slotFallback?.coachAvg ?? null;
-    const typicalOverallPct =
-      uidProf?.avgPct ??
-      slotFallback?.avgPct ??
-      (row.from_typical_pct != null ? Number(row.from_typical_pct) : null) ??
-      (row.run_typical_pct != null ? Number(row.run_typical_pct) : null);
-
-    let crowdingTier: CrowdingTier = "formation_only";
-    let overallPct: number | null = null;
-    let weighedAtName: string | null = null;
-    let weighedAtAgoMin: number | null = null;
-    let coaches: CoachCrowdingPoint[] = [];
-
-    if (fromLoads && fromLoads.length > 0 && !isCancelled) {
-      crowdingTier = "live_coaches";
-      hasPerCarriageTelemetry = true;
-      coaches = fromLoads.map((pct, i) => {
-        const label = fromLabels?.[i] ?? String(i + 1);
-        const meta = metaByCoach.get(label.toUpperCase());
-        return {
-          coachNumber: label,
-          loadingPct: pct,
-          typicalPct: typicalCoaches?.[i] ?? null,
-          coachClass: meta?.coachClass ?? null,
-          toiletType: meta?.toiletType ?? null,
-          toiletStatus: meta?.toiletStatus ?? null,
-        };
-      });
-      overallPct =
-        row.from_loading_pct != null
-          ? Number(row.from_loading_pct)
-          : Math.round(
-              fromLoads.reduce((a, b) => a + b, 0) / fromLoads.length,
-            );
-      weighedAtName = fromResolved.name;
-    } else if (
-      runLiveCoaches &&
-      runLiveCoaches.length > 0 &&
-      isLiveFresh &&
-      !isCancelled
-    ) {
-      crowdingTier = "live_coaches";
-      hasPerCarriageTelemetry = true;
-      coaches = runLiveCoaches.map((c, i) => {
-        const meta = metaByCoach.get(c.coachNumber.toUpperCase());
-        return {
-          coachNumber: c.coachNumber,
-          loadingPct: c.loadingPct,
-          typicalPct: typicalCoaches?.[i] ?? null,
-          coachClass: meta?.coachClass ?? null,
-          toiletType: meta?.toiletType ?? null,
-          toiletStatus: meta?.toiletStatus ?? null,
-        };
-      });
-      overallPct =
-        row.live_loading_pct != null
-          ? Number(row.live_loading_pct)
-          : Math.round(
-              runLiveCoaches.reduce((a, c) => a + c.loadingPct, 0) /
-                runLiveCoaches.length,
-            );
-      weighedAtName = row.live_loading_tiploc
-        ? resolveStation(String(row.live_loading_tiploc)).name
-        : null;
-      weighedAtAgoMin = liveAgeMin;
-    } else if (
-      row.from_loading_pct != null &&
-      !isCancelled
-    ) {
-      crowdingTier = "live_train";
-      hasTrainTelemetry = true;
-      overallPct = Number(row.from_loading_pct);
-      weighedAtName = fromResolved.name;
-    } else if (
-      row.live_loading_pct != null &&
-      isLiveFresh &&
-      !isCancelled
-    ) {
-      crowdingTier = "live_train";
-      hasTrainTelemetry = true;
-      overallPct = Number(row.live_loading_pct);
-      weighedAtName = row.live_loading_tiploc
-        ? resolveStation(String(row.live_loading_tiploc)).name
-        : null;
-      weighedAtAgoMin = liveAgeMin;
-    } else if (typicalCoaches && typicalCoaches.length > 0) {
-      crowdingTier = "typical_coaches";
-      hasPerCarriageTelemetry = true;
-      coaches = typicalCoaches.map((pct, i) => {
-        const label = typicalLabels?.[i] ?? String(i + 1);
-        const meta = metaByCoach.get(label.toUpperCase());
-        return {
-          coachNumber: label,
-          loadingPct: pct,
-          typicalPct: pct,
-          coachClass: meta?.coachClass ?? null,
-          toiletType: meta?.toiletType ?? null,
-          toiletStatus: meta?.toiletStatus ?? null,
-        };
-      });
-      overallPct =
-        typicalOverallPct ??
-        Math.round(
-          typicalCoaches.reduce((a, b) => a + b, 0) / typicalCoaches.length,
-        );
-    } else if (typicalOverallPct != null) {
-      crowdingTier = "typical_train";
-      hasTrainTelemetry = true;
-      overallPct = typicalOverallPct;
-    } else if (originStation.livePct != null || originStation.typicalNowPct != null) {
-      crowdingTier = "station_fallback";
-    }
+    const slotFallback = slotFallbackMap.get(`${tocCode}|${depSlot}`) ?? null;
 
     const fromSeq = Number(row.from_seq ?? 0);
     const toSeq = Number(row.to_seq ?? 999);
@@ -815,46 +832,19 @@ async function loadCorridorLiveCrowding(
         };
       });
 
-    const originTiploc = String(row.origin_tiploc ?? "");
-    const destTiploc = String(row.dest_tiploc ?? "");
-    const carriageCount =
-      row.carriage_count != null
-        ? Number(row.carriage_count)
-        : coaches.length > 0
-          ? coaches.length
-          : null;
-
-    return {
-      rid,
-      uid,
-      headcode: row.headcode ? String(row.headcode) : null,
-      serviceDate: String(row.service_date),
-      tocCode,
-      operatorName: op.name,
-      operatorShortName: op.shortName,
-      trainClass: row.train_class ? String(row.train_class) : null,
-      carriageCount,
-      totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
-      isShortFormed: false,
-      usualCarriages: null,
-      scheduledDeparture: depSched ? depSched.toISOString() : null,
-      actualDeparture: depActual ? depActual.toISOString() : null,
-      scheduledArrival: arrSched ? arrSched.toISOString() : null,
-      actualArrival: arrActual ? arrActual.toISOString() : null,
-      depPlatform: row.dep_platform ? String(row.dep_platform) : null,
-      depDelayMin: row.delay_dep_min != null ? Number(row.delay_dep_min) : null,
-      isCancelled,
-      status: String(row.status ?? "scheduled"),
-      trainOriginName: displayStationName(originTiploc, row.route_origin_name),
-      trainDestName: displayStationName(destTiploc, row.route_dest_name),
-      crowdingTier,
-      overallPct,
-      typicalOverallPct,
-      weighedAtName,
-      weighedAtAgoMin,
-      coaches,
+    const entry = buildServiceCrowdingEntry({
+      row,
+      now,
+      originName: fromResolved.name,
+      uidProfile: uidProfileMap.get(String(row.uid)) ?? null,
+      slotFallback,
+      stationHasCrowding:
+        originStation.livePct != null || originStation.typicalNowPct != null,
       segmentStops,
-    };
+    });
+    if (entry.coaches.length > 0) hasPerCarriageTelemetry = true;
+    else if (entry.overallPct != null) hasTrainTelemetry = true;
+    return entry;
   });
 
   const routeSlug = (routeRes.rows[0] as { slug?: string } | undefined)?.slug ?? null;
@@ -880,6 +870,447 @@ async function loadCorridorLiveCrowding(
     routeSlug,
     originStation,
     destStation,
+    services,
+    hasPerCarriageTelemetry,
+    hasTrainTelemetry,
+  };
+}
+
+function buildServiceCrowdingEntry({
+  row,
+  now,
+  originName,
+  uidProfile,
+  slotFallback,
+  stationHasCrowding,
+  segmentStops,
+}: {
+  row: Record<string, unknown>;
+  now: Date;
+  originName: string;
+  uidProfile: { avgPct: number | null; labels: string[] | null; coachAvg: number[] | null } | null;
+  slotFallback: RollupSlotProfile | null;
+  stationHasCrowding: boolean;
+  segmentStops: SegmentStopCrowding[];
+}): CorridorServiceCrowding {
+  const rid = String(row.rid);
+  const uid = String(row.uid);
+  const tocCode = String(row.toc_code ?? "UNK");
+  const op = resolveOperator(tocCode);
+  const depSched = row.dep_scheduled
+    ? new Date(String(row.dep_scheduled))
+    : null;
+  const depActual = row.dep_actual ? new Date(String(row.dep_actual)) : null;
+  const arrSched = row.arr_scheduled
+    ? new Date(String(row.arr_scheduled))
+    : null;
+  const arrActual = row.arr_actual ? new Date(String(row.arr_actual)) : null;
+  const isCancelled = Boolean(
+    row.run_cancelled || row.dep_cancelled || row.arr_cancelled,
+  );
+
+  const coachMeta = Array.isArray(row.coach_meta)
+    ? (row.coach_meta as CoachMetaEntry[])
+    : [];
+  const metaByCoach = new Map<string, CoachMetaEntry>();
+  for (const m of coachMeta) {
+    if (m.coachNumber) metaByCoach.set(m.coachNumber.toUpperCase(), m);
+  }
+
+  const fromLabels = parsePgTextArray(row.from_coach_labels);
+  const fromLoads = parsePgIntArray(row.from_coach_loadings);
+  const runLiveCoaches = Array.isArray(row.live_loading_coaches)
+    ? (row.live_loading_coaches as Array<{ coachNumber: string; loadingPct: number }>)
+    : null;
+  const liveUpdatedAt = row.live_loading_updated_at
+    ? new Date(String(row.live_loading_updated_at))
+    : null;
+  const liveAgeMin =
+    liveUpdatedAt != null
+      ? Math.max(0, Math.round((now.getTime() - liveUpdatedAt.getTime()) / 60_000))
+      : null;
+  const isLiveFresh = liveAgeMin != null && liveAgeMin <= 30;
+
+  const typicalLabels = uidProfile?.labels ?? slotFallback?.labels ?? null;
+  const typicalCoaches = uidProfile?.coachAvg ?? slotFallback?.coachAvg ?? null;
+  const typicalOverallPct =
+    uidProfile?.avgPct ??
+    slotFallback?.avgPct ??
+    (row.from_typical_pct != null ? Number(row.from_typical_pct) : null) ??
+    (row.run_typical_pct != null ? Number(row.run_typical_pct) : null);
+
+  let crowdingTier: CrowdingTier = "formation_only";
+  let overallPct: number | null = null;
+  let weighedAtName: string | null = null;
+  let weighedAtAgoMin: number | null = null;
+  let coaches: CoachCrowdingPoint[] = [];
+
+  if (fromLoads && fromLoads.length > 0 && !isCancelled) {
+    crowdingTier = "live_coaches";
+    coaches = fromLoads.map((pct, i) => {
+      const label = fromLabels?.[i] ?? String(i + 1);
+      const meta = metaByCoach.get(label.toUpperCase());
+      return {
+        coachNumber: label,
+        loadingPct: pct,
+        typicalPct: typicalCoaches?.[i] ?? null,
+        coachClass: meta?.coachClass ?? null,
+        toiletType: meta?.toiletType ?? null,
+        toiletStatus: meta?.toiletStatus ?? null,
+      };
+    });
+    overallPct =
+      row.from_loading_pct != null
+        ? Number(row.from_loading_pct)
+        : Math.round(fromLoads.reduce((a, b) => a + b, 0) / fromLoads.length);
+    weighedAtName = originName;
+  } else if (
+    runLiveCoaches &&
+    runLiveCoaches.length > 0 &&
+    isLiveFresh &&
+    !isCancelled
+  ) {
+    crowdingTier = "live_coaches";
+    coaches = runLiveCoaches.map((c, i) => {
+      const meta = metaByCoach.get(c.coachNumber.toUpperCase());
+      return {
+        coachNumber: c.coachNumber,
+        loadingPct: c.loadingPct,
+        typicalPct: typicalCoaches?.[i] ?? null,
+        coachClass: meta?.coachClass ?? null,
+        toiletType: meta?.toiletType ?? null,
+        toiletStatus: meta?.toiletStatus ?? null,
+      };
+    });
+    overallPct =
+      row.live_loading_pct != null
+        ? Number(row.live_loading_pct)
+        : Math.round(
+            runLiveCoaches.reduce((a, c) => a + c.loadingPct, 0) /
+              runLiveCoaches.length,
+          );
+    weighedAtName = row.live_loading_tiploc
+      ? resolveStation(String(row.live_loading_tiploc)).name
+      : null;
+    weighedAtAgoMin = liveAgeMin;
+  } else if (row.from_loading_pct != null && !isCancelled) {
+    crowdingTier = "live_train";
+    overallPct = Number(row.from_loading_pct);
+    weighedAtName = originName;
+  } else if (row.live_loading_pct != null && isLiveFresh && !isCancelled) {
+    crowdingTier = "live_train";
+    overallPct = Number(row.live_loading_pct);
+    weighedAtName = row.live_loading_tiploc
+      ? resolveStation(String(row.live_loading_tiploc)).name
+      : null;
+    weighedAtAgoMin = liveAgeMin;
+  } else if (typicalCoaches && typicalCoaches.length > 0) {
+    crowdingTier = "typical_coaches";
+    coaches = typicalCoaches.map((pct, i) => {
+      const label = typicalLabels?.[i] ?? String(i + 1);
+      const meta = metaByCoach.get(label.toUpperCase());
+      return {
+        coachNumber: label,
+        loadingPct: pct,
+        typicalPct: pct,
+        coachClass: meta?.coachClass ?? null,
+        toiletType: meta?.toiletType ?? null,
+        toiletStatus: meta?.toiletStatus ?? null,
+      };
+    });
+    overallPct =
+      typicalOverallPct ??
+      Math.round(typicalCoaches.reduce((a, b) => a + b, 0) / typicalCoaches.length);
+  } else if (typicalOverallPct != null) {
+    crowdingTier = "typical_train";
+    overallPct = typicalOverallPct;
+  } else if (stationHasCrowding) {
+    crowdingTier = "station_fallback";
+  }
+
+  const originTiploc = String(row.origin_tiploc ?? "");
+  const destTiploc = String(row.dest_tiploc ?? "");
+  const carriageCount =
+    row.carriage_count != null
+      ? Number(row.carriage_count)
+      : coaches.length > 0
+        ? coaches.length
+        : null;
+
+  return {
+    rid,
+    uid,
+    headcode: row.headcode ? String(row.headcode) : null,
+    serviceDate: String(row.service_date),
+    tocCode,
+    operatorName: op.name,
+    operatorShortName: op.shortName,
+    trainClass: row.train_class ? String(row.train_class) : null,
+    carriageCount,
+    totalSeats: row.total_seats != null ? Number(row.total_seats) : null,
+    isShortFormed: false,
+    usualCarriages: null,
+    scheduledDeparture: depSched ? depSched.toISOString() : null,
+    actualDeparture: depActual ? depActual.toISOString() : null,
+    scheduledArrival: arrSched ? arrSched.toISOString() : null,
+    actualArrival: arrActual ? arrActual.toISOString() : null,
+    depPlatform: row.dep_platform ? String(row.dep_platform) : null,
+    depDelayMin: row.delay_dep_min != null ? Number(row.delay_dep_min) : null,
+    isCancelled,
+    status: String(row.status ?? "scheduled"),
+    trainOriginName: displayStationName(originTiploc, row.route_origin_name),
+    trainDestName: displayStationName(destTiploc, row.route_dest_name),
+    crowdingTier,
+    overallPct,
+    typicalOverallPct,
+    weighedAtName,
+    weighedAtAgoMin,
+    coaches,
+    segmentStops,
+  };
+}
+
+export async function getStationLiveCrowding({
+  stationQuery,
+  date,
+  atTime,
+  limit = 16,
+}: {
+  stationQuery: string;
+  date?: string | null;
+  atTime?: string | null;
+  limit?: number;
+}): Promise<StationLiveCrowdingResult | null> {
+  const stResolved = resolveStationFromQuery(stationQuery);
+  if (!stResolved) return null;
+
+  const code = stResolved.crs ?? stResolved.tiploc;
+  const now = new Date();
+  const todayUk = getTodayUkDateStr(now);
+  const effectiveDate =
+    date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : todayUk;
+  const effectiveAtTime =
+    atTime && /^\d{2}:\d{2}$/.test(atTime.trim())
+      ? atTime.trim()
+      : effectiveDate === todayUk
+        ? getUkNowHm(now)
+        : "07:30";
+
+  const cacheKey = `station:live:${code}:${effectiveDate}:${effectiveAtTime}:${limit}`;
+  return cachedQuery(
+    cacheKey,
+    () =>
+      loadStationLiveCrowding(
+        stResolved,
+        code,
+        effectiveDate,
+        todayUk,
+        effectiveAtTime,
+        limit,
+        now,
+      ),
+    { ttlSec: 20, swrSec: 40 },
+  );
+}
+
+async function loadStationLiveCrowding(
+  stResolved: NonNullable<ReturnType<typeof resolveStationFromQuery>>,
+  code: string,
+  effectiveDate: string,
+  todayUk: string,
+  effectiveAtTime: string,
+  limit: number,
+  now: Date,
+): Promise<StationLiveCrowdingResult> {
+  const tiplocs = getTiplocsForStationCode(code);
+  const tiplocSql = sql.join(
+    tiplocs.map((t) => sql`${t}`),
+    sql`, `,
+  );
+  const excludedTocs = sqlExcludedTocs();
+  const targetInstant =
+    parseDarwinTime(effectiveDate, effectiveAtTime) ?? now;
+  const windowStart = new Date(targetInstant.getTime() - 5 * 60_000);
+  const windowEnd = new Date(targetInstant.getTime() + 24 * 60 * 60_000);
+  const prevDate = addCalendarDays(effectiveDate, -1);
+  const nextDate = addCalendarDays(effectiveDate, 1);
+  const { dow, dowGroup, slot30m } = getUkSlotInfo(targetInstant);
+  const dowGroupDows =
+    dowGroup === "sat" ? [5] : dowGroup === "sun" ? [6] : [0, 1, 2, 3, 4];
+  const dowGroupSql = sql.join(
+    dowGroupDows.map((d) => sql`${d}`),
+    sql`, `,
+  );
+
+  const [callsRes, stationCrowding] = await Promise.all([
+    db.execute(sql`
+      WITH matched AS (
+        SELECT DISTINCT ON (sr.rid)
+          sr.rid,
+          sr.uid,
+          sr.headcode,
+          sr.service_date,
+          sr.toc_code,
+          sr.route_id,
+          sr.origin_tiploc,
+          sr.dest_tiploc,
+          sr.train_class,
+          sr.carriage_count,
+          sr.total_seats,
+          sr.coach_meta,
+          sr.status,
+          sr.is_cancelled AS run_cancelled,
+          sr.live_loading_pct,
+          sr.live_loading_coaches,
+          sr.live_loading_tiploc,
+          sr.live_loading_updated_at,
+          sr.typical_loading_pct AS run_typical_pct,
+          r.origin_name AS route_origin_name,
+          r.dest_name AS route_dest_name,
+          COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_scheduled,
+          COALESCE(s1.actual_dep, s1.actual_arr) AS dep_actual,
+          s1.platform AS dep_platform,
+          s1.delay_dep_min,
+          s1.is_cancelled AS dep_cancelled,
+          s1.loading_pct AS from_loading_pct,
+          s1.coach_labels AS from_coach_labels,
+          s1.coach_loadings AS from_coach_loadings,
+          s1.typical_loading_pct AS from_typical_pct,
+          NULL::timestamptz AS arr_scheduled,
+          NULL::timestamptz AS arr_actual,
+          false AS arr_cancelled
+        FROM service_stops s1
+        INNER JOIN service_runs sr ON sr.rid = s1.rid
+        LEFT JOIN routes r ON r.id = sr.route_id
+        WHERE s1.tiploc IN (${tiplocSql})
+          AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
+          AND s1.stop_type <> 'DT'
+          AND sr.toc_code NOT IN (${excludedTocs})
+        ORDER BY sr.rid, s1.stop_seq ASC
+      )
+      SELECT *
+      FROM matched
+      WHERE COALESCE(dep_actual, dep_scheduled) >= ${windowStart}
+        AND COALESCE(dep_actual, dep_scheduled) < ${windowEnd}
+      ORDER BY COALESCE(dep_scheduled, dep_actual) ASC NULLS LAST
+      LIMIT ${limit}
+    `),
+    getStationCrowdingSummary(code, targetInstant),
+  ]);
+
+  const rows = callsRes.rows as Array<Record<string, unknown>>;
+  const uids = Array.from(new Set(rows.map((r) => String(r.uid))));
+  const slotMin = Math.max(0, slot30m - 1);
+  const slotMax = Math.min(47, slot30m + 4);
+
+  const [uidProfilesRes, rollupRes] =
+    rows.length > 0
+      ? await Promise.all([
+          db.execute(sql`
+            SELECT uid, tiploc, avg_pct, coach_labels, coach_avg_pct
+            FROM crowding_uid_profiles
+            WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
+              AND tiploc IN (${tiplocSql})
+              AND dow_group = ${dowGroup}
+          `),
+          db.execute(sql`
+            SELECT
+              toc_code,
+              dow,
+              route_id,
+              slot_30m,
+              coach_count,
+              SUM(sample_count)::int AS samples,
+              SUM(sum_pct)::int AS sum_pct,
+              coach_labels,
+              coach_sum_pct,
+              coach_sample_cnt
+            FROM crowding_stop_rollups
+            WHERE tiploc IN (${tiplocSql})
+              AND dow IN (${dowGroupSql})
+              AND slot_30m BETWEEN ${slotMin} AND ${slotMax}
+            GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
+          `),
+        ])
+      : [{ rows: [] }, { rows: [] }];
+
+  const uidProfileMap = new Map<
+    string,
+    { avgPct: number | null; labels: string[] | null; coachAvg: number[] | null }
+  >();
+  for (const r of uidProfilesRes.rows as Array<Record<string, unknown>>) {
+    uidProfileMap.set(String(r.uid), {
+      avgPct: r.avg_pct != null ? Number(r.avg_pct) : null,
+      labels: parsePgTextArray(r.coach_labels),
+      coachAvg: parsePgIntArray(r.coach_avg_pct),
+    });
+  }
+
+  const rollupRows = rollupRes.rows as unknown as RollupSlotRow[];
+  const stationSlotMap = aggregateRollupSlotMap(rollupRows, dow);
+  const rowsByRoute = new Map<number, RollupSlotRow[]>();
+  for (const r of rollupRows) {
+    if (r.route_id == null) continue;
+    const ridNum = Number(r.route_id);
+    const list = rowsByRoute.get(ridNum) ?? [];
+    list.push(r);
+    rowsByRoute.set(ridNum, list);
+  }
+  const routeSlotMaps = new Map<number, Map<string, RollupSlotProfile>>();
+  for (const [ridNum, list] of rowsByRoute.entries()) {
+    routeSlotMaps.set(ridNum, aggregateRollupSlotMap(list, dow));
+  }
+
+  let hasPerCarriageTelemetry = false;
+  let hasTrainTelemetry = false;
+
+  const services: CorridorServiceCrowding[] = rows.map((row) => {
+    const depSched = row.dep_scheduled
+      ? new Date(String(row.dep_scheduled))
+      : null;
+    const tocCode = String(row.toc_code ?? "UNK");
+    const depSlot = depSched ? getUkSlotInfo(depSched).slot30m : slot30m;
+    const key = `${tocCode}|${depSlot}`;
+    const routeIdNum = row.route_id != null ? Number(row.route_id) : null;
+    const routeVal =
+      routeIdNum != null ? routeSlotMaps.get(routeIdNum)?.get(key) ?? null : null;
+    const stationVal = stationSlotMap.get(key) ?? null;
+    const slotFallback =
+      routeVal && !routeVal.coachAvg && stationVal?.coachAvg
+        ? {
+            avgPct: routeVal.avgPct,
+            labels: stationVal.labels,
+            coachAvg: stationVal.coachAvg,
+          }
+        : routeVal ?? stationVal;
+
+    const entry = buildServiceCrowdingEntry({
+      row,
+      now,
+      originName: stResolved.name,
+      uidProfile: uidProfileMap.get(String(row.uid)) ?? null,
+      slotFallback,
+      stationHasCrowding:
+        stationCrowding.livePct != null || stationCrowding.typicalNowPct != null,
+      segmentStops: [],
+    });
+    if (entry.coaches.length > 0) hasPerCarriageTelemetry = true;
+    else if (entry.overallPct != null) hasTrainTelemetry = true;
+    return entry;
+  });
+
+  return {
+    station: {
+      code,
+      tiploc: stResolved.tiploc,
+      name: stResolved.name,
+      crs: stResolved.crs,
+    },
+    date: effectiveDate,
+    todayUk,
+    atTime: effectiveAtTime,
+    nowIso: now.toISOString(),
+    stationCrowding,
     services,
     hasPerCarriageTelemetry,
     hasTrainTelemetry,
