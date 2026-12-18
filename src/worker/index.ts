@@ -2,7 +2,8 @@ import "dotenv/config";
 import fs from "node:fs";
 import readline from "node:readline";
 import { Kafka, logLevel, type Consumer } from "kafkajs";
-import { closeDb } from "@/db";
+import { sql } from "drizzle-orm";
+import { closeDb, db } from "@/db";
 import {
   createLandingZoneClient,
   resolveLandingZoneConfigFromEnv,
@@ -346,10 +347,28 @@ async function run(): Promise<void> {
       console.error("[worker] Retention prune error:", err);
     }
     try {
-      const statsRes = await refreshNetworkCrowdingStats();
-      console.log(
-        `[worker] Refreshed network crowding snapshots in ${(statsRes.elapsedMs / 1000).toFixed(1)}s (${statsRes.macroRows} macro rows).`,
-      );
+      const freshRes = await db.execute(sql`
+        SELECT COUNT(*)::int AS cnt, MAX(updated_at) AS last_updated
+        FROM crowding_network_snapshots
+      `);
+      const freshRow = freshRes.rows[0] as
+        | { cnt?: number; last_updated?: Date | string | null }
+        | undefined;
+      const cnt = Number(freshRow?.cnt ?? 0);
+      const lastUpdatedMs = freshRow?.last_updated
+        ? new Date(freshRow.last_updated).getTime()
+        : 0;
+      const ageMs = lastUpdatedMs > 0 ? Date.now() - lastUpdatedMs : Infinity;
+      if (cnt >= 4 && ageMs < 5 * 60 * 60 * 1000) {
+        console.log(
+          `[worker] Network crowding snapshots fresh (${Math.round(ageMs / 60_000)}m old); skipping refresh.`,
+        );
+      } else {
+        const statsRes = await refreshNetworkCrowdingStats();
+        console.log(
+          `[worker] Refreshed network crowding snapshots in ${(statsRes.elapsedMs / 1000).toFixed(1)}s (${statsRes.macroRows} macro rows).`,
+        );
+      }
     } catch (err) {
       console.error("[worker] Network stats snapshot error:", err);
     }

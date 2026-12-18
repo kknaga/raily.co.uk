@@ -64,32 +64,15 @@ export interface DropCubeRow {
   samples: number;
 }
 
-function parseIntArr(val: unknown): number[] | null {
-  if (Array.isArray(val)) return val.map(Number);
-  if (typeof val === "string" && val.startsWith("{") && val.endsWith("}")) {
-    const inner = val.slice(1, -1);
-    if (!inner) return [];
-    return inner.split(",").map((s) => Number.parseInt(s, 10));
-  }
-  return null;
-}
-
-function parseStrArr(val: unknown): string[] | null {
-  if (Array.isArray(val)) return val.map(String);
-  if (typeof val === "string" && val.startsWith("{") && val.endsWith("}")) {
-    const inner = val.slice(1, -1);
-    if (!inner) return [];
-    return inner.split(",").map((s) => s.replace(/^"|"$/g, ""));
-  }
-  return null;
-}
-
-function slotToBand(slot: number): string {
-  if (slot >= 14 && slot <= 19) return "am_peak";
-  if (slot >= 20 && slot <= 31) return "midday";
-  if (slot >= 32 && slot <= 37) return "pm_peak";
-  if (slot >= 38) return "evening";
-  return "early";
+async function withSeqScanAgg<T>(
+  fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL work_mem = '128MB'`);
+    await tx.execute(sql`SET LOCAL enable_indexscan = off`);
+    await tx.execute(sql`SET LOCAL enable_bitmapscan = off`);
+    return fn(tx);
+  });
 }
 
 async function upsertSnapshot(key: string, payload: unknown): Promise<void> {
@@ -124,26 +107,60 @@ export async function refreshNetworkCrowdingStats(): Promise<{
   const startedAt = Date.now();
   const excludedTocs = sqlExcludedTocs();
 
-  // 1. Macro cube across all rollups
-  const macroRes = await db.execute(sql`
-    SELECT
-      year_month,
-      dow,
-      CASE
-        WHEN slot_30m BETWEEN 14 AND 19 THEN 'am_peak'
-        WHEN slot_30m BETWEEN 20 AND 31 THEN 'midday'
-        WHEN slot_30m BETWEEN 32 AND 37 THEN 'pm_peak'
-        WHEN slot_30m >= 38 THEN 'evening'
-        ELSE 'early'
-      END AS band,
-      toc_code,
-      SUM(sample_count)::bigint AS samples,
-      SUM(sum_pct)::bigint AS sum_pct,
-      SUM(high_count)::bigint AS high_cnt
-    FROM crowding_stop_rollups
-    WHERE toc_code NOT IN (${excludedTocs})
-    GROUP BY 1, 2, 3, 4
+  // Load route metadata once (~17 ms) outside withSeqScanAgg so SQL cubes avoid JOINs.
+  const routesRes = await db.execute(sql`
+    SELECT id, origin_tiploc, dest_tiploc, origin_name, dest_name
+    FROM routes
   `);
+  const routeMap = new Map<
+    number,
+    {
+      originTiploc: string;
+      destTiploc: string;
+      originName: string;
+      destName: string;
+      corridorSlug: string;
+      routeLabel: string;
+    }
+  >();
+  for (const r of routesRes.rows as Array<Record<string, unknown>>) {
+    const originTiploc = String(r.origin_tiploc);
+    const destTiploc = String(r.dest_tiploc);
+    if (originTiploc === destTiploc) continue;
+    const originName = displayStationName(originTiploc, r.origin_name);
+    const destName = displayStationName(destTiploc, r.dest_name);
+    routeMap.set(Number(r.id), {
+      originTiploc,
+      destTiploc,
+      originName,
+      destName,
+      corridorSlug: buildCorridorSlug(originName, destName),
+      routeLabel: `${originName} → ${destName}`,
+    });
+  }
+
+  // 1. Macro cube across all rollups
+  const macroRes = await withSeqScanAgg((tx) =>
+    tx.execute(sql`
+      SELECT
+        year_month,
+        dow,
+        CASE
+          WHEN slot_30m BETWEEN 14 AND 19 THEN 'am_peak'
+          WHEN slot_30m BETWEEN 20 AND 31 THEN 'midday'
+          WHEN slot_30m BETWEEN 32 AND 37 THEN 'pm_peak'
+          WHEN slot_30m >= 38 THEN 'evening'
+          ELSE 'early'
+        END AS band,
+        toc_code,
+        SUM(sample_count)::bigint AS samples,
+        SUM(sum_pct)::bigint AS sum_pct,
+        SUM(high_count)::bigint AS high_cnt
+      FROM crowding_stop_rollups
+      WHERE toc_code NOT IN (${excludedTocs})
+      GROUP BY 1, 2, 3, 4
+    `),
+  );
 
   const macroRows: MacroCubeRow[] = (
     macroRes.rows as Array<Record<string, unknown>>
@@ -159,108 +176,109 @@ export async function refreshNetworkCrowdingStats(): Promise<{
       highCnt: Number(r.high_cnt ?? 0),
     }));
 
-  // 2. Top 350 route+TOC pairs -> fast indexed route_cube
-  const topPairsRes = await db.execute(sql`
-    SELECT route_id, toc_code, SUM(sample_count)::bigint AS total_samples
-    FROM crowding_stop_rollups
-    WHERE toc_code NOT IN (${excludedTocs})
-    GROUP BY 1, 2
-    HAVING SUM(sample_count) >= 300
-    ORDER BY 3 DESC
-    LIMIT 350
-  `);
-  const topRouteIds = Array.from(
-    new Set(
-      (topPairsRes.rows as Array<Record<string, unknown>>).map((r) =>
-        Number(r.route_id),
-      ),
-    ),
-  );
-
-  let routeRows: RouteCubeRow[] = [];
-  if (topRouteIds.length > 0) {
-    const routeSql = sql.join(
-      topRouteIds.map((id) => sql`${id}`),
-      sql`, `,
-    );
-    const rCubeRes = await db.execute(sql`
+  // 2. Single-pass route cube -> select top 350 route+TOC pairs & top 40 routeIds
+  const rCubeRes = await withSeqScanAgg((tx) =>
+    tx.execute(sql`
       SELECT
-        c.route_id,
-        c.toc_code,
-        r.origin_tiploc,
-        r.dest_tiploc,
-        r.origin_name,
-        r.dest_name,
-        CASE WHEN c.dow <= 4 THEN 'weekday' ELSE 'weekend' END AS day_grp,
+        route_id,
+        toc_code,
+        CASE WHEN dow <= 4 THEN 'weekday' ELSE 'weekend' END AS day_grp,
         CASE
-          WHEN c.slot_30m BETWEEN 14 AND 19 THEN 'am_peak'
-          WHEN c.slot_30m BETWEEN 20 AND 31 THEN 'midday'
-          WHEN c.slot_30m BETWEEN 32 AND 37 THEN 'pm_peak'
-          WHEN c.slot_30m >= 38 THEN 'evening'
+          WHEN slot_30m BETWEEN 14 AND 19 THEN 'am_peak'
+          WHEN slot_30m BETWEEN 20 AND 31 THEN 'midday'
+          WHEN slot_30m BETWEEN 32 AND 37 THEN 'pm_peak'
+          WHEN slot_30m >= 38 THEN 'evening'
           ELSE 'early'
         END AS band,
-        LEFT(c.year_month, 4) AS yr,
-        SUM(c.sample_count)::bigint AS samples,
-        SUM(c.sum_pct)::bigint AS sum_pct,
-        SUM(c.high_count)::bigint AS high_cnt
-      FROM crowding_stop_rollups c
-      INNER JOIN routes r ON r.id = c.route_id
-      WHERE c.route_id IN (${routeSql})
-        AND c.toc_code NOT IN (${excludedTocs})
-      GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
-      HAVING SUM(c.sample_count) >= 50
-    `);
+        LEFT(year_month, 4) AS yr,
+        SUM(sample_count)::bigint AS samples,
+        SUM(sum_pct)::bigint AS sum_pct,
+        SUM(high_count)::bigint AS high_cnt
+      FROM crowding_stop_rollups
+      WHERE toc_code NOT IN (${excludedTocs})
+      GROUP BY 1, 2, 3, 4, 5
+      HAVING SUM(sample_count) >= 50
+    `),
+  );
 
-    routeRows = (rCubeRes.rows as Array<Record<string, unknown>>)
-      .filter((r) => String(r.origin_tiploc) !== String(r.dest_tiploc))
-      .map((r) => {
-        const originName = displayStationName(
-          String(r.origin_tiploc),
-          r.origin_name,
-        );
-        const destName = displayStationName(String(r.dest_tiploc), r.dest_name);
-        return {
-          routeId: Number(r.route_id),
-          tocCode: String(r.toc_code),
-          originName,
-          destName,
-          corridorSlug: buildCorridorSlug(originName, destName),
-          dayGrp: (String(r.day_grp) === "weekend"
-            ? "weekend"
-            : "weekday") as "weekday" | "weekend",
-          band: String(r.band),
-          yr: String(r.yr),
-          samples: Number(r.samples ?? 0),
-          sumPct: Number(r.sum_pct ?? 0),
-          highCnt: Number(r.high_cnt ?? 0),
-        };
-      });
+  const pairTotals = new Map<string, number>();
+  const routeTotals = new Map<number, number>();
+  const candidateRouteRows: RouteCubeRow[] = [];
+
+  for (const r of rCubeRes.rows as Array<Record<string, unknown>>) {
+    const routeId = Number(r.route_id);
+    const tocCode = String(r.toc_code);
+    if (isExcludedToc(tocCode)) continue;
+    const meta = routeMap.get(routeId);
+    if (!meta) continue;
+    const samples = Number(r.samples ?? 0);
+    const pairKey = `${routeId}|${tocCode}`;
+    pairTotals.set(pairKey, (pairTotals.get(pairKey) ?? 0) + samples);
+    routeTotals.set(routeId, (routeTotals.get(routeId) ?? 0) + samples);
+    candidateRouteRows.push({
+      routeId,
+      tocCode,
+      originName: meta.originName,
+      destName: meta.destName,
+      corridorSlug: meta.corridorSlug,
+      dayGrp: String(r.day_grp) === "weekend" ? "weekend" : "weekday",
+      band: String(r.band),
+      yr: String(r.yr),
+      samples,
+      sumPct: Number(r.sum_pct ?? 0),
+      highCnt: Number(r.high_cnt ?? 0),
+    });
   }
 
-  // 3. Coach-gap cube across per-carriage rows
-  const coachRes = await db.execute(sql`
-    SELECT
-      c.route_id,
-      c.tiploc,
-      c.toc_code,
-      c.dow,
-      c.slot_30m,
-      LEFT(c.year_month, 4) AS yr,
-      c.coach_count,
-      c.sample_count,
-      c.coach_labels,
-      c.coach_sum_pct,
-      c.coach_sample_cnt,
-      r.origin_tiploc,
-      r.dest_tiploc,
-      r.origin_name,
-      r.dest_name
-    FROM crowding_stop_rollups c
-    INNER JOIN routes r ON r.id = c.route_id
-    WHERE c.coach_sample_cnt IS NOT NULL
-      AND c.coach_count >= 4
-      AND c.toc_code NOT IN (${excludedTocs})
-  `);
+  const topPairKeys = new Set(
+    Array.from(pairTotals.entries())
+      .filter(([, total]) => total >= 300)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 350)
+      .map(([k]) => k),
+  );
+  const routeRows = candidateRouteRows.filter((r) =>
+    topPairKeys.has(`${r.routeId}|${r.tocCode}`),
+  );
+  const top40RouteIds = Array.from(routeTotals.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 40)
+    .map(([id]) => id);
+
+  // 3. Coach-gap cube aggregated inside Postgres across unnested coach slots
+  const coachRes = await withSeqScanAgg((tx) =>
+    tx.execute(sql`
+      SELECT
+        route_id,
+        tiploc,
+        toc_code,
+        CASE WHEN dow <= 4 THEN 'weekday' ELSE 'weekend' END AS day_grp,
+        CASE
+          WHEN slot_30m BETWEEN 14 AND 19 THEN 'am_peak'
+          WHEN slot_30m BETWEEN 20 AND 31 THEN 'midday'
+          WHEN slot_30m BETWEEN 32 AND 37 THEN 'pm_peak'
+          WHEN slot_30m >= 38 THEN 'evening'
+          ELSE 'early'
+        END AS band,
+        LEFT(year_month, 4) AS yr,
+        coach_count,
+        u.ord::int AS ord,
+        MAX(coach_labels[u.ord::int]) AS coach_label,
+        SUM(u.c_sum)::bigint AS s_sum,
+        SUM(u.c_cnt)::bigint AS s_cnt,
+        SUM(sample_count)::bigint AS samples
+      FROM crowding_stop_rollups
+      CROSS JOIN LATERAL unnest(coach_sum_pct, coach_sample_cnt) WITH ORDINALITY AS u(c_sum, c_cnt, ord)
+      WHERE coach_sample_cnt IS NOT NULL
+        AND coach_sum_pct IS NOT NULL
+        AND coach_count >= 4
+        AND cardinality(coach_sum_pct) = coach_count
+        AND cardinality(coach_sample_cnt) = coach_count
+        AND toc_code NOT IN (${excludedTocs})
+      GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+      HAVING SUM(sample_count) >= 40
+    `),
+  );
 
   type CoachAgg = {
     routeId: number;
@@ -273,67 +291,62 @@ export async function refreshNetworkCrowdingStats(): Promise<{
     band: string;
     yr: string;
     samples: number;
-    labels: string[] | null;
+    labels: string[];
     sums: number[];
     cnts: number[];
   };
   const coachAggMap = new Map<string, CoachAgg>();
   for (const r of coachRes.rows as Array<Record<string, unknown>>) {
+    const toc = String(r.toc_code);
+    if (isExcludedToc(toc)) continue;
+    const routeId = Number(r.route_id);
+    const meta = routeMap.get(routeId);
+    if (!meta) continue;
     const cc = Number(r.coach_count);
-    const sums = parseIntArr(r.coach_sum_pct);
-    const cnts = parseIntArr(r.coach_sample_cnt);
-    const labels = parseStrArr(r.coach_labels);
-    if (!sums || !cnts || sums.length !== cc || cnts.length !== cc) continue;
-    if (String(r.origin_tiploc) === String(r.dest_tiploc)) continue;
+    const ord = Number(r.ord);
+    if (!Number.isFinite(cc) || cc < 4 || ord < 1 || ord > cc) continue;
 
     const dayGrp: "weekday" | "weekend" =
-      Number(r.dow) <= 4 ? "weekday" : "weekend";
-    const band = slotToBand(Number(r.slot_30m));
+      String(r.day_grp) === "weekend" ? "weekend" : "weekday";
+    const band = String(r.band);
     const yr = String(r.yr);
-    const routeId = Number(r.route_id);
     const tpl = String(r.tiploc);
-    const toc = String(r.toc_code);
     const key = `${routeId}|${tpl}|${toc}|${dayGrp}|${band}|${yr}|${cc}`;
 
     let bucket = coachAggMap.get(key);
     if (!bucket) {
-      const originName = displayStationName(
-        String(r.origin_tiploc),
-        r.origin_name,
-      );
-      const destName = displayStationName(String(r.dest_tiploc), r.dest_name);
       bucket = {
         routeId,
         tiploc: tpl,
         stationName: resolveStation(tpl).name,
-        routeLabel: `${originName} → ${destName}`,
-        corridorSlug: buildCorridorSlug(originName, destName),
+        routeLabel: meta.routeLabel,
+        corridorSlug: meta.corridorSlug,
         tocCode: toc,
         dayGrp,
         band,
         yr,
         samples: 0,
-        labels: labels && labels.length === cc ? labels : null,
+        labels: Array.from({ length: cc }, (_, i) => String(i + 1)),
         sums: new Array<number>(cc).fill(0),
         cnts: new Array<number>(cc).fill(0),
       };
       coachAggMap.set(key, bucket);
     }
-    bucket.samples += Number(r.sample_count ?? 0);
-    if (!bucket.labels && labels && labels.length === cc) {
-      bucket.labels = labels;
+    bucket.samples = Math.max(bucket.samples, Number(r.samples ?? 0));
+    const idx = ord - 1;
+    const label = r.coach_label != null ? String(r.coach_label).trim() : "";
+    if (label) {
+      bucket.labels[idx] = label;
     }
-    for (let i = 0; i < cc; i++) {
-      bucket.sums[i] += sums[i] ?? 0;
-      bucket.cnts[i] += cnts[i] ?? 0;
-    }
+    bucket.sums[idx] = Number(r.s_sum ?? 0);
+    bucket.cnts[idx] = Number(r.s_cnt ?? 0);
   }
 
   const coachGapCandidates: CoachGapCubeRow[] = [];
   for (const b of coachAggMap.values()) {
     if (b.samples < 40 || !b.cnts.every((c) => c > 0)) continue;
     const coaches = b.sums.map((sum, idx) => ({
-      coachNumber: b.labels?.[idx] ?? String(idx + 1),
+      coachNumber: b.labels[idx] || String(idx + 1),
       avgPct: Math.round(sum / b.cnts[idx]),
     }));
     const sorted = [...coaches].sort((a, c) => a.avgPct - c.avgPct);
@@ -366,26 +379,21 @@ export async function refreshNetworkCrowdingStats(): Promise<{
   const coachGapRows = coachGapCandidates.slice(0, 2500);
 
   // 4. Station-to-station drop cube across top 40 busiest routes
-  const top40RouteIds = topRouteIds.slice(0, 40);
   const dropCandidates: DropCubeRow[] = [];
   if (top40RouteIds.length > 0) {
     const r40Sql = sql.join(
       top40RouteIds.map((id) => sql`${id}`),
       sql`, `,
     );
+    // Keep service_runs and service_stops on normal index scans
     const repRunsRes = await db.execute(sql`
-      SELECT DISTINCT ON (sr.route_id)
-        sr.route_id,
-        sr.rid,
-        r.origin_tiploc,
-        r.dest_tiploc,
-        r.origin_name,
-        r.dest_name
-      FROM service_runs sr
-      INNER JOIN routes r ON r.id = sr.route_id
-      WHERE sr.route_id IN (${r40Sql})
-        AND NOT sr.is_cancelled
-      ORDER BY sr.route_id, sr.service_date DESC, COALESCE(sr.carriage_count, 0) DESC
+      SELECT DISTINCT ON (route_id)
+        route_id,
+        rid
+      FROM service_runs
+      WHERE route_id IN (${r40Sql})
+        AND NOT is_cancelled
+      ORDER BY route_id, service_date DESC, COALESCE(carriage_count, 0) DESC
     `);
 
     const repRows = repRunsRes.rows as Array<Record<string, unknown>>;
@@ -410,43 +418,42 @@ export async function refreshNetworkCrowdingStats(): Promise<{
         stopsByRid.set(id, list);
       }
       for (const rr of repRows) {
-        const rid = String(rr.rid);
-        const stops = stopsByRid.get(rid) ?? [];
+        const routeId = Number(rr.route_id);
+        const meta = routeMap.get(routeId);
+        if (!meta) continue;
+        const stops = stopsByRid.get(String(rr.rid)) ?? [];
         if (stops.length < 2) continue;
-        const originName = displayStationName(
-          String(rr.origin_tiploc),
-          rr.origin_name,
-        );
-        const destName = displayStationName(String(rr.dest_tiploc), rr.dest_name);
-        repByRoute.set(Number(rr.route_id), {
-          routeLabel: `${originName} → ${destName}`,
-          corridorSlug: buildCorridorSlug(originName, destName),
+        repByRoute.set(routeId, {
+          routeLabel: meta.routeLabel,
+          corridorSlug: meta.corridorSlug,
           stops,
         });
       }
 
-      const stopStatsRes = await db.execute(sql`
-        SELECT
-          route_id,
-          tiploc,
-          toc_code,
-          CASE WHEN dow <= 4 THEN 'weekday' ELSE 'weekend' END AS day_grp,
-          CASE
-            WHEN slot_30m BETWEEN 14 AND 19 THEN 'am_peak'
-            WHEN slot_30m BETWEEN 20 AND 31 THEN 'midday'
-            WHEN slot_30m BETWEEN 32 AND 37 THEN 'pm_peak'
-            WHEN slot_30m >= 38 THEN 'evening'
-            ELSE 'early'
-          END AS band,
-          LEFT(year_month, 4) AS yr,
-          SUM(sample_count)::bigint AS samples,
-          SUM(sum_pct)::bigint AS sum_pct
-        FROM crowding_stop_rollups
-        WHERE route_id IN (${r40Sql})
-          AND toc_code NOT IN (${excludedTocs})
-        GROUP BY 1, 2, 3, 4, 5, 6
-        HAVING SUM(sample_count) >= 30
-      `);
+      const stopStatsRes = await withSeqScanAgg((tx) =>
+        tx.execute(sql`
+          SELECT
+            route_id,
+            tiploc,
+            toc_code,
+            CASE WHEN dow <= 4 THEN 'weekday' ELSE 'weekend' END AS day_grp,
+            CASE
+              WHEN slot_30m BETWEEN 14 AND 19 THEN 'am_peak'
+              WHEN slot_30m BETWEEN 20 AND 31 THEN 'midday'
+              WHEN slot_30m BETWEEN 32 AND 37 THEN 'pm_peak'
+              WHEN slot_30m >= 38 THEN 'evening'
+              ELSE 'early'
+            END AS band,
+            LEFT(year_month, 4) AS yr,
+            SUM(sample_count)::bigint AS samples,
+            SUM(sum_pct)::bigint AS sum_pct
+          FROM crowding_stop_rollups
+          WHERE route_id IN (${r40Sql})
+            AND toc_code NOT IN (${excludedTocs})
+          GROUP BY 1, 2, 3, 4, 5, 6
+          HAVING SUM(sample_count) >= 30
+        `),
+      );
 
       const sliceKeyMap = new Map<
         string,
