@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
+import { crowdingColorVars } from "@/components/CarriageStrip";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
 import { PinButton } from "@/components/PinButton";
@@ -10,6 +11,7 @@ import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { WindowTabs } from "@/components/WindowTabs";
 import { getStationBoard, type BoardType } from "@/lib/queries/board";
+import { getStationCrowdingSummary } from "@/lib/queries/crowding";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getStationProfile } from "@/lib/queries/profiles";
 import { parseDateParam } from "@/lib/rail/cadence";
@@ -65,10 +67,11 @@ export default async function StationProfilePage({
   const validDate = parseDateParam(rawDate);
   const window = parseTimeWindow(rawWindow);
 
-  const [board, profile, archiveCoverage] = await Promise.all([
+  const [board, profile, archiveCoverage, stationCrowding] = await Promise.all([
     getStationBoard({ stationCode: code, date: validDate, boardType }),
     getStationProfile(code, window),
     getArchiveCoverage(),
+    getStationCrowdingSummary(code),
   ]);
 
   if (!board || !profile) notFound();
@@ -139,6 +142,76 @@ export default async function StationProfilePage({
           </div>
         </div>
       </div>
+
+      {/* Station Crowding (TfL Live / NUMBAT 2025 / Observed) */}
+      {stationCrowding.livePct != null || stationCrowding.hourlyCurve.length > 0 ? (
+        <section
+          aria-label="Station crowding"
+          className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
+                {station.name} Station Crowding
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                {stationCrowding.livePct != null
+                  ? `Live station busyness: ${stationCrowding.livePct}% of baseline${
+                      stationCrowding.liveUpdatedLabel
+                        ? ` (${stationCrowding.liveUpdatedLabel})`
+                        : ""
+                    }`
+                  : stationCrowding.typicalNowPct != null
+                    ? `Typical busyness now: ${stationCrowding.typicalNowPct}%`
+                    : "Typical hourly busyness"}
+                {stationCrowding.amPeakBand
+                  ? ` · AM peak ${stationCrowding.amPeakBand}`
+                  : ""}
+                {stationCrowding.pmPeakBand
+                  ? ` · PM peak ${stationCrowding.pmPeakBand}`
+                  : ""}
+              </p>
+            </div>
+            {stationCrowding.livePct != null ? (
+              <span
+                className={`rounded-[2px] border px-2.5 py-1 font-mono text-xs font-semibold tabular-nums ${
+                  crowdingColorVars(stationCrowding.livePct).tint
+                } ${crowdingColorVars(stationCrowding.livePct).text}`}
+              >
+                {stationCrowding.livePct}% live
+              </span>
+            ) : null}
+          </div>
+
+          {stationCrowding.hourlyCurve.length > 0 ? (
+            <div className="no-scrollbar flex items-end gap-1 overflow-x-auto rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
+              {stationCrowding.hourlyCurve.map((pt) => {
+                const tone = crowdingColorVars(pt.pct);
+                return (
+                  <div
+                    key={pt.hour}
+                    className="flex min-w-[24px] flex-1 flex-col items-center"
+                    title={`${pt.label}: ${pt.pct}%`}
+                  >
+                    <span className="font-mono text-[9px] tabular-nums text-[var(--text-muted)]">
+                      {pt.pct}%
+                    </span>
+                    <div className="mt-1 flex h-12 w-3 items-end overflow-hidden rounded-[1px] bg-[var(--bg-subtle)]">
+                      <div
+                        className={`w-full ${tone.bar}`}
+                        style={{ height: `${Math.max(4, pt.pct)}%` }}
+                      />
+                    </div>
+                    <span className="mt-1 font-mono text-[9px] text-[var(--text-muted)]">
+                      {pt.label.slice(0, 2)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {/* Section 1: Live Departure / Arrival Board */}
       <section aria-label={`Station ${boardType}`} className="space-y-4">

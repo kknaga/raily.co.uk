@@ -17,7 +17,8 @@
     "db:seed-sample": "tsx scripts/seed-sample.ts",
     "data:build-stations": "node scripts/build-stations.mjs",
     "gcs:check": "tsx scripts/check-gcs.ts",
-    "timetables:ingest": "tsx scripts/ingest-timetables.ts"
+    "timetables:ingest": "tsx scripts/ingest-timetables.ts",
+    "crowding:import-numbat": "tsx scripts/import-tfl-numbat.ts"
   },
   "dependencies": {
     "@google-cloud/storage": "^9.0.0",

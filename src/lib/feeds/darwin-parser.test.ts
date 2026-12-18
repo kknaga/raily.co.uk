@@ -507,7 +507,15 @@ test("parseDarwinMessage decodes base64 PushPort v18 XML envelopes across TS, sc
   assert.equal(ts.locations[2].isCancelled, true);
 
   assert.deepEqual(parsed.formations, [
-    { rid: "202612148720517", carriageCount: 3 },
+    {
+      rid: "202612148720517",
+      carriageCount: 3,
+      coaches: [
+        { coachNumber: "1" },
+        { coachNumber: "2" },
+        { coachNumber: "3" },
+      ],
+    },
   ]);
 
   assert.equal(parsed.loadings.length, 2);

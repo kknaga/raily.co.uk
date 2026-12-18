@@ -14,8 +14,18 @@ const NAV_ITEMS: Array<{
 }> = [
   {
     href: "/",
-    label: "Departures",
-    matchPrefixes: ["/", "/station/", "/journey", "/route/", "/train/"],
+    label: "Commute",
+    matchPrefixes: ["/"],
+  },
+  {
+    href: "/crowding",
+    label: "Crowding Hub",
+    matchPrefixes: ["/crowding", "/journey", "/route/"],
+  },
+  {
+    href: "/stations",
+    label: "Stations",
+    matchPrefixes: ["/stations", "/station/"],
   },
   {
     href: "/delay-repay",
@@ -29,8 +39,8 @@ const NAV_ITEMS: Array<{
   },
   {
     href: "/trains",
-    label: "Trains",
-    matchPrefixes: ["/trains", "/train-class/"],
+    label: "Trains & Fleet",
+    matchPrefixes: ["/trains", "/train-class/", "/train/"],
   },
   {
     href: "/guides",
@@ -175,29 +185,6 @@ export function SiteHeader() {
               className="h-7 w-auto"
             />
           </Link>
-
-          <nav
-            aria-label="Primary"
-            className="hidden items-center gap-1 lg:flex"
-          >
-            {NAV_ITEMS.map((item) => {
-              const active = isNavItemActive(pathname, item);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  className={`inline-flex items-center whitespace-nowrap border-b-2 px-3 py-4 text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
-                    active
-                      ? "border-[var(--signal-crimson)] font-semibold text-[var(--text-primary)]"
-                      : "border-transparent font-medium text-[var(--text-muted)] hover:border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -208,7 +195,7 @@ export function SiteHeader() {
             onClick={openDrawer}
             aria-expanded={drawerOpen}
             aria-controls="mobile-nav-drawer"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] lg:hidden"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
           >
             <Menu className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Menu</span>

@@ -1,6 +1,6 @@
 import zlib from "node:zlib";
 import { XMLParser } from "fast-xml-parser";
-import type { CoachLoadingEntry } from "@/db/schema";
+import type { CoachLoadingEntry, CoachMetaEntry } from "@/db/schema";
 import { canonicalizeTocCode } from "@/lib/rail/operators";
 import {
   isNonRailLocation,
@@ -73,12 +73,15 @@ export interface DarwinLoadingEvent {
   scheduledTime: Date | null;
   totalLoadingPct: number | null;
   coaches: CoachLoadingEntry[];
+  loadingCategory?: string | null;
+  isTypical?: boolean;
   clear?: boolean;
 }
 
 export interface DarwinFormationEvent {
   rid: string;
   carriageCount: number | null;
+  coaches?: CoachMetaEntry[];
 }
 
 export interface ParsedDarwinEvents {
@@ -87,6 +90,7 @@ export interface ParsedDarwinEvents {
   trainStatuses: DarwinTrainStatusEvent[];
   formations: DarwinFormationEvent[];
   loadings: DarwinLoadingEvent[];
+  typicalLoadings?: DarwinLoadingEvent[];
   deactivatedRids: string[];
 }
 
@@ -710,13 +714,44 @@ function parseTsNode(rawTs: unknown): DarwinTrainStatusEvent | null {
   };
 }
 
-function extractFormationCoachCount(form: JsonObject): number {
-  const coaches = Array.isArray(form.coaches)
+function extractFormationCoaches(form: JsonObject): {
+  count: number;
+  coaches: CoachMetaEntry[];
+} {
+  const rawList = Array.isArray(form.coaches)
     ? form.coaches
     : isObject(form.coaches)
       ? asArray<unknown>(form.coaches.coach)
       : asArray<unknown>(form.coach);
-  return coaches.length;
+
+  const coaches: CoachMetaEntry[] = [];
+  for (const raw of rawList) {
+    if (!isObject(raw)) continue;
+    const coachNumber =
+      asString(raw.coachNumber) ??
+      asString(raw.number) ??
+      asString(raw.coach);
+    if (!coachNumber) continue;
+    const coachClass = asString(raw.coachClass) ?? asString(raw.class);
+    let toiletType: string | null = null;
+    let toiletStatus: string | null = null;
+    if (isObject(raw.toilet)) {
+      toiletType =
+        asString(raw.toilet["#text"]) ??
+        asString(raw.toilet.value) ??
+        asString(raw.toilet.type);
+      toiletStatus = asString(raw.toilet.status);
+    } else {
+      toiletType = asString(raw.toilet);
+    }
+    coaches.push({
+      coachNumber,
+      ...(coachClass ? { coachClass } : {}),
+      ...(toiletType ? { toiletType } : {}),
+      ...(toiletStatus ? { toiletStatus } : {}),
+    });
+  }
+  return { count: rawList.length, coaches };
 }
 
 function parseFormationNodes(container: JsonObject): DarwinFormationEvent[] {
@@ -726,31 +761,65 @@ function parseFormationNodes(container: JsonObject): DarwinFormationEvent[] {
     const rid = asString(sf.rid);
     if (!rid) continue;
     let bestCount: number | null = null;
+    let bestCoaches: CoachMetaEntry[] = [];
     for (const form of asArray<unknown>(sf.formation)) {
       if (!isObject(form)) continue;
-      const count = extractFormationCoachCount(form);
-      if (count > 0) {
-        bestCount = Math.max(bestCount ?? 0, count);
+      const extracted = extractFormationCoaches(form);
+      if (extracted.count > 0 && extracted.count >= (bestCount ?? 0)) {
+        bestCount = extracted.count;
+        bestCoaches = extracted.coaches;
       }
     }
     if (bestCount != null) {
-      results.push({ rid, carriageCount: bestCount });
+      results.push({
+        rid,
+        carriageCount: bestCount,
+        ...(bestCoaches.length > 0 ? { coaches: bestCoaches } : {}),
+      });
     }
   }
   for (const form of asArray<unknown>(container.formation)) {
     if (!isObject(form)) continue;
     const rid = asString(form.rid);
     if (!rid) continue;
-    const count = extractFormationCoachCount(form);
-    if (count > 0) {
-      results.push({ rid, carriageCount: count });
+    const extracted = extractFormationCoaches(form);
+    if (extracted.count > 0) {
+      results.push({
+        rid,
+        carriageCount: extracted.count,
+        ...(extracted.coaches.length > 0 ? { coaches: extracted.coaches } : {}),
+      });
     }
   }
   return results;
 }
 
-function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
+function extractLoadingPctIgnoringTypical(val: unknown): number | null {
+  if (val == null) return null;
+  let pct: number | null = null;
+  if (typeof val === "number" || typeof val === "string") {
+    pct = asInt(val);
+  } else if (isObject(val)) {
+    pct =
+      asInt(val.value) ??
+      asInt(val["#text"]) ??
+      asInt(val._) ??
+      asInt(val["$t"]) ??
+      asInt(val.content) ??
+      asInt(val.loadingValue) ??
+      asInt(val.loadingPercentage) ??
+      asInt(val.percentage) ??
+      asInt(val.loading);
+  }
+  return pct != null && pct >= 0 && pct <= 100 ? pct : null;
+}
+
+function parseLoadingNodes(container: JsonObject): {
+  live: DarwinLoadingEvent[];
+  typical: DarwinLoadingEvent[];
+} {
   const results: DarwinLoadingEvent[] = [];
+  const typicalResults: DarwinLoadingEvent[] = [];
   const formBlocks = asArray<unknown>(container.formationLoading).map((b) => ({
     block: b,
     isFormationLoading: true,
@@ -765,15 +834,6 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
     if (!isObject(block)) continue;
     const rid = asString(block.rid);
     if (!rid) continue;
-
-    // Ignore historic long-term "Typical" loading when explicit type is provided
-    if (
-      isTypicalLoadingNode(block) ||
-      isTypicalLoadingNode(block.loadingPercentage) ||
-      isTypicalLoadingNode(block.percentage)
-    ) {
-      continue;
-    }
 
     const tiploc = asString(block.tpl)?.toUpperCase() ?? null;
     const ssd =
@@ -790,22 +850,64 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
       : null;
     if (!anchor && scheduledTime) anchor = scheduledTime;
 
+    const loadingCategory =
+      asString(block.loadingCategory) ??
+      asString(block.category) ??
+      (isObject(block.loadingCategory)
+        ? asString(block.loadingCategory["#text"] ?? block.loadingCategory.value)
+        : null);
+
+    const blockIsTypical =
+      isTypicalLoadingNode(block) ||
+      isTypicalLoadingNode(block.loadingPercentage) ||
+      isTypicalLoadingNode(block.percentage);
+
     const coaches: CoachLoadingEntry[] = [];
+    const typicalCoaches: CoachLoadingEntry[] = [];
     const coachEntries = [
       ...asArray<unknown>(block.loading),
       ...asArray<unknown>(block.coachLoading),
     ];
     for (const cl of coachEntries) {
-      if (!isObject(cl) || isTypicalLoadingNode(cl)) continue;
+      if (!isObject(cl)) continue;
       const coachNumber =
         asString(cl.coachNumber) ??
         asString(cl.coach) ??
         asString(cl.number) ??
         "?";
-      const pct = extractLoadingPct(cl);
+      const pct = extractLoadingPctIgnoringTypical(cl);
       if (pct != null) {
-        coaches.push({ coachNumber, loadingPct: pct });
+        if (blockIsTypical || isTypicalLoadingNode(cl)) {
+          typicalCoaches.push({ coachNumber, loadingPct: pct });
+        } else {
+          coaches.push({ coachNumber, loadingPct: pct });
+        }
       }
+    }
+
+    if (blockIsTypical) {
+      let typTotal =
+        extractLoadingPctIgnoringTypical(block.loadingPercentage) ??
+        extractLoadingPctIgnoringTypical(block.percentage);
+      if (typTotal == null && typicalCoaches.length > 0) {
+        typTotal = Math.round(
+          typicalCoaches.reduce((acc, c) => acc + c.loadingPct, 0) /
+            typicalCoaches.length,
+        );
+      }
+      if (typTotal != null || typicalCoaches.length > 0) {
+        typicalResults.push({
+          rid,
+          ssd,
+          tiploc,
+          scheduledTime,
+          totalLoadingPct: typTotal,
+          coaches: typicalCoaches,
+          loadingCategory,
+          isTypical: true,
+        });
+      }
+      continue;
     }
 
     let totalLoadingPct =
@@ -822,15 +924,29 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
       block.loadingPercentage !== undefined ||
       block.percentage !== undefined;
 
-    if (totalLoadingPct != null || coaches.length > 0) {
-      results.push({
-        rid,
-        ssd,
-        tiploc,
-        scheduledTime,
-        totalLoadingPct,
-        coaches,
-      });
+    if (totalLoadingPct != null || coaches.length > 0 || loadingCategory != null) {
+      if (totalLoadingPct != null || coaches.length > 0) {
+        results.push({
+          rid,
+          ssd,
+          tiploc,
+          scheduledTime,
+          totalLoadingPct,
+          coaches,
+          ...(loadingCategory ? { loadingCategory } : {}),
+        });
+      } else if (loadingCategory) {
+        typicalResults.push({
+          rid,
+          ssd,
+          tiploc,
+          scheduledTime,
+          totalLoadingPct: null,
+          coaches: [],
+          loadingCategory,
+          isTypical: true,
+        });
+      }
     } else if (isFormationLoading && tiploc && !hasCoachOrLoadingField) {
       // Truly empty formationLoading element clears previously reported loading at this location
       results.push({
@@ -845,7 +961,7 @@ function parseLoadingNodes(container: JsonObject): DarwinLoadingEvent[] {
     }
   }
 
-  return results;
+  return { live: results, typical: typicalResults };
 }
 
 export function parseDarwinMessage(
@@ -862,6 +978,7 @@ export function parseDarwinMessage(
   const trainStatuses: DarwinTrainStatusEvent[] = [];
   const formations: DarwinFormationEvent[] = [];
   const loadings: DarwinLoadingEvent[] = [];
+  const typicalLoadings: DarwinLoadingEvent[] = [];
   const deactivatedRids: string[] = [];
 
   const containers: JsonObject[] = [];
@@ -889,7 +1006,9 @@ export function parseDarwinMessage(
     }
 
     formations.push(...parseFormationNodes(container));
-    loadings.push(...parseLoadingNodes(container));
+    const parsedLoadings = parseLoadingNodes(container);
+    loadings.push(...parsedLoadings.live);
+    typicalLoadings.push(...parsedLoadings.typical);
 
     for (const deact of asArray<unknown>(container.deactivated)) {
       if (isObject(deact)) {
@@ -905,6 +1024,7 @@ export function parseDarwinMessage(
     trainStatuses,
     formations,
     loadings,
+    ...(typicalLoadings.length > 0 ? { typicalLoadings } : {}),
     deactivatedRids,
   };
 }

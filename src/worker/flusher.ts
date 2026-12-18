@@ -522,10 +522,13 @@ export async function flushBatchToDb(
       fleetId: svc.fleetId,
       trainClass: svc.trainClass,
       unitNumbers: svc.unitNumbers,
+      coachMeta: svc.coachMeta ?? null,
       defectCount: svc.defectCount,
       liveLoadingPct: svc.liveLoadingPct,
       liveLoadingCoaches: svc.liveLoadingCoaches,
       liveLoadingTiploc: svc.liveLoadingTiploc,
+      liveLoadingSource: svc.liveLoadingSource ?? null,
+      typicalLoadingPct: svc.typicalLoadingPct ?? null,
       liveLoadingUpdatedAt: svc.liveLoadingUpdatedAt,
       status: svc.status,
       updatedAt: now,
@@ -575,6 +578,7 @@ export async function flushBatchToDb(
           fleetId: sql`COALESCE(excluded.fleet_id, ${serviceRuns.fleetId})`,
           trainClass: sql`COALESCE(excluded.train_class, ${serviceRuns.trainClass})`,
           unitNumbers: sql`COALESCE(excluded.unit_numbers, ${serviceRuns.unitNumbers})`,
+          coachMeta: sql`COALESCE(excluded.coach_meta, ${serviceRuns.coachMeta})`,
           defectCount: sql`CASE WHEN excluded.train_class IS NOT NULL THEN excluded.defect_count ELSE ${serviceRuns.defectCount} END`,
           liveLoadingPct: sql`CASE
             WHEN excluded.status IN ('completed', 'cancelled') OR excluded.is_cancelled THEN NULL
@@ -588,6 +592,11 @@ export async function flushBatchToDb(
             WHEN excluded.status IN ('completed', 'cancelled') OR excluded.is_cancelled THEN NULL
             ELSE COALESCE(excluded.live_loading_tiploc, ${serviceRuns.liveLoadingTiploc})
           END`,
+          liveLoadingSource: sql`CASE
+            WHEN excluded.status IN ('completed', 'cancelled') OR excluded.is_cancelled THEN NULL
+            ELSE COALESCE(excluded.live_loading_source, ${serviceRuns.liveLoadingSource})
+          END`,
+          typicalLoadingPct: sql`COALESCE(excluded.typical_loading_pct, ${serviceRuns.typicalLoadingPct})`,
           liveLoadingUpdatedAt: sql`CASE
             WHEN excluded.status IN ('completed', 'cancelled') OR excluded.is_cancelled THEN NULL
             ELSE COALESCE(excluded.live_loading_updated_at, ${serviceRuns.liveLoadingUpdatedAt})
@@ -630,6 +639,10 @@ export async function flushBatchToDb(
       platform: string | null;
       isCancelled: boolean;
       loadingPct: number | null;
+      coachLabels: string[] | null;
+      coachLoadings: number[] | null;
+      loadingCategory: string | null;
+      typicalLoadingPct: number | null;
       updatedAt: Date;
     }
   >();
@@ -650,6 +663,10 @@ export async function flushBatchToDb(
         platform: stop.platform,
         isCancelled: stop.isCancelled,
         loadingPct: stop.loadingPct,
+        coachLabels: stop.coachLabels ?? null,
+        coachLoadings: stop.coachLoadings ?? null,
+        loadingCategory: stop.loadingCategory ?? null,
+        typicalLoadingPct: stop.typicalLoadingPct ?? null,
         updatedAt: now,
       });
     }
@@ -674,6 +691,10 @@ export async function flushBatchToDb(
           platform: sql`excluded.platform`,
           isCancelled: sql`excluded.is_cancelled`,
           loadingPct: sql`CASE WHEN ${serviceStops.tiploc} = excluded.tiploc THEN COALESCE(excluded.loading_pct, ${serviceStops.loadingPct}) ELSE excluded.loading_pct END`,
+          coachLabels: sql`CASE WHEN ${serviceStops.tiploc} = excluded.tiploc THEN COALESCE(excluded.coach_labels, ${serviceStops.coachLabels}) ELSE excluded.coach_labels END`,
+          coachLoadings: sql`CASE WHEN ${serviceStops.tiploc} = excluded.tiploc THEN COALESCE(excluded.coach_loadings, ${serviceStops.coachLoadings}) ELSE excluded.coach_loadings END`,
+          loadingCategory: sql`CASE WHEN ${serviceStops.tiploc} = excluded.tiploc THEN COALESCE(excluded.loading_category, ${serviceStops.loadingCategory}) ELSE excluded.loading_category END`,
+          typicalLoadingPct: sql`CASE WHEN ${serviceStops.tiploc} = excluded.tiploc THEN COALESCE(excluded.typical_loading_pct, ${serviceStops.typicalLoadingPct}) ELSE excluded.typical_loading_pct END`,
           updatedAt: now,
         },
       });
@@ -971,6 +992,10 @@ export async function hydrateActiveServicesFromDb(
       platform: row.platform,
       isCancelled: row.isCancelled,
       loadingPct: row.loadingPct,
+      coachLabels: row.coachLabels,
+      coachLoadings: row.coachLoadings,
+      loadingCategory: row.loadingCategory,
+      typicalLoadingPct: row.typicalLoadingPct,
     });
     stopsByRid.set(row.rid, arr);
   }
@@ -1007,10 +1032,13 @@ export async function hydrateActiveServicesFromDb(
       fleetId: run.fleetId,
       trainClass: run.trainClass,
       unitNumbers: run.unitNumbers,
+      coachMeta: run.coachMeta,
       defectCount: run.defectCount,
       liveLoadingPct: run.liveLoadingPct,
       liveLoadingCoaches: run.liveLoadingCoaches,
       liveLoadingTiploc: run.liveLoadingTiploc,
+      liveLoadingSource: run.liveLoadingSource,
+      typicalLoadingPct: run.typicalLoadingPct,
       liveLoadingUpdatedAt: run.liveLoadingUpdatedAt,
       status:
         (run.status as ActiveServiceState["status"]) ?? "scheduled",

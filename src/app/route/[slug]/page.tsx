@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
+import { CorridorCrowdingExplorer } from "@/components/CorridorCrowdingExplorer";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { RouteRunsExplorer } from "@/components/RouteRunsExplorer";
@@ -10,6 +11,10 @@ import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { WindowTabs } from "@/components/WindowTabs";
 import { formatDuration, trainClassToSlug } from "@/lib/format";
+import {
+  getCorridorCrowdingHistory,
+  getCorridorLiveCrowding,
+} from "@/lib/queries/crowding";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
 import { formatUkDateShort } from "@/lib/rail/cadence";
@@ -88,6 +93,19 @@ export default async function RouteProfilePage({
   } = profile;
   const originCode = route.originCrs ?? route.originTiploc;
   const destCode = route.destCrs ?? route.destTiploc;
+  const [liveCrowding, crowdingHistory] = !route.isCircular
+    ? await Promise.all([
+        getCorridorLiveCrowding({
+          fromQuery: originCode,
+          toQuery: destCode,
+          limit: 12,
+        }),
+        getCorridorCrowdingHistory({
+          fromQuery: originCode,
+          toQuery: destCode,
+        }),
+      ])
+    : [null, null];
   const editorialParagraphs = buildRouteEditorial(profile, window);
 
   const jsonLd = {
@@ -219,6 +237,14 @@ export default async function RouteProfilePage({
           />
         </div>
       </div>
+
+      {/* Crowding First on non-circular routes */}
+      {liveCrowding ? (
+        <CorridorCrowdingExplorer
+          initialLive={liveCrowding}
+          initialHistory={crowdingHistory}
+        />
+      ) : null}
 
       {/* KPIs */}
       <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

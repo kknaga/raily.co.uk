@@ -12,8 +12,10 @@ import { parseDarwinMessage } from "@/lib/feeds/darwin-parser";
 import {
   getRecentDates,
   pruneOldStopsAndConsists,
+  refreshCrowdingRollups,
   refreshDailyRollups,
 } from "./aggregator";
+import { TflCrowdingPoller } from "./tfl-crowding-poller";
 import {
   backfillStoredStationNames,
   flushBatchToDb,
@@ -312,12 +314,18 @@ async function run(): Promise<void> {
   };
 
   let aggregating = false;
+  let crowdingInitialized = false;
   const doAggregate = async () => {
     if (aggregating) return;
     aggregating = true;
     try {
       await refreshDailyRollups(getRecentDates(2));
-      console.log("[worker] Refreshed daily rollup statistics.");
+      const crowdingDates = crowdingInitialized
+        ? getRecentDates(2)
+        : getRecentDates(30);
+      await refreshCrowdingRollups(crowdingDates);
+      crowdingInitialized = true;
+      console.log("[worker] Refreshed daily & crowding rollup statistics.");
     } catch (err) {
       console.error("[worker] Aggregation error:", err);
     } finally {
@@ -385,6 +393,9 @@ async function run(): Promise<void> {
     );
   }
 
+  const tflPoller = new TflCrowdingPoller();
+  tflPoller.start();
+
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -393,6 +404,7 @@ async function run(): Promise<void> {
     clearInterval(flushTimer);
     clearInterval(aggregateTimer);
     clearInterval(pruneTimer);
+    tflPoller.stop();
     timetablePoller?.stop();
 
     await Promise.allSettled([

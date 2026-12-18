@@ -1,4 +1,4 @@
-import type { CoachLoadingEntry } from "@/db/schema";
+import type { CoachLoadingEntry, CoachMetaEntry } from "@/db/schema";
 import type {
   ParsedConsistAllocation,
   ParsedConsistMessage,
@@ -30,6 +30,10 @@ export interface ActiveStopState {
   platform: string | null;
   isCancelled: boolean;
   loadingPct: number | null;
+  coachLabels?: string[] | null;
+  coachLoadings?: number[] | null;
+  loadingCategory?: string | null;
+  typicalLoadingPct?: number | null;
 }
 
 export interface ActiveServiceState {
@@ -58,10 +62,13 @@ export interface ActiveServiceState {
   fleetId: string | null;
   trainClass: string | null;
   unitNumbers: string[] | null;
+  coachMeta?: CoachMetaEntry[] | null;
   defectCount: number;
   liveLoadingPct: number | null;
   liveLoadingCoaches: CoachLoadingEntry[] | null;
   liveLoadingTiploc: string | null;
+  liveLoadingSource?: string | null;
+  typicalLoadingPct?: number | null;
   liveLoadingUpdatedAt: Date | null;
   status: "scheduled" | "running" | "completed" | "cancelled";
   stops: ActiveStopState[];
@@ -410,20 +417,48 @@ export class TrainStateStore {
 
     for (const form of events.formations) {
       const svc = this.services.get(form.rid);
+      if (!svc) continue;
+      if (form.coaches && form.coaches.length > 0) {
+        svc.coachMeta = form.coaches;
+      }
       const hasAuthoritativeConsist = Boolean(
-        svc &&
-          svc.carriageCount != null &&
+        svc.carriageCount != null &&
           svc.carriageCount > 0 &&
           (svc.trainClass != null ||
             (svc.totalSeats != null && svc.totalSeats > 0)),
       );
       if (
-        svc &&
         !hasAuthoritativeConsist &&
         isPlausibleCarriageCount(form.carriageCount, svc.tocCode, svc.trainClass)
       ) {
         if (svc.carriageCount == null || svc.carriageCount < form.carriageCount!) {
           svc.carriageCount = form.carriageCount;
+        }
+        svc.lastUpdatedAt = now;
+        this.dirtyRids.add(svc.rid);
+      } else if (form.coaches && form.coaches.length > 0) {
+        svc.lastUpdatedAt = now;
+        this.dirtyRids.add(svc.rid);
+      }
+    }
+
+    if (events.typicalLoadings && events.typicalLoadings.length > 0) {
+      for (const typ of events.typicalLoadings) {
+        const svc = this.services.get(typ.rid);
+        if (!svc) continue;
+        if (typ.totalLoadingPct != null) {
+          svc.typicalLoadingPct = typ.totalLoadingPct;
+        }
+        if (typ.tiploc) {
+          const stop = findStopForLoading(svc, typ.tiploc, typ.scheduledTime);
+          if (stop) {
+            if (typ.totalLoadingPct != null) {
+              stop.typicalLoadingPct = typ.totalLoadingPct;
+            }
+            if (typ.loadingCategory) {
+              stop.loadingCategory = typ.loadingCategory;
+            }
+          }
         }
         svc.lastUpdatedAt = now;
         this.dirtyRids.add(svc.rid);
@@ -465,6 +500,8 @@ export class TrainStateStore {
             );
             if (stop) {
               stop.loadingPct = null;
+              stop.coachLabels = null;
+              stop.coachLoadings = null;
             }
           }
           const rep = pickRepresentativeLoadingStop(svc, now);
@@ -473,21 +510,38 @@ export class TrainStateStore {
           }
           svc.liveLoadingPct = rep?.loadingPct ?? null;
           svc.liveLoadingTiploc = rep?.tiploc ?? null;
+          svc.liveLoadingSource = svc.liveLoadingCoaches?.length
+            ? "coaches"
+            : rep?.loadingPct != null
+              ? "train"
+              : null;
           touched = true;
           continue;
         }
 
         if (loading.coaches.length > 0) {
           svc.liveLoadingCoaches = loading.coaches;
+          svc.liveLoadingSource = "coaches";
+        } else if (loading.totalLoadingPct != null && svc.liveLoadingSource !== "coaches") {
+          svc.liveLoadingSource = "train";
         }
-        if (loading.tiploc && loading.totalLoadingPct != null) {
+        if (loading.tiploc && (loading.totalLoadingPct != null || loading.coaches.length > 0)) {
           const stop = findStopForLoading(
             svc,
             loading.tiploc,
             loading.scheduledTime,
           );
           if (stop) {
-            stop.loadingPct = loading.totalLoadingPct;
+            if (loading.totalLoadingPct != null) {
+              stop.loadingPct = loading.totalLoadingPct;
+            }
+            if (loading.coaches.length > 0) {
+              stop.coachLabels = loading.coaches.map((c) => c.coachNumber);
+              stop.coachLoadings = loading.coaches.map((c) => c.loadingPct);
+            }
+            if (loading.loadingCategory) {
+              stop.loadingCategory = loading.loadingCategory;
+            }
           }
         }
         touched = true;
@@ -757,6 +811,10 @@ export class TrainStateStore {
         platform: s.isCancelled ? null : (prev?.platform ?? null),
         isCancelled: s.isCancelled,
         loadingPct: s.isCancelled ? null : (s.loadingPct ?? prev?.loadingPct ?? null),
+        coachLabels: s.isCancelled ? null : (prev?.coachLabels ?? null),
+        coachLoadings: s.isCancelled ? null : (prev?.coachLoadings ?? null),
+        loadingCategory: s.isCancelled ? null : (prev?.loadingCategory ?? null),
+        typicalLoadingPct: s.isCancelled ? null : (prev?.typicalLoadingPct ?? null),
       };
     });
 

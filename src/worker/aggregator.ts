@@ -1,6 +1,11 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  crowdingStopRollups,
+  crowdingUidProfiles,
+  stationCrowdingProfiles,
+} from "@/db/schema";
+import {
   addCalendarDays,
   EXCLUDED_TOC_CODES,
   getTodayUkDateStr,
@@ -848,4 +853,450 @@ export async function pruneOldStopsAndConsists(
     deletedStops: stopsRes.rowCount ?? 0,
     deletedConsists: consistsRes.rowCount ?? 0,
   };
+}
+
+function getUkDowAndSlot(
+  dt: Date,
+): { dow: number; slot30m: number; slot15m: number; yearMonth: string } {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const parts: Record<string, string> = {};
+  for (const p of fmt.formatToParts(dt)) {
+    if (p.type !== "literal") parts[p.type] = p.value;
+  }
+  const weekdayMap: Record<string, number> = {
+    Mon: 0,
+    Tue: 1,
+    Wed: 2,
+    Thu: 3,
+    Fri: 4,
+    Sat: 5,
+    Sun: 6,
+  };
+  const dow = weekdayMap[parts.weekday ?? "Mon"] ?? 0;
+  const hour = Number(parts.hour === "24" ? "0" : parts.hour ?? "0");
+  const minute = Number(parts.minute ?? "0");
+  const slot30m = hour * 2 + (minute >= 30 ? 1 : 0);
+  const slot15m = hour * 4 + Math.floor(minute / 15);
+  const yearMonth = `${parts.year}-${parts.month}`;
+  return { dow, slot30m, slot15m, yearMonth };
+}
+
+function dowToGroup(dow: number): "weekday" | "sat" | "sun" {
+  if (dow === 5) return "sat";
+  if (dow === 6) return "sun";
+  return "weekday";
+}
+
+function parsePgIntArray(val: unknown): number[] | null {
+  if (Array.isArray(val)) return val.map(Number);
+  if (typeof val === "string" && val.startsWith("{") && val.endsWith("}")) {
+    const inner = val.slice(1, -1);
+    if (!inner) return [];
+    return inner.split(",").map((s) => Number.parseInt(s, 10));
+  }
+  return null;
+}
+
+function parsePgTextArray(val: unknown): string[] | null {
+  if (Array.isArray(val)) return val.map(String);
+  if (typeof val === "string" && val.startsWith("{") && val.endsWith("}")) {
+    const inner = val.slice(1, -1);
+    if (!inner) return [];
+    return inner.split(",").map((s) => s.replace(/^"|"$/g, ""));
+  }
+  return null;
+}
+
+/**
+ * Rolls up observed stop-level & per-carriage loading readings into permanent
+ * multi-dimensional crowding tables (`crowding_stop_rollups`, `station_crowding_profiles`)
+ * and refreshes rolling 90-day per-UID profiles (`crowding_uid_profiles`).
+ */
+export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
+  const excludedTocsSql = sql.join(
+    EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
+    sql`, `,
+  );
+
+  const affectedMonths = new Set<string>();
+  for (const d of dates) {
+    if (d.length >= 7) affectedMonths.add(d.slice(0, 7));
+  }
+
+  for (const yearMonth of affectedMonths) {
+    const monthStart = `${yearMonth}-01`;
+    const [yr, mo] = yearMonth.split("-").map(Number);
+    const nextMonthDate = new Date(Date.UTC(yr, mo, 1))
+      .toISOString()
+      .slice(0, 10);
+
+    const stopRes = await db.execute(sql`
+      SELECT
+        sr.route_id,
+        st.tiploc,
+        sr.toc_code,
+        COALESCE(sr.carriage_count, array_length(st.coach_loadings, 1), 0)::int AS coach_count,
+        COALESCE(st.scheduled_dep, st.scheduled_arr) AS sched_ts,
+        st.loading_pct,
+        st.coach_labels,
+        st.coach_loadings
+      FROM service_stops st
+      INNER JOIN service_runs sr ON sr.rid = st.rid
+      WHERE st.service_date >= ${monthStart}
+        AND st.service_date < ${nextMonthDate}
+        AND st.loading_pct IS NOT NULL
+        AND sr.route_id IS NOT NULL
+        AND NOT sr.is_cancelled
+        AND NOT st.is_cancelled
+        AND sr.toc_code NOT IN (${excludedTocsSql})
+        AND COALESCE(st.scheduled_dep, st.scheduled_arr) IS NOT NULL
+    `);
+
+    type RollupBucket = {
+      yearMonth: string;
+      dow: number;
+      slot30m: number;
+      routeId: number;
+      tiploc: string;
+      tocCode: string;
+      coachCount: number;
+      sampleCount: number;
+      sumPct: number;
+      highCount: number;
+      veryHighCount: number;
+      shortFormCount: number;
+      coachLabels: string[] | null;
+      coachSumPct: number[];
+      coachSampleCnt: number[];
+      coachHighCnt: number[];
+    };
+
+    const rollupMap = new Map<string, RollupBucket>();
+    const stationMap = new Map<
+      string,
+      {
+        periodKey: string;
+        dowGroup: string;
+        slot15m: number;
+        tiploc: string;
+        count: number;
+        sumPct: number;
+        peakPct: number;
+      }
+    >();
+
+    for (const row of stopRes.rows as Array<Record<string, unknown>>) {
+      const schedRaw = row.sched_ts;
+      const dt = schedRaw instanceof Date ? schedRaw : new Date(String(schedRaw));
+      if (Number.isNaN(dt.getTime())) continue;
+
+      const { dow, slot30m, slot15m, yearMonth: ukYm } = getUkDowAndSlot(dt);
+      const effectiveYm = ukYm || yearMonth;
+      const routeId = Number(row.route_id);
+      const tiploc = String(row.tiploc);
+      const tocCode = String(row.toc_code);
+      const pct = Number(row.loading_pct);
+      const labels = parsePgTextArray(row.coach_labels);
+      const loads = parsePgIntArray(row.coach_loadings);
+      const coachCount =
+        loads && loads.length > 0
+          ? loads.length
+          : Math.max(0, Number(row.coach_count ?? 0));
+
+      const rKey = `${effectiveYm}|${dow}|${slot30m}|${routeId}|${tiploc}|${tocCode}|${coachCount}`;
+      let bucket = rollupMap.get(rKey);
+      if (!bucket) {
+        bucket = {
+          yearMonth: effectiveYm,
+          dow,
+          slot30m,
+          routeId,
+          tiploc,
+          tocCode,
+          coachCount,
+          sampleCount: 0,
+          sumPct: 0,
+          highCount: 0,
+          veryHighCount: 0,
+          shortFormCount: 0,
+          coachLabels: labels && labels.length > 0 ? labels : null,
+          coachSumPct: loads && loads.length > 0 ? new Array(loads.length).fill(0) : [],
+          coachSampleCnt: loads && loads.length > 0 ? new Array(loads.length).fill(0) : [],
+          coachHighCnt: loads && loads.length > 0 ? new Array(loads.length).fill(0) : [],
+        };
+        rollupMap.set(rKey, bucket);
+      }
+
+      bucket.sampleCount += 1;
+      bucket.sumPct += pct;
+      if (pct >= 70) bucket.highCount += 1;
+      if (pct >= 85) bucket.veryHighCount += 1;
+
+      if (loads && loads.length > 0) {
+        if (!bucket.coachLabels && labels && labels.length === loads.length) {
+          bucket.coachLabels = labels;
+        }
+        if (bucket.coachSumPct.length === loads.length) {
+          for (let i = 0; i < loads.length; i++) {
+            const cPct = loads[i];
+            if (Number.isFinite(cPct) && cPct >= 0 && cPct <= 100) {
+              bucket.coachSumPct[i] += cPct;
+              bucket.coachSampleCnt[i] += 1;
+              if (cPct >= 70) bucket.coachHighCnt[i] += 1;
+            }
+          }
+        }
+      }
+
+      const dowGrp = dowToGroup(dow);
+      const sKey = `${effectiveYm}|${dowGrp}|${slot15m}|${tiploc}`;
+      let sBucket = stationMap.get(sKey);
+      if (!sBucket) {
+        sBucket = {
+          periodKey: effectiveYm,
+          dowGroup: dowGrp,
+          slot15m,
+          tiploc,
+          count: 0,
+          sumPct: 0,
+          peakPct: 0,
+        };
+        stationMap.set(sKey, sBucket);
+      }
+      sBucket.count += 1;
+      sBucket.sumPct += pct;
+      if (pct > sBucket.peakPct) sBucket.peakPct = pct;
+    }
+
+    const rollupRows = Array.from(rollupMap.values()).map((b) => ({
+      yearMonth: b.yearMonth,
+      dow: b.dow,
+      slot30m: b.slot30m,
+      routeId: b.routeId,
+      tiploc: b.tiploc,
+      tocCode: b.tocCode,
+      coachCount: b.coachCount,
+      sampleCount: b.sampleCount,
+      sumPct: b.sumPct,
+      highCount: b.highCount,
+      veryHighCount: b.veryHighCount,
+      shortFormCount: b.shortFormCount,
+      coachLabels: b.coachLabels,
+      coachSumPct: b.coachSumPct.length > 0 ? b.coachSumPct : null,
+      coachSampleCnt: b.coachSampleCnt.length > 0 ? b.coachSampleCnt : null,
+      coachHighCnt: b.coachHighCnt.length > 0 ? b.coachHighCnt : null,
+      updatedAt: new Date(),
+    }));
+
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`
+        DELETE FROM crowding_stop_rollups
+        WHERE year_month = ${yearMonth}
+      `);
+      for (let i = 0; i < rollupRows.length; i += 250) {
+        const chunk = rollupRows.slice(i, i + 250);
+        await tx
+          .insert(crowdingStopRollups)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: [
+              crowdingStopRollups.yearMonth,
+              crowdingStopRollups.dow,
+              crowdingStopRollups.slot30m,
+              crowdingStopRollups.routeId,
+              crowdingStopRollups.tiploc,
+              crowdingStopRollups.tocCode,
+              crowdingStopRollups.coachCount,
+            ],
+            set: {
+              sampleCount: sql`excluded.sample_count`,
+              sumPct: sql`excluded.sum_pct`,
+              highCount: sql`excluded.high_count`,
+              veryHighCount: sql`excluded.very_high_count`,
+              coachLabels: sql`excluded.coach_labels`,
+              coachSumPct: sql`excluded.coach_sum_pct`,
+              coachSampleCnt: sql`excluded.coach_sample_cnt`,
+              coachHighCnt: sql`excluded.coach_high_cnt`,
+              updatedAt: new Date(),
+            },
+          });
+      }
+
+      await tx.execute(sql`
+        DELETE FROM station_crowding_profiles
+        WHERE source = 'darwin_stops'
+          AND period_key = ${yearMonth}
+      `);
+      const stRows = Array.from(stationMap.values()).map((s) => ({
+        source: "darwin_stops",
+        periodKey: s.periodKey,
+        dowGroup: s.dowGroup,
+        slot15m: s.slot15m,
+        tiploc: s.tiploc,
+        sampleCount: s.count,
+        avgCrowdingPct: Math.round(s.sumPct / s.count),
+        peakCrowdingPct: s.peakPct,
+        boardersAvg: null,
+        alightersAvg: null,
+        updatedAt: new Date(),
+      }));
+      for (let i = 0; i < stRows.length; i += 300) {
+        await tx
+          .insert(stationCrowdingProfiles)
+          .values(stRows.slice(i, i + 300))
+          .onConflictDoNothing();
+      }
+    });
+  }
+
+  // Refresh rolling 90-day per-UID profiles
+  const cutoff90d = addCalendarDays(getTodayUkDateStr(), -90);
+  const uidRes = await db.execute(sql`
+    SELECT
+      sr.uid,
+      st.tiploc,
+      sr.toc_code,
+      COALESCE(sr.carriage_count, array_length(st.coach_loadings, 1), 0)::int AS coach_count,
+      COALESCE(st.scheduled_dep, st.scheduled_arr) AS sched_ts,
+      st.loading_pct,
+      st.coach_labels,
+      st.coach_loadings
+    FROM service_stops st
+    INNER JOIN service_runs sr ON sr.rid = st.rid
+    WHERE st.service_date >= ${cutoff90d}
+      AND st.loading_pct IS NOT NULL
+      AND NOT sr.is_cancelled
+      AND NOT st.is_cancelled
+      AND sr.toc_code NOT IN (${excludedTocsSql})
+      AND COALESCE(st.scheduled_dep, st.scheduled_arr) IS NOT NULL
+  `);
+
+  type UidBucket = {
+    uid: string;
+    tiploc: string;
+    dowGroup: "weekday" | "sat" | "sun";
+    tocCode: string;
+    coachCount: number;
+    pcts: number[];
+    coachLabels: string[] | null;
+    coachLists: number[][];
+  };
+
+  const uidMap = new Map<string, UidBucket>();
+  for (const row of uidRes.rows as Array<Record<string, unknown>>) {
+    const schedRaw = row.sched_ts;
+    const dt = schedRaw instanceof Date ? schedRaw : new Date(String(schedRaw));
+    if (Number.isNaN(dt.getTime())) continue;
+    const { dow } = getUkDowAndSlot(dt);
+    const dowGroup = dowToGroup(dow);
+    const uid = String(row.uid);
+    const tiploc = String(row.tiploc);
+    const tocCode = String(row.toc_code);
+    const pct = Number(row.loading_pct);
+    const labels = parsePgTextArray(row.coach_labels);
+    const loads = parsePgIntArray(row.coach_loadings);
+    const coachCount =
+      loads && loads.length > 0
+        ? loads.length
+        : Math.max(0, Number(row.coach_count ?? 0));
+
+    const key = `${uid}|${tiploc}|${dowGroup}`;
+    let b = uidMap.get(key);
+    if (!b) {
+      b = {
+        uid,
+        tiploc,
+        dowGroup,
+        tocCode,
+        coachCount,
+        pcts: [],
+        coachLabels: labels && labels.length > 0 ? labels : null,
+        coachLists: loads && loads.length > 0 ? loads.map(() => []) : [],
+      };
+      uidMap.set(key, b);
+    }
+    b.pcts.push(pct);
+    if (loads && loads.length > 0 && b.coachLists.length === loads.length) {
+      if (!b.coachLabels && labels && labels.length === loads.length) {
+        b.coachLabels = labels;
+      }
+      for (let i = 0; i < loads.length; i++) {
+        if (Number.isFinite(loads[i]) && loads[i] >= 0 && loads[i] <= 100) {
+          b.coachLists[i].push(loads[i]);
+        }
+      }
+    }
+  }
+
+  const uidRows = Array.from(uidMap.values()).map((b) => {
+    const sorted = [...b.pcts].sort((a, c) => a - c);
+    const avgPct = Math.round(
+      sorted.reduce((acc, v) => acc + v, 0) / sorted.length,
+    );
+    const p90Pct = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))];
+    const coachAvgPct =
+      b.coachLists.length > 0
+        ? b.coachLists.map((list) =>
+            list.length > 0
+              ? Math.round(list.reduce((acc, v) => acc + v, 0) / list.length)
+              : 0,
+          )
+        : null;
+    const coachP90Pct =
+      b.coachLists.length > 0
+        ? b.coachLists.map((list) => {
+            if (list.length === 0) return 0;
+            const s = [...list].sort((a, c) => a - c);
+            return s[Math.min(s.length - 1, Math.floor(s.length * 0.9))];
+          })
+        : null;
+    return {
+      uid: b.uid,
+      tiploc: b.tiploc,
+      dowGroup: b.dowGroup,
+      tocCode: b.tocCode,
+      coachCount: b.coachCount,
+      sampleCount: b.pcts.length,
+      avgPct,
+      p90Pct,
+      coachLabels: b.coachLabels,
+      coachAvgPct,
+      coachP90Pct,
+      shortFormRatePct: 0,
+      updatedAt: new Date(),
+    };
+  });
+
+  for (let i = 0; i < uidRows.length; i += 300) {
+    await db
+      .insert(crowdingUidProfiles)
+      .values(uidRows.slice(i, i + 300))
+      .onConflictDoUpdate({
+        target: [
+          crowdingUidProfiles.uid,
+          crowdingUidProfiles.tiploc,
+          crowdingUidProfiles.dowGroup,
+        ],
+        set: {
+          tocCode: sql`excluded.toc_code`,
+          coachCount: sql`excluded.coach_count`,
+          sampleCount: sql`excluded.sample_count`,
+          avgPct: sql`excluded.avg_pct`,
+          p90Pct: sql`excluded.p90_pct`,
+          coachLabels: sql`excluded.coach_labels`,
+          coachAvgPct: sql`excluded.coach_avg_pct`,
+          coachP90Pct: sql`excluded.coach_p90_pct`,
+          updatedAt: new Date(),
+        },
+      });
+  }
 }

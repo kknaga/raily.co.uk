@@ -44,11 +44,11 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   applicationName: "raily.co.uk",
   title: {
-    default: "raily.co.uk | UK Train Departures, Delays & Delay Repay",
+    default: "raily.co.uk | Live UK Train & Carriage Crowding",
     template: "%s | raily.co.uk",
   },
   description:
-    "Live UK train departures, scheduled platforms, short-formation detection, Delay Repay calculations, and route reliability from National Rail Darwin and Network Rail Consist feeds.",
+    "Live UK train and per-carriage crowding, historical busyness by time, day, and month, station crowding, and live departures.",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -71,9 +71,9 @@ export const metadata: Metadata = {
     type: "website",
     siteName: "raily.co.uk",
     locale: "en_GB",
-    title: "raily.co.uk | UK Train Departures, Delays & Delay Repay",
+    title: "raily.co.uk | Live UK Train & Carriage Crowding",
     description:
-      "Live UK train departures, short-formation detection, Delay Repay checks, and rail reliability.",
+      "Live per-carriage crowding, historical patterns, and station busyness for UK rail commuters.",
     url: "/",
     images: [
       {
@@ -86,9 +86,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "raily.co.uk | UK Train Departures, Delays & Delay Repay",
+    title: "raily.co.uk | Live UK Train & Carriage Crowding",
     description:
-      "Live UK train departures, short-formation detection, Delay Repay checks, and rail reliability.",
+      "Live per-carriage crowding, historical patterns, and station busyness for UK rail commuters.",
     images: ["/og-image.png"],
   },
 };

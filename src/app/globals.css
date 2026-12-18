@@ -57,6 +57,24 @@
   --signal-green-tint-light: #e8f4ed;
   --signal-green-tint-dark: #172c21;
 
+  /* 4-band crowding tokens (high-contrast AA/AAA in both modes) */
+  --crowd-quiet-light: #15633a;
+  --crowd-quiet-dark: #6cc995;
+  --crowd-quiet-tint-light: #e8f4ed;
+  --crowd-quiet-tint-dark: #172c21;
+  --crowd-moderate-light: #945600;
+  --crowd-moderate-dark: #e8b55b;
+  --crowd-moderate-tint-light: #fbf2e2;
+  --crowd-moderate-tint-dark: #2f2616;
+  --crowd-busy-light: #b84a00;
+  --crowd-busy-dark: #f09155;
+  --crowd-busy-tint-light: #fdf0e7;
+  --crowd-busy-tint-dark: #332016;
+  --crowd-very-busy-light: #b4232a;
+  --crowd-very-busy-dark: #f08083;
+  --crowd-very-busy-tint-light: #faeaea;
+  --crowd-very-busy-tint-dark: #311c1f;
+
   --bg-page: var(--bg-page-light);
   --bg-surface: var(--bg-surface-light);
   --bg-subtle: var(--bg-subtle-light);
@@ -74,6 +92,14 @@
   --signal-crimson-tint: var(--signal-crimson-tint-light);
   --signal-amber-tint: var(--signal-amber-tint-light);
   --signal-green-tint: var(--signal-green-tint-light);
+  --crowd-quiet: var(--crowd-quiet-light);
+  --crowd-quiet-tint: var(--crowd-quiet-tint-light);
+  --crowd-moderate: var(--crowd-moderate-light);
+  --crowd-moderate-tint: var(--crowd-moderate-tint-light);
+  --crowd-busy: var(--crowd-busy-light);
+  --crowd-busy-tint: var(--crowd-busy-tint-light);
+  --crowd-very-busy: var(--crowd-very-busy-light);
+  --crowd-very-busy-tint: var(--crowd-very-busy-tint-light);
   --scrollbar-track: #edeae1;
   --scrollbar-thumb: #b9b2a4;
 
@@ -95,6 +121,14 @@
     --signal-crimson-tint: var(--signal-crimson-tint-dark);
     --signal-amber-tint: var(--signal-amber-tint-dark);
     --signal-green-tint: var(--signal-green-tint-dark);
+    --crowd-quiet: var(--crowd-quiet-dark);
+    --crowd-quiet-tint: var(--crowd-quiet-tint-dark);
+    --crowd-moderate: var(--crowd-moderate-dark);
+    --crowd-moderate-tint: var(--crowd-moderate-tint-dark);
+    --crowd-busy: var(--crowd-busy-dark);
+    --crowd-busy-tint: var(--crowd-busy-tint-dark);
+    --crowd-very-busy: var(--crowd-very-busy-dark);
+    --crowd-very-busy-tint: var(--crowd-very-busy-tint-dark);
     --scrollbar-track: #171b21;
     --scrollbar-thumb: #3c4553;
   }
@@ -117,6 +151,14 @@
     --signal-crimson-tint: light-dark(var(--signal-crimson-tint-light), var(--signal-crimson-tint-dark));
     --signal-amber-tint: light-dark(var(--signal-amber-tint-light), var(--signal-amber-tint-dark));
     --signal-green-tint: light-dark(var(--signal-green-tint-light), var(--signal-green-tint-dark));
+    --crowd-quiet: light-dark(var(--crowd-quiet-light), var(--crowd-quiet-dark));
+    --crowd-quiet-tint: light-dark(var(--crowd-quiet-tint-light), var(--crowd-quiet-tint-dark));
+    --crowd-moderate: light-dark(var(--crowd-moderate-light), var(--crowd-moderate-dark));
+    --crowd-moderate-tint: light-dark(var(--crowd-moderate-tint-light), var(--crowd-moderate-tint-dark));
+    --crowd-busy: light-dark(var(--crowd-busy-light), var(--crowd-busy-dark));
+    --crowd-busy-tint: light-dark(var(--crowd-busy-tint-light), var(--crowd-busy-tint-dark));
+    --crowd-very-busy: light-dark(var(--crowd-very-busy-light), var(--crowd-very-busy-dark));
+    --crowd-very-busy-tint: light-dark(var(--crowd-very-busy-tint-light), var(--crowd-very-busy-tint-dark));
     --scrollbar-track: light-dark(#edeae1, #171b21);
     --scrollbar-thumb: light-dark(#b9b2a4, #3c4553);
   }

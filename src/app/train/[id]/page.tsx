@@ -4,9 +4,9 @@ import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
 import {
   DelayRepayBadge,
-  LoadingBar,
   StatusBadge,
 } from "@/components/Badges";
+import { AllCarriagesGrid, CrowdingPill } from "@/components/CarriageStrip";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { TrainStopsTable } from "@/components/ProfileTables";
@@ -441,7 +441,7 @@ export default async function TrainProfilePage({
       {latestRun.liveLoadingPct != null &&
       latestRun.status !== "completed" &&
       !latestRun.isCancelled ? (
-        <section className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-6">
+        <section className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-5 sm:p-6">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="font-serif text-lg font-semibold">
@@ -451,24 +451,17 @@ export default async function TrainProfilePage({
                 Carriage loading reported by {operator.name}
               </p>
             </div>
-            <LoadingBar pct={latestRun.liveLoadingPct} />
+            <CrowdingPill
+              pct={latestRun.liveLoadingPct}
+              tier={
+                latestRun.liveLoadingCoaches.length > 0
+                  ? "live_coaches"
+                  : "live_train"
+              }
+            />
           </div>
           {latestRun.liveLoadingCoaches.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 lg:grid-cols-10">
-              {latestRun.liveLoadingCoaches.map((c) => (
-                <div
-                  key={c.coachNumber}
-                  className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5 text-center"
-                >
-                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
-                    Coach {c.coachNumber}
-                  </p>
-                  <p className="mt-1 text-sm font-semibold tabular-nums">
-                    {c.loadingPct}%
-                  </p>
-                </div>
-              ))}
-            </div>
+            <AllCarriagesGrid coaches={latestRun.liveLoadingCoaches} />
           ) : null}
         </section>
       ) : null}

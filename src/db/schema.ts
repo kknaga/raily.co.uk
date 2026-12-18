@@ -1,5 +1,6 @@
 import {
   boolean,
+  customType,
   foreignKey,
   index,
   integer,
@@ -13,9 +14,37 @@ import {
 } from "drizzle-orm/pg-core";
 import type { DailyFormationCountsMap } from "@/lib/rail/formations";
 
+const smallintArray = customType<{
+  data: number[];
+  driverData: number[] | string;
+}>({
+  dataType() {
+    return "smallint[]";
+  },
+  toDriver(value: number[]) {
+    return value;
+  },
+  fromDriver(value: number[] | string) {
+    if (Array.isArray(value)) return value.map(Number);
+    if (typeof value === "string" && value.startsWith("{") && value.endsWith("}")) {
+      const inner = value.slice(1, -1);
+      if (!inner) return [];
+      return inner.split(",").map((s) => Number.parseInt(s, 10));
+    }
+    return [];
+  },
+});
+
 export interface CoachLoadingEntry {
   coachNumber: string;
   loadingPct: number;
+}
+
+export interface CoachMetaEntry {
+  coachNumber: string;
+  coachClass?: string | null;
+  toiletType?: string | null;
+  toiletStatus?: string | null;
 }
 
 export interface ConsistDefectEntry {
@@ -83,12 +112,15 @@ export const serviceRuns = pgTable(
     fleetId: text("fleet_id"),
     trainClass: text("train_class"),
     unitNumbers: jsonb("unit_numbers").$type<string[]>(),
+    coachMeta: jsonb("coach_meta").$type<CoachMetaEntry[]>(),
     defectCount: integer("defect_count").notNull().default(0),
     liveLoadingPct: integer("live_loading_pct"),
     liveLoadingCoaches: jsonb("live_loading_coaches").$type<
       CoachLoadingEntry[]
     >(),
     liveLoadingTiploc: text("live_loading_tiploc"),
+    liveLoadingSource: text("live_loading_source"),
+    typicalLoadingPct: integer("typical_loading_pct"),
     liveLoadingUpdatedAt: timestamp("live_loading_updated_at", {
       withTimezone: true,
     }),
@@ -141,6 +173,10 @@ export const serviceStops = pgTable(
     platform: text("platform"),
     isCancelled: boolean("is_cancelled").notNull().default(false),
     loadingPct: integer("loading_pct"),
+    coachLabels: text("coach_labels").array(),
+    coachLoadings: smallintArray("coach_loadings"),
+    loadingCategory: text("loading_category"),
+    typicalLoadingPct: integer("typical_loading_pct"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -453,6 +489,129 @@ export const plannedScheduleStops = pgTable(
     ),
   ],
 );
+
+export const crowdingStopRollups = pgTable(
+  "crowding_stop_rollups",
+  {
+    yearMonth: text("year_month").notNull(), // YYYY-MM
+    dow: integer("dow").notNull(), // 0 = Mon .. 6 = Sun (Europe/London)
+    slot30m: integer("slot_30m").notNull(), // 0..47 (Europe/London 30-min bucket)
+    routeId: integer("route_id")
+      .notNull()
+      .references(() => routes.id, { onDelete: "cascade" }),
+    tiploc: text("tiploc").notNull(),
+    tocCode: text("toc_code").notNull(),
+    coachCount: integer("coach_count").notNull().default(0),
+    sampleCount: integer("sample_count").notNull().default(0),
+    sumPct: integer("sum_pct").notNull().default(0),
+    highCount: integer("high_count").notNull().default(0), // >= 70%
+    veryHighCount: integer("very_high_count").notNull().default(0), // >= 85%
+    shortFormCount: integer("short_form_count").notNull().default(0),
+    coachLabels: text("coach_labels").array(),
+    coachSumPct: integer("coach_sum_pct").array(),
+    coachSampleCnt: integer("coach_sample_cnt").array(),
+    coachHighCnt: integer("coach_high_cnt").array(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.yearMonth,
+        table.dow,
+        table.slot30m,
+        table.routeId,
+        table.tiploc,
+        table.tocCode,
+        table.coachCount,
+      ],
+    }),
+    index("crowding_stop_rollups_tiploc_idx").on(
+      table.tiploc,
+      table.yearMonth,
+      table.dow,
+      table.slot30m,
+    ),
+    index("crowding_stop_rollups_route_idx").on(
+      table.routeId,
+      table.tiploc,
+      table.yearMonth,
+    ),
+  ],
+);
+
+export const crowdingUidProfiles = pgTable(
+  "crowding_uid_profiles",
+  {
+    uid: text("uid").notNull(),
+    tiploc: text("tiploc").notNull(),
+    dowGroup: text("dow_group").notNull(), // weekday | sat | sun
+    tocCode: text("toc_code").notNull(),
+    coachCount: integer("coach_count").notNull().default(0),
+    sampleCount: integer("sample_count").notNull().default(0),
+    avgPct: integer("avg_pct"),
+    p90Pct: integer("p90_pct"),
+    coachLabels: text("coach_labels").array(),
+    coachAvgPct: integer("coach_avg_pct").array(),
+    coachP90Pct: integer("coach_p90_pct").array(),
+    shortFormRatePct: integer("short_form_rate_pct").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.uid, table.tiploc, table.dowGroup] }),
+    index("crowding_uid_profiles_tiploc_idx").on(table.tiploc, table.dowGroup),
+  ],
+);
+
+export const stationCrowdingProfiles = pgTable(
+  "station_crowding_profiles",
+  {
+    source: text("source").notNull(), // tfl_live | tfl_numbat | darwin_stops
+    periodKey: text("period_key").notNull(), // YYYY-MM | NUMBAT-2025 | baseline
+    dowGroup: text("dow_group").notNull(), // mon..sun or weekday | sat | sun
+    slot15m: integer("slot_15m").notNull(), // 0..95
+    tiploc: text("tiploc").notNull(),
+    sampleCount: integer("sample_count").notNull().default(0),
+    avgCrowdingPct: integer("avg_crowding_pct"),
+    peakCrowdingPct: integer("peak_crowding_pct"),
+    boardersAvg: integer("boarders_avg"),
+    alightersAvg: integer("alighters_avg"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.source,
+        table.periodKey,
+        table.dowGroup,
+        table.slot15m,
+        table.tiploc,
+      ],
+    }),
+    index("station_crowding_profiles_tiploc_idx").on(
+      table.tiploc,
+      table.source,
+      table.dowGroup,
+    ),
+  ],
+);
+
+export const stationLiveCrowding = pgTable("station_live_crowding", {
+  tiploc: text("tiploc").primaryKey(),
+  naptan: text("naptan").notNull(),
+  percentageOfBaseline: integer("percentage_of_baseline").notNull(), // 0..200 (%)
+  timeLocal: text("time_local"),
+  amPeakBand: text("am_peak_band"),
+  pmPeakBand: text("pm_peak_band"),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 export type RouteRow = typeof routes.$inferSelect;
 export type ServiceRunRow = typeof serviceRuns.$inferSelect;
