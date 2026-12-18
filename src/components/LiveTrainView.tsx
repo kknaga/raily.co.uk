@@ -90,10 +90,9 @@ function LiveLocationFooter({
 }) {
   const locText = formatLocationText(location);
   const updatedText = formatRelativeUpdated(updatedAt, nowMs);
-  if (!locText && !updatedText) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+    <div className="flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[11px]">
       {locText ? (
         <span className="inline-flex items-center gap-1.5 font-medium text-[var(--live-ink)]">
           <span
@@ -110,6 +109,158 @@ function LiveLocationFooter({
           {updatedText}
         </span>
       ) : null}
+    </div>
+  );
+}
+
+type EmptyCoachSlot = {
+  coachNumber: string;
+  coachClass: string | null;
+};
+
+function resolveEmptyCoaches(trip: LiveTripSnapshot): EmptyCoachSlot[] {
+  if (trip.liveCoaches.length > 0) {
+    return trip.liveCoaches.map((c) => ({
+      coachNumber: c.coachNumber,
+      coachClass: c.coachClass ?? null,
+    }));
+  }
+  if (trip.carriageCount && trip.carriageCount > 0) {
+    return Array.from({ length: trip.carriageCount }, (_, i) => ({
+      coachNumber: String(i + 1),
+      coachClass: null,
+    }));
+  }
+  return ["1", "2", "3", "4"].map((n) => ({
+    coachNumber: n,
+    coachClass: null,
+  }));
+}
+
+function EmptyCarriagesDiagram({
+  coaches,
+  statusText,
+  rightText,
+  footerLabel,
+  isCompact,
+  ariaLabel,
+}: {
+  coaches: EmptyCoachSlot[];
+  statusText: string;
+  rightText?: string | null;
+  footerLabel?: string | null;
+  isCompact: boolean;
+  ariaLabel: string;
+}) {
+  const isWide = coaches.length > 10;
+  const gridStyle = {
+    gridTemplateColumns: isWide
+      ? `repeat(${coaches.length}, minmax(34px, 1fr))`
+      : `repeat(${coaches.length}, minmax(0, 1fr))`,
+  };
+  const carHeight = isCompact ? "h-11 sm:h-12" : "h-14 sm:h-16";
+
+  const trainBody = (
+    <div className={isWide ? "min-w-max space-y-1.5" : "w-full space-y-1.5"}>
+      <div className="flex items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
+        <span>← Front</span>
+        <span>Rear →</span>
+      </div>
+
+      {/* Coach labels */}
+      <div className="grid gap-1" style={gridStyle}>
+        {coaches.map((c, idx) => {
+          const isFirstClass =
+            c.coachClass && c.coachClass.toLowerCase().includes("first");
+          return (
+            <span
+              key={`elbl-${c.coachNumber}-${idx}`}
+              className="truncate text-center font-mono text-[10px] leading-none text-[var(--text-muted)]"
+            >
+              {c.coachNumber}
+              {isFirstClass ? " · 1st" : ""}
+            </span>
+          );
+        })}
+      </div>
+
+      {/* Empty carriage boxes on track */}
+      <div className="relative pb-[3px]">
+        <div className="grid items-end gap-1" style={gridStyle}>
+          {coaches.map((c, idx) => {
+            const isFirst = idx === 0;
+            const isLast = idx === coaches.length - 1 && coaches.length > 1;
+            const shapeClass = isFirst
+              ? "rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[3px] rounded-br-[3px]"
+              : isLast
+                ? "rounded-tr-[10px] rounded-br-[3px] rounded-tl-[3px] rounded-bl-[3px]"
+                : "rounded-[3px]";
+
+            return (
+              <div key={`ecar-${c.coachNumber}-${idx}`} className="relative min-w-0">
+                <div
+                  className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${shapeClass} ${carHeight}`}
+                />
+                {idx < coaches.length - 1 ? (
+                  <span
+                    className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--border-control)]"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
+          aria-hidden="true"
+        />
+      </div>
+
+      {/* Bottom row (exact same height as live % row) */}
+      {footerLabel ? (
+        <div className="h-[14px] pt-0.5 text-center font-mono text-xs leading-none text-[var(--text-muted)]">
+          {footerLabel}
+        </div>
+      ) : (
+        <div className="grid gap-1 pt-0.5" style={gridStyle}>
+          {coaches.map((c, idx) => (
+            <span
+              key={`epct-${c.coachNumber}-${idx}`}
+              className="text-center font-mono text-xs leading-none text-[var(--text-muted)]"
+            >
+              —
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
+            aria-hidden="true"
+          />
+          <span>{statusText}</span>
+        </span>
+        {rightText ? (
+          <span className="font-mono tabular-nums text-[var(--text-muted)]">
+            {rightText}
+          </span>
+        ) : null}
+      </div>
+
+      <div aria-label={ariaLabel}>
+        {isWide ? (
+          <div className="no-scrollbar overflow-x-auto pb-1">{trainBody}</div>
+        ) : (
+          trainBody
+        )}
+      </div>
     </div>
   );
 }
@@ -145,7 +296,7 @@ export function LiveTrainView({
         : null;
 
     const header = (
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
           <span
             className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
@@ -281,6 +432,25 @@ export function LiveTrainView({
       previewStop.liveLoadingPct != null
         ? Math.max(0, Math.min(100, previewStop.liveLoadingPct))
         : null;
+
+    if (pct == null) {
+      const footerLabel = previewStop.isCancelled
+        ? "Cancelled"
+        : !previewStop.isPassed
+          ? "Not reached yet"
+          : "No carriage reading at this stop";
+      return (
+        <EmptyCarriagesDiagram
+          coaches={resolveEmptyCoaches(trip)}
+          statusText={`At ${previewStop.stationName}${previewStop.isPassed ? " (past stop)" : ""}`}
+          rightText={timeLabel}
+          footerLabel={footerLabel}
+          isCompact={isCompact}
+          ariaLabel={`At ${previewStop.stationName}, ${footerLabel.toLowerCase()}`}
+        />
+      );
+    }
+
     const carHeight = isCompact ? "h-11 sm:h-12" : "h-14 sm:h-16";
 
     return (
@@ -292,36 +462,22 @@ export function LiveTrainView({
             <span>Rear →</span>
           </div>
           <div className="h-[10px] text-center font-mono text-[10px] leading-none text-[var(--text-muted)]">
-            {previewStop.isCancelled
-              ? "Cancelled"
-              : pct != null
-                ? `${pct}% overall`
-                : !previewStop.isPassed
-                  ? "Not reached yet"
-                  : "No carriage reading at this stop"}
+            {`${pct}% overall`}
           </div>
           <div
             className="relative pb-[3px]"
             role="img"
-            aria-label={
-              pct != null
-                ? `At ${previewStop.stationName}, ${pct}% full`
-                : !previewStop.isPassed
-                  ? `At ${previewStop.stationName}, not reached yet`
-                  : `At ${previewStop.stationName}, no carriage reading`
-            }
+            aria-label={`At ${previewStop.stationName}, ${pct}% full`}
           >
             <div
               className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${carHeight}`}
             >
-              {pct != null ? (
-                <div
-                  className="h-full bg-[var(--text-muted)]/45 transition-[width] duration-200"
-                  style={{
-                    width: pct === 0 ? "0%" : `${Math.max(4, pct)}%`,
-                  }}
-                />
-              ) : null}
+              <div
+                className="h-full bg-[var(--text-muted)]/45 transition-[width] duration-200"
+                style={{
+                  width: pct === 0 ? "0%" : `${Math.max(4, pct)}%`,
+                }}
+              />
             </div>
             <div
               className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
@@ -329,7 +485,7 @@ export function LiveTrainView({
             />
           </div>
           <div className="h-[14px] pt-0.5 text-center font-mono text-xs leading-none text-[var(--text-muted)]">
-            {pct != null ? `${pct}%` : "—"}
+            {`${pct}%`}
           </div>
         </div>
       </div>
@@ -526,6 +682,29 @@ export function LiveTrainView({
   const depTimeText = formatTimeHm(depIso);
   const arrTimeText = formatTimeHm(arrIso);
   const inMin = formatMinutesUntilDep(depIso, nowMs);
+
+  // 3a. Scheduled trains: show empty carriages in muted gray (no Live tag, no green, identical height)
+  if (trip.status === "scheduled") {
+    const emptyCoaches = resolveEmptyCoaches(trip);
+    const statusText =
+      depTimeText !== "-"
+        ? `Scheduled · Departs ${depTimeText}${inMin ? ` (${inMin})` : ""}${
+            trip.depPlatform ? ` · Plat ${trip.depPlatform}` : ""
+          }`
+        : "Scheduled today";
+
+    return (
+      <EmptyCarriagesDiagram
+        coaches={emptyCoaches}
+        statusText={statusText}
+        rightText={
+          trip.carriageCount ? `${trip.carriageCount} coaches` : null
+        }
+        isCompact={isCompact}
+        ariaLabel={`Scheduled service, ${emptyCoaches.length} carriages`}
+      />
+    );
+  }
 
   let badgeLabel = "Scheduled";
   let badgeClass =

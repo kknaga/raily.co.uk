@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { formatTimeHm } from "@/lib/format";
 import type { LiveTripSnapshot } from "@/lib/queries/live-trips";
@@ -307,7 +307,9 @@ export function TripLiveAndHistoryView({
           ) : null}
         </div>
 
-        {activeTab === "live" && connected ? (
+        {activeTab === "live" &&
+        connected &&
+        (liveTrip?.status === "live" || liveTrip?.status === "running") ? (
           <span className="inline-flex items-center gap-1.5 pb-2 font-mono text-[11px] font-medium text-[var(--live-ink)]">
             <span
               className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
@@ -351,100 +353,82 @@ export function TripLiveAndHistoryView({
           </section>
 
           {/* Live Calling Points Timeline */}
-          {liveTrip.stops && liveTrip.stops.length > 0 ? (
-            <section aria-label="Live calling points" className="space-y-3">
-              <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
-                Calling points ({liveTrip.serviceDate})
-              </h2>
-              <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                <ul
-                  className="divide-y divide-[var(--border-subtle)]"
+          {liveTrip.stops && liveTrip.stops.length > 0 ? (() => {
+            const stops = liveTrip.stops;
+            const currentStopIdx = stops.findIndex((s) => s.isCurrent);
+            const isCompleted = liveTrip.status === "completed";
+            const isActiveRun =
+              liveTrip.status === "live" || liveTrip.status === "running";
+            const isAtStation =
+              isActiveRun &&
+              currentStopIdx >= 0 &&
+              liveTrip.currentLocation?.state === "at";
+            const isBetweenStations =
+              isActiveRun &&
+              currentStopIdx >= 0 &&
+              currentStopIdx < stops.length - 1 &&
+              liveTrip.currentLocation?.state === "departed";
+
+            return (
+              <section aria-label="Live calling points" className="space-y-3">
+                <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
+                  Calling points ({liveTrip.serviceDate})
+                </h2>
+                <ol
                   onMouseLeave={() => setHoveredStopSeq(null)}
+                  className="-mx-2"
                 >
-                  {liveTrip.stops.map((st) => {
+                  {stops.map((st, idx) => {
                     const schedHm = formatTimeHm(st.scheduledTime);
                     const actHm = formatTimeHm(st.actualTime);
                     const isDelayed =
                       !st.isCancelled && st.delayMin != null && st.delayMin > 1;
                     const isPreviewing =
                       previewStop?.stopSeq === st.stopSeq && !st.isCurrent;
-                    return (
-                      <li
-                        key={`${st.stopSeq}-${st.tiploc}`}
-                        onMouseEnter={() => setHoveredStopSeq(st.stopSeq)}
-                        onClick={() =>
-                          setSelectedStopSeq((prev) =>
-                            prev === st.stopSeq || st.isCurrent
-                              ? null
-                              : st.stopSeq,
-                          )
-                        }
-                        className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-xs transition-colors ${
-                          isPreviewing
-                            ? "bg-[var(--border-subtle)]/50"
-                            : st.isCurrent
-                              ? "bg-[var(--signal-green-tint)]"
-                              : st.isPassed
-                                ? "opacity-65 hover:bg-[var(--bg-page)]"
-                                : "hover:bg-[var(--bg-page)]"
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span
-                            className={`h-2 w-2 shrink-0 rounded-full ${
-                              st.isCancelled
-                                ? "bg-[var(--signal-crimson)]"
-                                : st.isCurrent
-                                  ? "bg-[var(--live-ink)] ring-2 ring-[var(--live-ink)]/35"
-                                  : st.isPassed
-                                    ? "bg-[var(--train-ink)]"
-                                    : "border border-[var(--border-control)] bg-[var(--bg-page)]"
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <div className="min-w-0">
-                            <Link
-                              href={`/station/${encodeURIComponent(st.crs ?? st.tiploc)}`}
-                              className={`truncate hover:underline ${
-                                st.isOrigin || st.isDest || st.isCurrent
-                                  ? "font-semibold text-[var(--text-primary)]"
-                                  : "text-[var(--text-primary)]"
-                              }`}
-                            >
-                              {st.stationName}
-                            </Link>
-                            {st.platform ? (
-                              <span className="ml-2 font-mono text-[11px] text-[var(--text-muted)]">
-                                Pl {st.platform}
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
+                    const isStopCompleted = isCompleted
+                      ? !st.isCancelled
+                      : st.isPassed || (st.isCurrent && !isAtStation);
+                    const isTopSolid =
+                      isCompleted ||
+                      (currentStopIdx >= 0 && idx <= currentStopIdx);
+                    const isBottomSolid =
+                      isCompleted ||
+                      (currentStopIdx >= 0 &&
+                        (idx < currentStopIdx ||
+                          (idx === currentStopIdx && isBetweenStations)));
+                    const showBetweenAfter =
+                      isBetweenStations && idx === currentStopIdx;
+                    const nextStop = showBetweenAfter ? stops[idx + 1] : null;
 
-                        <div className="flex shrink-0 items-center gap-3 font-mono tabular-nums">
-                          {st.liveLoadingPct != null && !st.isCancelled ? (
-                            <span className="text-[11px] font-semibold text-[var(--live-ink)]">
-                              {st.liveLoadingPct}%
-                            </span>
-                          ) : null}
-                          {st.isCancelled ? (
-                            <span className="text-[11px] font-medium text-[var(--signal-crimson)]">
-                              Cancelled
-                            </span>
-                          ) : (
-                            <span>
-                              <span
-                                className={
-                                  actHm !== "-" && actHm !== schedHm
-                                    ? "text-[var(--text-muted)] line-through"
-                                    : "font-semibold text-[var(--text-primary)]"
-                                }
-                              >
+                    return (
+                      <Fragment key={`${st.stopSeq}-${st.tiploc}`}>
+                        <li
+                          onMouseEnter={() => setHoveredStopSeq(st.stopSeq)}
+                          onClick={() =>
+                            setSelectedStopSeq((prev) =>
+                              prev === st.stopSeq || st.isCurrent
+                                ? null
+                                : st.stopSeq,
+                            )
+                          }
+                          className={`group flex cursor-pointer items-stretch gap-3 rounded-md px-2 text-xs transition-colors ${
+                            isPreviewing
+                              ? "bg-[var(--border-subtle)]/50"
+                              : st.isCurrent && isAtStation
+                                ? "bg-[var(--signal-green-tint)]"
+                                : "hover:bg-[var(--bg-surface)]"
+                          }`}
+                        >
+                          {/* Left column: Time */}
+                          <div className="flex w-[4.5rem] shrink-0 flex-col items-end justify-center py-2.5 text-right font-mono tabular-nums sm:w-[5.25rem]">
+                            {st.isCancelled ? (
+                              <span className="text-[var(--text-muted)] line-through">
                                 {schedHm}
                               </span>
-                              {actHm !== "-" && actHm !== schedHm ? (
+                            ) : actHm !== "-" && actHm !== schedHm ? (
+                              <>
                                 <span
-                                  className={`ml-1.5 font-semibold ${
+                                  className={`font-semibold leading-tight ${
                                     isDelayed
                                       ? "text-[var(--signal-amber)]"
                                       : "text-[var(--live-ink)]"
@@ -452,17 +436,146 @@ export function TripLiveAndHistoryView({
                                 >
                                   {actHm}
                                 </span>
+                                <span className="text-[10px] leading-tight text-[var(--text-muted)] line-through">
+                                  {schedHm}
+                                </span>
+                              </>
+                            ) : (
+                              <span
+                                className={`font-semibold ${
+                                  isStopCompleted && !st.isCurrent
+                                    ? "text-[var(--text-muted)]"
+                                    : "text-[var(--text-primary)]"
+                                }`}
+                              >
+                                {schedHm}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Middle column: Dot + connecting line */}
+                          <div
+                            className="relative flex w-5 shrink-0 flex-col items-center"
+                            aria-hidden="true"
+                          >
+                            {idx > 0 ? (
+                              <span
+                                className={
+                                  isTopSolid
+                                    ? "w-[2px] flex-1 bg-[var(--train-ink)]"
+                                    : "w-0 flex-1 border-l-2 border-dotted border-[var(--border-control)]"
+                                }
+                              />
+                            ) : (
+                              <span className="flex-1" />
+                            )}
+
+                            <span
+                              className={`z-10 shrink-0 rounded-full ${
+                                st.isCancelled
+                                  ? "h-2.5 w-2.5 bg-[var(--signal-crimson)]"
+                                  : st.isCurrent && isAtStation
+                                    ? "h-3 w-3 bg-[var(--live-ink)] ring-4 ring-[var(--live-ink)]/20"
+                                    : isStopCompleted
+                                      ? "h-2.5 w-2.5 bg-[var(--train-ink)]"
+                                      : "h-2.5 w-2.5 border-2 border-[var(--border-control)] bg-[var(--bg-page)]"
+                              }`}
+                            />
+
+                            {idx < stops.length - 1 ? (
+                              <span
+                                className={
+                                  isBottomSolid
+                                    ? "w-[2px] flex-1 bg-[var(--train-ink)]"
+                                    : "w-0 flex-1 border-l-2 border-dotted border-[var(--border-control)]"
+                                }
+                              />
+                            ) : (
+                              <span className="flex-1" />
+                            )}
+                          </div>
+
+                          {/* Right column: Station + platform + status + crowding % */}
+                          <div className="flex min-w-0 flex-1 items-center justify-between gap-2 py-2.5">
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <Link
+                                href={`/station/${encodeURIComponent(st.crs ?? st.tiploc)}`}
+                                className={`truncate hover:underline ${
+                                  st.isOrigin || st.isDest || st.isCurrent
+                                    ? "font-semibold text-[var(--text-primary)]"
+                                    : isStopCompleted
+                                      ? "text-[var(--text-muted)]"
+                                      : "text-[var(--text-primary)]"
+                                }`}
+                              >
+                                {st.stationName}
+                              </Link>
+                              {st.platform ? (
+                                <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                                  Pl {st.platform}
+                                </span>
                               ) : null}
-                            </span>
-                          )}
-                        </div>
-                      </li>
+                              {st.isCurrent && isAtStation ? (
+                                <span className="rounded-[2px] bg-[var(--signal-green-tint)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--live-ink)]">
+                                  At station
+                                </span>
+                              ) : null}
+                              {st.isCancelled ? (
+                                <span className="text-[11px] font-medium text-[var(--signal-crimson)]">
+                                  Cancelled
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {st.liveLoadingPct != null && !st.isCancelled ? (
+                              <span
+                                className={`shrink-0 font-mono text-[11px] font-semibold tabular-nums ${
+                                  st.isCurrent && isActiveRun
+                                    ? "text-[var(--live-ink)]"
+                                    : "text-[var(--text-muted)]"
+                                }`}
+                              >
+                                {st.liveLoadingPct}%
+                              </span>
+                            ) : null}
+                          </div>
+                        </li>
+
+                        {showBetweenAfter && nextStop ? (
+                          <li
+                            className="pointer-events-none flex items-stretch gap-3 px-2"
+                            aria-label={`Train is between ${st.stationName} and ${nextStop.stationName}`}
+                          >
+                            <div className="w-[4.5rem] shrink-0 sm:w-[5.25rem]" />
+                            <div
+                              className="relative flex w-5 shrink-0 flex-col items-center"
+                              aria-hidden="true"
+                            >
+                              <span className="w-[2px] flex-1 bg-[var(--train-ink)]" />
+                              <span className="z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--live-ink)] text-white">
+                                <svg
+                                  viewBox="0 0 16 16"
+                                  fill="currentColor"
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M4 2.5A1.5 1.5 0 0 1 5.5 1h5A1.5 1.5 0 0 1 12 2.5v7A1.5 1.5 0 0 1 10.5 11h-.6l1.35 2.02a.5.5 0 0 1-.83.56L8.7 11H7.3l-1.72 2.58a.5.5 0 0 1-.83-.56L6.1 11h-.6A1.5 1.5 0 0 1 4 9.5v-7ZM5.5 3v3h5V3h-5Zm1 6a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm3 0a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Z" />
+                                </svg>
+                              </span>
+                              <span className="w-0 flex-1 border-l-2 border-dotted border-[var(--border-control)]" />
+                            </div>
+                            <div className="flex items-center py-1.5 text-[11px] font-medium text-[var(--live-ink)]">
+                              Between stations · Next: {nextStop.stationName}
+                            </div>
+                          </li>
+                        ) : null}
+                      </Fragment>
                     );
                   })}
-                </ul>
-              </div>
-            </section>
-          ) : null}
+                </ol>
+              </section>
+            );
+          })() : null}
         </div>
       ) : null}
 
