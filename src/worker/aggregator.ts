@@ -953,7 +953,7 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
       INNER JOIN service_runs sr ON sr.rid = st.rid
       WHERE st.service_date >= ${monthStart}
         AND st.service_date < ${nextMonthDate}
-        AND st.loading_pct IS NOT NULL
+        AND (st.loading_pct IS NOT NULL OR st.coach_loadings IS NOT NULL)
         AND sr.route_id IS NOT NULL
         AND NOT sr.is_cancelled
         AND NOT st.is_cancelled
@@ -1004,9 +1004,20 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
       const routeId = Number(row.route_id);
       const tiploc = String(row.tiploc);
       const tocCode = String(row.toc_code);
-      const pct = Number(row.loading_pct);
       const labels = parsePgTextArray(row.coach_labels);
       const loads = parsePgIntArray(row.coach_loadings);
+      const validLoads =
+        loads?.filter((v) => Number.isFinite(v) && v >= 0 && v <= 100) ?? [];
+      const pctRaw =
+        row.loading_pct != null
+          ? Number(row.loading_pct)
+          : validLoads.length > 0
+            ? Math.round(
+                validLoads.reduce((a, b) => a + b, 0) / validLoads.length,
+              )
+            : null;
+      if (pctRaw == null || !Number.isFinite(pctRaw)) continue;
+      const pct = pctRaw;
       const coachCount =
         loads && loads.length > 0
           ? loads.length
@@ -1195,7 +1206,7 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
     FROM service_stops st
     INNER JOIN service_runs sr ON sr.rid = st.rid
     WHERE st.service_date >= ${cutoff90d}
-      AND st.loading_pct IS NOT NULL
+      AND (st.loading_pct IS NOT NULL OR st.coach_loadings IS NOT NULL)
       AND NOT sr.is_cancelled
       AND NOT st.is_cancelled
       AND sr.toc_code NOT IN (${excludedTocsSql})
@@ -1223,9 +1234,19 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
     const uid = String(row.uid);
     const tiploc = String(row.tiploc);
     const tocCode = String(row.toc_code);
-    const pct = Number(row.loading_pct);
     const labels = parsePgTextArray(row.coach_labels);
     const loads = parsePgIntArray(row.coach_loadings);
+    const validLoads =
+      loads?.filter((v) => Number.isFinite(v) && v >= 0 && v <= 100) ?? [];
+    const pct =
+      row.loading_pct != null
+        ? Number(row.loading_pct)
+        : validLoads.length > 0
+          ? Math.round(
+              validLoads.reduce((a, b) => a + b, 0) / validLoads.length,
+            )
+          : null;
+    if (pct == null || !Number.isFinite(pct)) continue;
     const coachCount =
       loads && loads.length > 0
         ? loads.length

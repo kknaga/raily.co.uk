@@ -37,13 +37,23 @@ export interface CoachCrowdingPoint {
 }
 
 export interface SegmentStopCrowding {
+  stopSeq: number;
   tiploc: string;
+  crs: string | null;
   stationName: string;
   scheduledTime: string | null;
+  actualTime: string | null;
+  isCancelled: boolean;
   loadingPct: number | null;
   typicalPct: number | null;
+  coaches: Array<{ coachNumber: string; loadingPct: number }>;
+  typicalCoaches: Array<{ coachNumber: string; loadingPct: number }>;
+  isTrainOrigin: boolean;
+  isTrainDest: boolean;
   isOrigin: boolean;
   isDest: boolean;
+  isLatestLive: boolean;
+  inUserSegment: boolean;
 }
 
 export interface StationCrowdingSnapshot {
@@ -51,6 +61,7 @@ export interface StationCrowdingSnapshot {
   name: string;
   livePct: number | null;
   liveUpdatedLabel: string | null;
+  liveSource?: "tfl_live" | "darwin_live" | null;
   typicalNowPct: number | null;
   atTrainTimePct: number | null;
   atTrainTimeLabel: string | null;
@@ -60,6 +71,7 @@ export interface StationCrowdingSnapshot {
   pmPeakBand: string | null;
   source:
     | "tfl_live"
+    | "darwin_live"
     | "tfl_numbat"
     | "tfl_baseline"
     | "rdm_rollups"
@@ -83,6 +95,7 @@ export interface StationCrowdingDetailResult {
   };
   livePct: number | null;
   liveUpdatedLabel: string | null;
+  liveSource?: "tfl_live" | "darwin_live" | null;
   source:
     | "tfl_numbat"
     | "tfl_baseline"
@@ -153,6 +166,7 @@ export interface StationLiveCrowdingResult {
   nowIso: string;
   stationCrowding: StationCrowdingSnapshot;
   services: CorridorServiceCrowding[];
+  latestLiveService?: CorridorServiceCrowding | null;
   hasPerCarriageTelemetry: boolean;
   hasTrainTelemetry: boolean;
 }
@@ -302,6 +316,7 @@ export interface CorridorLiveCrowdingResult {
   originStation: StationCrowdingSnapshot;
   destStation: StationCrowdingSnapshot;
   services: CorridorServiceCrowding[];
+  latestLiveService?: CorridorServiceCrowding | null;
   hasPerCarriageTelemetry: boolean;
   hasTrainTelemetry: boolean;
 }
@@ -345,6 +360,17 @@ export interface CorridorHistoryResult {
     label: string;
     avgPct: number;
     sampleCount: number;
+    coaches: Array<{ coachNumber: string; avgPct: number }>;
+  }>;
+  byStation: Array<{
+    stopSeq: number;
+    tiploc: string;
+    crs: string | null;
+    stationName: string;
+    avgPct: number;
+    sampleCount: number;
+    isOrigin: boolean;
+    isDest: boolean;
     coaches: Array<{ coachNumber: string; avgPct: number }>;
   }>;
   originStation: StationCrowdingSnapshot;
@@ -484,6 +510,48 @@ export function resolveCorridorFromSlug(slug: string): {
   return { from, to };
 }
 
+async function fetchRecentDarwinStationLive(
+  tiplocs: string[],
+  now: Date,
+): Promise<{ pct: number; updatedLabel: string } | null> {
+  if (tiplocs.length === 0) return null;
+  const tplSql = sql.join(
+    tiplocs.map((t) => sql`${t}`),
+    sql`, `,
+  );
+  const todayUk = getTodayUkDateStr(now);
+  const prevDate = addCalendarDays(todayUk, -1);
+  const since = new Date(now.getTime() - 35 * 60_000);
+  const until = new Date(now.getTime() + 5 * 60_000);
+  const excludedTocs = sqlExcludedTocs();
+
+  const res = await db.execute(sql`
+    SELECT
+      ROUND(AVG(s.loading_pct))::int AS avg_pct,
+      MAX(COALESCE(s.actual_dep, s.actual_arr, s.scheduled_dep, s.scheduled_arr)) AS latest_ts
+    FROM service_stops s
+    INNER JOIN service_runs sr ON sr.rid = s.rid
+    WHERE s.service_date IN (${prevDate}, ${todayUk})
+      AND s.tiploc IN (${tplSql})
+      AND s.loading_pct IS NOT NULL
+      AND NOT s.is_cancelled
+      AND NOT sr.is_cancelled
+      AND sr.toc_code NOT IN (${excludedTocs})
+      AND COALESCE(s.actual_dep, s.actual_arr, s.scheduled_dep, s.scheduled_arr) >= ${since}
+      AND COALESCE(s.actual_dep, s.actual_arr, s.scheduled_dep, s.scheduled_arr) <= ${until}
+  `);
+
+  const row = res.rows[0] as Record<string, unknown> | undefined;
+  if (!row || row.avg_pct == null) return null;
+  const pct = Number(row.avg_pct);
+  if (!Number.isFinite(pct)) return null;
+  const latestTs = row.latest_ts ? new Date(String(row.latest_ts)) : now;
+  const updatedLabel = Number.isNaN(latestTs.getTime())
+    ? getUkNowHm(now)
+    : getUkSlotInfo(latestTs).hmLabel;
+  return { pct: Math.max(0, Math.min(100, pct)), updatedLabel };
+}
+
 export async function getStationCrowdingSummary(
   codeOrTiploc: string,
   targetInstant: Date = new Date(),
@@ -549,10 +617,21 @@ export async function getStationCrowdingSummary(
     isNowMode &&
     liveUpdatedAt != null &&
     realNow.getTime() - liveUpdatedAt.getTime() < 25 * 60_000;
-  const livePct =
+  const tflLivePct =
     isFreshLive && liveRow?.percentage_of_baseline != null
       ? Number(liveRow.percentage_of_baseline)
       : null;
+  const darwinLive =
+    isNowMode && tflLivePct == null
+      ? await fetchRecentDarwinStationLive(allTiplocs, realNow)
+      : null;
+  const livePct = tflLivePct ?? darwinLive?.pct ?? null;
+  const liveSource: "tfl_live" | "darwin_live" | null =
+    tflLivePct != null ? "tfl_live" : darwinLive != null ? "darwin_live" : null;
+  const liveUpdatedLabel =
+    tflLivePct != null && liveRow?.time_local
+      ? String(liveRow.time_local).slice(11, 16)
+      : darwinLive?.updatedLabel ?? null;
 
   // Pick preferred profile source: tfl_numbat > tfl_baseline > rdm_rollups > darwin_stops
   const bySource = new Map<
@@ -636,10 +715,8 @@ export async function getStationCrowdingSummary(
     code,
     name: st.name,
     livePct,
-    liveUpdatedLabel:
-      isFreshLive && liveRow?.time_local
-        ? String(liveRow.time_local).slice(11, 16)
-        : null,
+    liveUpdatedLabel,
+    liveSource,
     typicalNowPct: atTrainTimePct,
     atTrainTimePct,
     atTrainTimeLabel: hmLabel,
@@ -648,9 +725,8 @@ export async function getStationCrowdingSummary(
     amPeakBand: liveRow?.am_peak_band ? String(liveRow.am_peak_band) : null,
     pmPeakBand: liveRow?.pm_peak_band ? String(liveRow.pm_peak_band) : null,
     source:
-      livePct != null
-        ? "tfl_live"
-        : (chosenSource as StationCrowdingSnapshot["source"]),
+      liveSource ??
+      (chosenSource as StationCrowdingSnapshot["source"]),
     hourlyCurve,
     quarterHourCurve,
   };
@@ -760,6 +836,289 @@ export function collectMatchedSlotScope(
       sql`, `,
     ),
   };
+}
+
+async function enrichStopsForServices({
+  rows,
+  fromTiplocs,
+  fallbackDow,
+  fallbackDowGroup,
+  fallbackSlot30m,
+}: {
+  rows: Array<Record<string, unknown>>;
+  fromTiplocs: string[];
+  fallbackDow: number;
+  fallbackDowGroup: "weekday" | "sat" | "sun";
+  fallbackSlot30m: number;
+}): Promise<Map<string, SegmentStopCrowding[]>> {
+  const result = new Map<string, SegmentStopCrowding[]>();
+  if (rows.length === 0) return result;
+
+  const rids = Array.from(new Set(rows.map((r) => String(r.rid))));
+  const stopsRes = await db.execute(sql`
+    SELECT
+      rid,
+      stop_seq,
+      tiploc,
+      COALESCE(scheduled_dep, scheduled_arr) AS sched_ts,
+      COALESCE(actual_dep, actual_arr) AS act_ts,
+      is_cancelled,
+      loading_pct,
+      coach_labels,
+      coach_loadings,
+      typical_loading_pct
+    FROM service_stops
+    WHERE rid IN (${sql.join(rids.map((id) => sql`${id}`), sql`, `)})
+    ORDER BY rid, stop_seq ASC
+  `);
+
+  const stopsByRid = new Map<string, Array<Record<string, unknown>>>();
+  const allStopTiplocs = new Set<string>();
+  const allStopSlots = new Set<number>([fallbackSlot30m]);
+  const allStopDows = new Set<number>([fallbackDow]);
+  const allStopDowGroups = new Set<"weekday" | "sat" | "sun">([fallbackDowGroup]);
+
+  for (const sr of stopsRes.rows as Array<Record<string, unknown>>) {
+    const rid = String(sr.rid);
+    const list = stopsByRid.get(rid) ?? [];
+    list.push(sr);
+    stopsByRid.set(rid, list);
+    allStopTiplocs.add(String(sr.tiploc));
+    if (sr.sched_ts) {
+      const info = getUkSlotInfo(new Date(String(sr.sched_ts)));
+      allStopSlots.add(info.slot30m);
+      allStopDows.add(info.dow);
+      allStopDowGroups.add(info.dowGroup);
+    }
+  }
+
+  for (const d of Array.from(allStopDows)) {
+    if (d === 5) allStopDowGroups.add("sat");
+    else if (d === 6) allStopDowGroups.add("sun");
+    else {
+      allStopDowGroups.add("weekday");
+      for (let wd = 0; wd <= 4; wd++) allStopDows.add(wd);
+    }
+  }
+
+  const uids = Array.from(new Set(rows.map((r) => String(r.uid))));
+  const routeIds = Array.from(
+    new Set(
+      rows
+        .map((r) => (r.route_id != null ? Number(r.route_id) : null))
+        .filter((id): id is number => id != null && Number.isFinite(id)),
+    ),
+  );
+  const stopTiplocList = Array.from(allStopTiplocs);
+  const dowList = Array.from(allStopDows);
+  const slotList = Array.from(allStopSlots);
+  const dowGroupList = Array.from(allStopDowGroups);
+
+  const [stopUidRes, stopRollupRes] = await Promise.all([
+    uids.length > 0 && stopTiplocList.length > 0
+      ? db.execute(sql`
+          SELECT uid, tiploc, dow_group, avg_pct, coach_labels, coach_avg_pct
+          FROM crowding_uid_profiles
+          WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
+            AND tiploc IN (${sql.join(stopTiplocList.map((t) => sql`${t}`), sql`, `)})
+            AND dow_group IN (${sql.join(dowGroupList.map((g) => sql`${g}`), sql`, `)})
+        `)
+      : Promise.resolve({ rows: [] }),
+    routeIds.length > 0 && stopTiplocList.length > 0
+      ? db.execute(sql`
+          SELECT
+            route_id,
+            tiploc,
+            toc_code,
+            dow,
+            slot_30m,
+            coach_count,
+            SUM(sample_count)::int AS samples,
+            SUM(sum_pct)::int AS sum_pct,
+            coach_labels,
+            coach_sum_pct,
+            coach_sample_cnt
+          FROM crowding_stop_rollups
+          WHERE route_id IN (${sql.join(routeIds.map((id) => sql`${id}`), sql`, `)})
+            AND tiploc IN (${sql.join(stopTiplocList.map((t) => sql`${t}`), sql`, `)})
+            AND dow IN (${sql.join(dowList.map((d) => sql`${d}`), sql`, `)})
+            AND slot_30m IN (${sql.join(slotList.map((s) => sql`${s}`), sql`, `)})
+          GROUP BY route_id, tiploc, toc_code, dow, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
+        `)
+      : Promise.resolve({ rows: [] }),
+  ]);
+
+  const uidStopMap = new Map<
+    string,
+    { avgPct: number | null; labels: string[] | null; coachAvg: number[] | null }
+  >();
+  for (const r of stopUidRes.rows as Array<Record<string, unknown>>) {
+    const kExact = `${r.uid}|${r.tiploc}|${r.dow_group}`;
+    const kAny = `${r.uid}|${r.tiploc}`;
+    const val = {
+      avgPct: r.avg_pct != null ? Number(r.avg_pct) : null,
+      labels: parsePgTextArray(r.coach_labels),
+      coachAvg: parsePgIntArray(r.coach_avg_pct),
+    };
+    uidStopMap.set(kExact, val);
+    if (!uidStopMap.has(kAny)) uidStopMap.set(kAny, val);
+  }
+
+  const rollupsByRouteTiploc = new Map<string, RollupSlotRow[]>();
+  const rollupsByTiploc = new Map<string, RollupSlotRow[]>();
+  for (const r of stopRollupRes.rows as unknown as Array<
+    RollupSlotRow & { tiploc?: string }
+  >) {
+    const tpl = String(r.tiploc ?? "");
+    const rtKey = `${r.route_id}|${tpl}`;
+    const rtList = rollupsByRouteTiploc.get(rtKey) ?? [];
+    rtList.push(r);
+    rollupsByRouteTiploc.set(rtKey, rtList);
+
+    const tplList = rollupsByTiploc.get(tpl) ?? [];
+    tplList.push(r);
+    rollupsByTiploc.set(tpl, tplList);
+  }
+
+  const aggregatedRouteTiploc = new Map<string, Map<string, RollupSlotProfile>>();
+  const aggregatedTiploc = new Map<string, Map<string, RollupSlotProfile>>();
+  for (const [k, list] of rollupsByRouteTiploc.entries()) {
+    aggregatedRouteTiploc.set(k, aggregateRollupSlotMap(list, fallbackDow));
+  }
+  for (const [k, list] of rollupsByTiploc.entries()) {
+    aggregatedTiploc.set(k, aggregateRollupSlotMap(list, fallbackDow));
+  }
+
+  const fromSet = new Set(fromTiplocs);
+  for (const row of rows) {
+    const rid = String(row.rid);
+    const uid = String(row.uid);
+    const tocCode = String(row.toc_code ?? "UNK");
+    const routeIdStr = row.route_id != null ? String(row.route_id) : null;
+    const liveTiploc = row.live_loading_tiploc
+      ? String(row.live_loading_tiploc)
+      : null;
+    const allStops = stopsByRid.get(rid) ?? [];
+    const fromSeq =
+      row.from_seq != null
+        ? Number(row.from_seq)
+        : Number(
+            allStops.find((s) => fromSet.has(String(s.tiploc)))?.stop_seq ??
+              allStops[0]?.stop_seq ??
+              0,
+          );
+    const toSeq = row.to_seq != null ? Number(row.to_seq) : null;
+
+    let latestLiveSeq: number | null = null;
+    for (const s of allStops) {
+      if (Boolean(s.is_cancelled)) continue;
+      const loads = parsePgIntArray(s.coach_loadings);
+      const hasLoad =
+        s.loading_pct != null || (loads != null && loads.length > 0);
+      if (!hasLoad) continue;
+      const seq = Number(s.stop_seq);
+      if (liveTiploc && String(s.tiploc) === liveTiploc) {
+        latestLiveSeq = seq;
+      } else if (latestLiveSeq == null || !liveTiploc) {
+        latestLiveSeq = seq;
+      }
+    }
+    if (latestLiveSeq == null) {
+      for (let i = allStops.length - 1; i >= 0; i--) {
+        const s = allStops[i];
+        if (Boolean(s.is_cancelled)) continue;
+        const loads = parsePgIntArray(s.coach_loadings);
+        if (s.loading_pct != null || (loads != null && loads.length > 0)) {
+          latestLiveSeq = Number(s.stop_seq);
+          break;
+        }
+      }
+    }
+
+    const mapped: SegmentStopCrowding[] = allStops.map((s, idx) => {
+      const seq = Number(s.stop_seq);
+      const tpl = String(s.tiploc);
+      const st = resolveStation(tpl);
+      const isCancelled = Boolean(s.is_cancelled);
+      const schedDt = s.sched_ts ? new Date(String(s.sched_ts)) : null;
+      const actDt = s.act_ts ? new Date(String(s.act_ts)) : null;
+      const slotInfo = schedDt ? getUkSlotInfo(schedDt) : null;
+      const stopSlot = slotInfo?.slot30m ?? fallbackSlot30m;
+      const stopDowGroup = slotInfo?.dowGroup ?? fallbackDowGroup;
+
+      const labels = parsePgTextArray(s.coach_labels);
+      const loads = parsePgIntArray(s.coach_loadings);
+      const coaches =
+        !isCancelled && loads && loads.length > 0
+          ? loads.map((pct, cIdx) => ({
+              coachNumber: labels?.[cIdx] ?? String(cIdx + 1),
+              loadingPct: pct,
+            }))
+          : [];
+      const loadingPct =
+        !isCancelled && s.loading_pct != null
+          ? Number(s.loading_pct)
+          : coaches.length > 0
+            ? Math.round(
+                coaches.reduce((a, b) => a + b.loadingPct, 0) / coaches.length,
+              )
+            : null;
+
+      const uidProf =
+        uidStopMap.get(`${uid}|${tpl}|${stopDowGroup}`) ??
+        uidStopMap.get(`${uid}|${tpl}`) ??
+        null;
+      const routeProf = routeIdStr
+        ? aggregatedRouteTiploc
+            .get(`${routeIdStr}|${tpl}`)
+            ?.get(`${tocCode}|${stopSlot}`) ?? null
+        : null;
+      const tplProf =
+        aggregatedTiploc.get(tpl)?.get(`${tocCode}|${stopSlot}`) ?? null;
+
+      const typLabels =
+        uidProf?.labels ?? routeProf?.labels ?? tplProf?.labels ?? null;
+      const typCoachArr =
+        uidProf?.coachAvg ?? routeProf?.coachAvg ?? tplProf?.coachAvg ?? null;
+      const typicalCoaches =
+        typCoachArr && typCoachArr.length > 0
+          ? typCoachArr.map((pct, cIdx) => ({
+              coachNumber: typLabels?.[cIdx] ?? String(cIdx + 1),
+              loadingPct: pct,
+            }))
+          : [];
+      const typicalPct =
+        uidProf?.avgPct ??
+        routeProf?.avgPct ??
+        tplProf?.avgPct ??
+        (s.typical_loading_pct != null ? Number(s.typical_loading_pct) : null);
+
+      return {
+        stopSeq: seq,
+        tiploc: tpl,
+        crs: st.crs,
+        stationName: st.name,
+        scheduledTime: schedDt ? schedDt.toISOString() : null,
+        actualTime: actDt ? actDt.toISOString() : null,
+        isCancelled,
+        loadingPct,
+        typicalPct,
+        coaches,
+        typicalCoaches,
+        isTrainOrigin: idx === 0,
+        isTrainDest: idx === allStops.length - 1,
+        isOrigin: seq === fromSeq,
+        isDest: toSeq != null && seq === toSeq,
+        isLatestLive: latestLiveSeq != null && seq === latestLiveSeq,
+        inUserSegment:
+          toSeq != null ? seq >= fromSeq && seq <= toSeq : seq >= fromSeq,
+      };
+    });
+
+    result.set(rid, mapped);
+  }
+
+  return result;
 }
 
 async function loadCorridorLiveCrowding(
@@ -887,49 +1246,125 @@ async function loadCorridorLiveCrowding(
   const { preferredDow, slotsSql, dowsSql, dowGroupsSql } =
     collectMatchedSlotScope(rows, slot30m, dow, dowGroup);
 
-  // Fetch station summaries (synced to first train dep/arr time), UID profiles, rollups, and segment stops
-  const [originStation, destStation, uidProfilesRes, rollupRes, segmentStopsRes] =
-    await Promise.all([
-      getStationCrowdingSummary(fromCode, firstDepInstant, { isNowMode }),
-      getStationCrowdingSummary(toCode, firstArrInstant, { isNowMode }),
-      rids.length > 0
-        ? db.execute(sql`
-            SELECT uid, tiploc, avg_pct, coach_labels, coach_avg_pct
-            FROM crowding_uid_profiles
-            WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
-              AND tiploc IN (${fromTiplocSql})
-              AND dow_group IN (${dowGroupsSql})
-          `)
-        : Promise.resolve({ rows: [] }),
-      rids.length > 0
-        ? db.execute(sql`
-            SELECT
-              toc_code,
-              dow,
-              route_id,
-              slot_30m,
-              coach_count,
-              SUM(sample_count)::int AS samples,
-              SUM(sum_pct)::int AS sum_pct,
-              coach_labels,
-              coach_sum_pct,
-              coach_sample_cnt
-            FROM crowding_stop_rollups
-            WHERE tiploc IN (${fromTiplocSql})
-              AND dow IN (${dowsSql})
-              AND slot_30m IN (${slotsSql})
-            GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
-          `)
-        : Promise.resolve({ rows: [] }),
-      rids.length > 0
-        ? db.execute(sql`
-            SELECT rid, stop_seq, tiploc, COALESCE(scheduled_dep, scheduled_arr) AS sched_ts, loading_pct, typical_loading_pct
-            FROM service_stops
-            WHERE rid IN (${sql.join(rids.map((id) => sql`${id}`), sql`, `)})
-            ORDER BY rid, stop_seq ASC
-          `)
-        : Promise.resolve({ rows: [] }),
-    ]);
+  // Fetch station summaries (synced to first train dep/arr time), UID profiles, rollups, full stops, and latest recent live run
+  const recentWindowStart = new Date(targetInstant.getTime() - 60 * 60_000);
+  const [
+    originStation,
+    destStation,
+    uidProfilesRes,
+    rollupRes,
+    segStopsByRid,
+    latestLiveRowRes,
+  ] = await Promise.all([
+    getStationCrowdingSummary(fromCode, firstDepInstant, { isNowMode }),
+    getStationCrowdingSummary(toCode, firstArrInstant, { isNowMode }),
+    rids.length > 0
+      ? db.execute(sql`
+          SELECT uid, tiploc, avg_pct, coach_labels, coach_avg_pct
+          FROM crowding_uid_profiles
+          WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
+            AND tiploc IN (${fromTiplocSql})
+            AND dow_group IN (${dowGroupsSql})
+        `)
+      : Promise.resolve({ rows: [] }),
+    rids.length > 0
+      ? db.execute(sql`
+          SELECT
+            toc_code,
+            dow,
+            route_id,
+            slot_30m,
+            coach_count,
+            SUM(sample_count)::int AS samples,
+            SUM(sum_pct)::int AS sum_pct,
+            coach_labels,
+            coach_sum_pct,
+            coach_sample_cnt
+          FROM crowding_stop_rollups
+          WHERE tiploc IN (${fromTiplocSql})
+            AND dow IN (${dowsSql})
+            AND slot_30m IN (${slotsSql})
+          GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
+        `)
+      : Promise.resolve({ rows: [] }),
+    enrichStopsForServices({
+      rows,
+      fromTiplocs,
+      fallbackDow: preferredDow,
+      fallbackDowGroup: dowGroup,
+      fallbackSlot30m: slot30m,
+    }),
+    isNowMode
+      ? db.execute(sql`
+          WITH recent AS (
+            SELECT DISTINCT ON (sr.rid)
+              sr.rid,
+              sr.uid,
+              sr.headcode,
+              sr.service_date,
+              sr.toc_code,
+              sr.route_id,
+              sr.origin_tiploc,
+              sr.dest_tiploc,
+              sr.train_class,
+              sr.carriage_count,
+              sr.total_seats,
+              sr.coach_meta,
+              sr.status,
+              sr.is_cancelled AS run_cancelled,
+              sr.live_loading_pct,
+              sr.live_loading_coaches,
+              sr.live_loading_tiploc,
+              sr.live_loading_updated_at,
+              sr.typical_loading_pct AS run_typical_pct,
+              r.origin_name AS route_origin_name,
+              r.dest_name AS route_dest_name,
+              s1.stop_seq AS from_seq,
+              s2.stop_seq AS to_seq,
+              s1.tiploc AS from_tiploc,
+              COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_scheduled,
+              COALESCE(s1.actual_dep, s1.actual_arr) AS dep_actual,
+              s1.platform AS dep_platform,
+              s1.delay_dep_min,
+              s1.is_cancelled AS dep_cancelled,
+              s1.loading_pct AS from_loading_pct,
+              s1.coach_labels AS from_coach_labels,
+              s1.coach_loadings AS from_coach_loadings,
+              s1.typical_loading_pct AS from_typical_pct,
+              COALESCE(s2.scheduled_arr, s2.scheduled_dep) AS arr_scheduled,
+              COALESCE(s2.actual_arr, s2.actual_dep) AS arr_actual,
+              s2.is_cancelled AS arr_cancelled
+            FROM service_stops s1
+            INNER JOIN service_stops s2
+              ON s2.rid = s1.rid
+              AND s2.stop_seq > s1.stop_seq
+              AND s2.service_date = s1.service_date
+            INNER JOIN service_runs sr ON sr.rid = s1.rid
+            LEFT JOIN routes r ON r.id = sr.route_id
+            WHERE s1.tiploc IN (${fromTiplocSql})
+              AND s2.tiploc IN (${toTiplocSql})
+              AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
+              AND sr.toc_code NOT IN (${excludedTocs})
+              AND NOT sr.is_cancelled
+              AND (
+                sr.live_loading_pct IS NOT NULL
+                OR s1.loading_pct IS NOT NULL
+                OR EXISTS (
+                  SELECT 1 FROM service_stops sx
+                  WHERE sx.rid = sr.rid AND sx.loading_pct IS NOT NULL
+                )
+              )
+            ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
+          )
+          SELECT *
+          FROM recent
+          WHERE COALESCE(dep_actual, dep_scheduled) >= ${recentWindowStart}
+            AND COALESCE(dep_actual, dep_scheduled) < ${windowStart}
+          ORDER BY COALESCE(dep_actual, dep_scheduled) DESC NULLS LAST
+          LIMIT 1
+        `)
+      : Promise.resolve({ rows: [] }),
+  ]);
 
   const uidProfileMap = new Map<
     string,
@@ -967,14 +1402,6 @@ async function loadCorridorLiveCrowding(
     }
   }
 
-  const segStopsByRid = new Map<string, Array<Record<string, unknown>>>();
-  for (const sr of segmentStopsRes.rows as Array<Record<string, unknown>>) {
-    const id = String(sr.rid);
-    const list = segStopsByRid.get(id) ?? [];
-    list.push(sr);
-    segStopsByRid.set(id, list);
-  }
-
   let hasPerCarriageTelemetry = false;
   let hasTrainTelemetry = false;
 
@@ -986,29 +1413,7 @@ async function loadCorridorLiveCrowding(
     const tocCode = String(row.toc_code ?? "UNK");
     const depSlot = depSched ? getUkSlotInfo(depSched).slot30m : slot30m;
     const slotFallback = slotFallbackMap.get(`${tocCode}|${depSlot}`) ?? null;
-
-    const fromSeq = Number(row.from_seq ?? 0);
-    const toSeq = Number(row.to_seq ?? 999);
-    const allStops = segStopsByRid.get(rid) ?? [];
-    const segmentStops: SegmentStopCrowding[] = allStops
-      .filter((s) => {
-        const seq = Number(s.stop_seq);
-        return seq >= fromSeq && seq <= toSeq;
-      })
-      .map((s) => {
-        const seq = Number(s.stop_seq);
-        const tpl = String(s.tiploc);
-        return {
-          tiploc: tpl,
-          stationName: resolveStation(tpl).name,
-          scheduledTime: s.sched_ts ? new Date(String(s.sched_ts)).toISOString() : null,
-          loadingPct: s.loading_pct != null ? Number(s.loading_pct) : null,
-          typicalPct:
-            s.typical_loading_pct != null ? Number(s.typical_loading_pct) : null,
-          isOrigin: seq === fromSeq,
-          isDest: seq === toSeq,
-        };
-      });
+    const segmentStops = segStopsByRid.get(rid) ?? [];
 
     const entry = buildServiceCrowdingEntry({
       row,
@@ -1024,6 +1429,59 @@ async function loadCorridorLiveCrowding(
     else if (entry.overallPct != null) hasTrainTelemetry = true;
     return entry;
   });
+
+  const firstHasLive =
+    services[0]?.crowdingTier === "live_coaches" ||
+    services[0]?.crowdingTier === "live_train";
+  let latestLiveService: CorridorServiceCrowding | null = null;
+  const latestRows = (latestLiveRowRes.rows ?? []) as Array<Record<string, unknown>>;
+  if (isNowMode && !firstHasLive && latestRows.length > 0) {
+    const lRow = latestRows[0];
+    const lRid = String(lRow.rid);
+    const lStopsMap = await enrichStopsForServices({
+      rows: [lRow],
+      fromTiplocs,
+      fallbackDow: preferredDow,
+      fallbackDowGroup: dowGroup,
+      fallbackSlot30m: slot30m,
+    });
+    const lStops = lStopsMap.get(lRid) ?? [];
+    const lDepSched = lRow.dep_scheduled
+      ? new Date(String(lRow.dep_scheduled))
+      : null;
+    const lToc = String(lRow.toc_code ?? "UNK");
+    const lSlot = lDepSched ? getUkSlotInfo(lDepSched).slot30m : slot30m;
+    const builtLatest = buildServiceCrowdingEntry({
+      row: lRow,
+      now,
+      originName: fromResolved.name,
+      uidProfile: uidProfileMap.get(String(lRow.uid)) ?? null,
+      slotFallback: slotFallbackMap.get(`${lToc}|${lSlot}`) ?? null,
+      stationHasCrowding:
+        originStation.livePct != null || originStation.typicalNowPct != null,
+      segmentStops: lStops,
+    });
+    // Fallback to the train's latest captured stop loading if run.live_loading_pct cleared upon arrival
+    if (builtLatest.overallPct == null) {
+      const latestStop = lStops.find((s) => s.isLatestLive);
+      if (latestStop && latestStop.loadingPct != null) {
+        builtLatest.overallPct = latestStop.loadingPct;
+        builtLatest.weighedAtName = latestStop.stationName;
+        if (latestStop.coaches.length > 0) {
+          builtLatest.crowdingTier = "live_coaches";
+          builtLatest.coaches = latestStop.coaches.map((c) => ({
+            coachNumber: c.coachNumber,
+            loadingPct: c.loadingPct,
+          }));
+        } else {
+          builtLatest.crowdingTier = "live_train";
+        }
+      }
+    }
+    if (builtLatest.overallPct != null || lStops.some((s) => s.loadingPct != null)) {
+      latestLiveService = builtLatest;
+    }
+  }
 
   const routeSlug = (routeRes.rows[0] as { slug?: string } | undefined)?.slug ?? null;
 
@@ -1049,6 +1507,7 @@ async function loadCorridorLiveCrowding(
     originStation,
     destStation,
     services,
+    latestLiveService,
     hasPerCarriageTelemetry,
     hasTrainTelemetry,
   };
@@ -1377,39 +1836,112 @@ async function loadStationLiveCrowding(
   const uids = Array.from(new Set(rows.map((r) => String(r.uid))));
   const { preferredDow, slotsSql, dowsSql, dowGroupsSql } =
     collectMatchedSlotScope(rows, slot30m, dow, dowGroup);
+  const recentWindowStart = new Date(targetInstant.getTime() - 60 * 60_000);
 
-  const [stationCrowding, uidProfilesRes, rollupRes] = await Promise.all([
-    getStationCrowdingSummary(code, firstDepInstant, { isNowMode }),
-    rows.length > 0
-      ? db.execute(sql`
-          SELECT uid, tiploc, avg_pct, coach_labels, coach_avg_pct
-          FROM crowding_uid_profiles
-          WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
-            AND tiploc IN (${tiplocSql})
-            AND dow_group IN (${dowGroupsSql})
-        `)
-      : Promise.resolve({ rows: [] }),
-    rows.length > 0
-      ? db.execute(sql`
-          SELECT
-            toc_code,
-            dow,
-            route_id,
-            slot_30m,
-            coach_count,
-            SUM(sample_count)::int AS samples,
-            SUM(sum_pct)::int AS sum_pct,
-            coach_labels,
-            coach_sum_pct,
-            coach_sample_cnt
-          FROM crowding_stop_rollups
-          WHERE tiploc IN (${tiplocSql})
-            AND dow IN (${dowsSql})
-            AND slot_30m IN (${slotsSql})
-          GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
-        `)
-      : Promise.resolve({ rows: [] }),
-  ]);
+  const [stationCrowding, uidProfilesRes, rollupRes, segStopsByRid, latestLiveRowRes] =
+    await Promise.all([
+      getStationCrowdingSummary(code, firstDepInstant, { isNowMode }),
+      rows.length > 0
+        ? db.execute(sql`
+            SELECT uid, tiploc, avg_pct, coach_labels, coach_avg_pct
+            FROM crowding_uid_profiles
+            WHERE uid IN (${sql.join(uids.map((u) => sql`${u}`), sql`, `)})
+              AND tiploc IN (${tiplocSql})
+              AND dow_group IN (${dowGroupsSql})
+          `)
+        : Promise.resolve({ rows: [] }),
+      rows.length > 0
+        ? db.execute(sql`
+            SELECT
+              toc_code,
+              dow,
+              route_id,
+              slot_30m,
+              coach_count,
+              SUM(sample_count)::int AS samples,
+              SUM(sum_pct)::int AS sum_pct,
+              coach_labels,
+              coach_sum_pct,
+              coach_sample_cnt
+            FROM crowding_stop_rollups
+            WHERE tiploc IN (${tiplocSql})
+              AND dow IN (${dowsSql})
+              AND slot_30m IN (${slotsSql})
+            GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
+          `)
+        : Promise.resolve({ rows: [] }),
+      enrichStopsForServices({
+        rows,
+        fromTiplocs: tiplocs,
+        fallbackDow: preferredDow,
+        fallbackDowGroup: dowGroup,
+        fallbackSlot30m: slot30m,
+      }),
+      isNowMode
+        ? db.execute(sql`
+            WITH recent AS (
+              SELECT DISTINCT ON (sr.rid)
+                sr.rid,
+                sr.uid,
+                sr.headcode,
+                sr.service_date,
+                sr.toc_code,
+                sr.route_id,
+                sr.origin_tiploc,
+                sr.dest_tiploc,
+                sr.train_class,
+                sr.carriage_count,
+                sr.total_seats,
+                sr.coach_meta,
+                sr.status,
+                sr.is_cancelled AS run_cancelled,
+                sr.live_loading_pct,
+                sr.live_loading_coaches,
+                sr.live_loading_tiploc,
+                sr.live_loading_updated_at,
+                sr.typical_loading_pct AS run_typical_pct,
+                r.origin_name AS route_origin_name,
+                r.dest_name AS route_dest_name,
+                s1.stop_seq AS from_seq,
+                COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_scheduled,
+                COALESCE(s1.actual_dep, s1.actual_arr) AS dep_actual,
+                s1.platform AS dep_platform,
+                s1.delay_dep_min,
+                s1.is_cancelled AS dep_cancelled,
+                s1.loading_pct AS from_loading_pct,
+                s1.coach_labels AS from_coach_labels,
+                s1.coach_loadings AS from_coach_loadings,
+                s1.typical_loading_pct AS from_typical_pct,
+                NULL::timestamptz AS arr_scheduled,
+                NULL::timestamptz AS arr_actual,
+                false AS arr_cancelled
+              FROM service_stops s1
+              INNER JOIN service_runs sr ON sr.rid = s1.rid
+              LEFT JOIN routes r ON r.id = sr.route_id
+              WHERE s1.tiploc IN (${tiplocSql})
+                AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
+                AND s1.stop_type <> 'DT'
+                AND sr.toc_code NOT IN (${excludedTocs})
+                AND NOT sr.is_cancelled
+                AND (
+                  sr.live_loading_pct IS NOT NULL
+                  OR s1.loading_pct IS NOT NULL
+                  OR EXISTS (
+                    SELECT 1 FROM service_stops sx
+                    WHERE sx.rid = sr.rid AND sx.loading_pct IS NOT NULL
+                  )
+                )
+              ORDER BY sr.rid, s1.stop_seq ASC
+            )
+            SELECT *
+            FROM recent
+            WHERE COALESCE(dep_actual, dep_scheduled) >= ${recentWindowStart}
+              AND COALESCE(dep_actual, dep_scheduled) < ${windowStart}
+            ORDER BY COALESCE(dep_actual, dep_scheduled) DESC NULLS LAST
+            LIMIT 1
+          `)
+        : Promise.resolve({ rows: [] }),
+    ]);
 
   const uidProfileMap = new Map<
     string,
@@ -1461,6 +1993,7 @@ async function loadStationLiveCrowding(
           }
         : routeVal ?? stationVal;
 
+    const rid = String(row.rid);
     const entry = buildServiceCrowdingEntry({
       row,
       now,
@@ -1469,12 +2002,64 @@ async function loadStationLiveCrowding(
       slotFallback,
       stationHasCrowding:
         stationCrowding.livePct != null || stationCrowding.typicalNowPct != null,
-      segmentStops: [],
+      segmentStops: segStopsByRid.get(rid) ?? [],
     });
     if (entry.coaches.length > 0) hasPerCarriageTelemetry = true;
     else if (entry.overallPct != null) hasTrainTelemetry = true;
     return entry;
   });
+
+  const firstHasLive =
+    services[0]?.crowdingTier === "live_coaches" ||
+    services[0]?.crowdingTier === "live_train";
+  let latestLiveService: CorridorServiceCrowding | null = null;
+  const latestRows = (latestLiveRowRes.rows ?? []) as Array<Record<string, unknown>>;
+  if (isNowMode && !firstHasLive && latestRows.length > 0) {
+    const lRow = latestRows[0];
+    const lRid = String(lRow.rid);
+    const lStopsMap = await enrichStopsForServices({
+      rows: [lRow],
+      fromTiplocs: tiplocs,
+      fallbackDow: preferredDow,
+      fallbackDowGroup: dowGroup,
+      fallbackSlot30m: slot30m,
+    });
+    const lStops = lStopsMap.get(lRid) ?? [];
+    const lDepSched = lRow.dep_scheduled
+      ? new Date(String(lRow.dep_scheduled))
+      : null;
+    const lToc = String(lRow.toc_code ?? "UNK");
+    const lSlot = lDepSched ? getUkSlotInfo(lDepSched).slot30m : slot30m;
+    const builtLatest = buildServiceCrowdingEntry({
+      row: lRow,
+      now,
+      originName: stResolved.name,
+      uidProfile: uidProfileMap.get(String(lRow.uid)) ?? null,
+      slotFallback: stationSlotMap.get(`${lToc}|${lSlot}`) ?? null,
+      stationHasCrowding:
+        stationCrowding.livePct != null || stationCrowding.typicalNowPct != null,
+      segmentStops: lStops,
+    });
+    if (builtLatest.overallPct == null) {
+      const latestStop = lStops.find((s) => s.isLatestLive);
+      if (latestStop && latestStop.loadingPct != null) {
+        builtLatest.overallPct = latestStop.loadingPct;
+        builtLatest.weighedAtName = latestStop.stationName;
+        if (latestStop.coaches.length > 0) {
+          builtLatest.crowdingTier = "live_coaches";
+          builtLatest.coaches = latestStop.coaches.map((c) => ({
+            coachNumber: c.coachNumber,
+            loadingPct: c.loadingPct,
+          }));
+        } else {
+          builtLatest.crowdingTier = "live_train";
+        }
+      }
+    }
+    if (builtLatest.overallPct != null || lStops.some((s) => s.loadingPct != null)) {
+      latestLiveService = builtLatest;
+    }
+  }
 
   return {
     station: {
@@ -1489,6 +2074,7 @@ async function loadStationLiveCrowding(
     nowIso: now.toISOString(),
     stationCrowding,
     services,
+    latestLiveService,
     hasPerCarriageTelemetry,
     hasTrainTelemetry,
   };
@@ -1549,6 +2135,67 @@ async function getCorridorRouteIds(
   );
 }
 
+async function getCorridorCanonicalStops(
+  fromCode: string,
+  toCode: string,
+  routeIds: number[],
+): Promise<Array<{ stopSeq: number; tiploc: string }>> {
+  if (routeIds.length === 0) return [];
+  return cachedQuery(
+    `corridor:canonical-stops:${fromCode}:${toCode}`,
+    async () => {
+      const fromTiplocs = getTiplocsForStationCode(fromCode);
+      const toTiplocs = getTiplocsForStationCode(toCode);
+      const fromTplSql = sql.join(
+        fromTiplocs.map((t) => sql`${t}`),
+        sql`, `,
+      );
+      const toTplSql = sql.join(
+        toTiplocs.map((t) => sql`${t}`),
+        sql`, `,
+      );
+      const routeIdSql = sql.join(
+        routeIds.slice(0, 30).map((id) => sql`${id}`),
+        sql`, `,
+      );
+      const cutoff7d = addCalendarDays(getTodayUkDateStr(), -7);
+
+      const repRes = await db.execute(sql`
+        SELECT s1.rid
+        FROM service_stops s1
+        INNER JOIN service_stops s2
+          ON s2.rid = s1.rid
+          AND s2.stop_seq > s1.stop_seq
+          AND s2.service_date = s1.service_date
+        INNER JOIN service_runs sr ON sr.rid = s1.rid
+        WHERE sr.route_id IN (${routeIdSql})
+          AND s1.tiploc IN (${fromTplSql})
+          AND s2.tiploc IN (${toTplSql})
+          AND s1.service_date >= ${cutoff7d}
+          AND NOT sr.is_cancelled
+        ORDER BY COALESCE(sr.carriage_count, 0) DESC, s1.service_date DESC
+        LIMIT 1
+      `);
+      const repRid = (repRes.rows[0] as { rid?: string } | undefined)?.rid;
+      if (!repRid) return [];
+
+      const stopsRes = await db.execute(sql`
+        SELECT stop_seq, tiploc
+        FROM service_stops
+        WHERE rid = ${repRid}
+        ORDER BY stop_seq ASC
+      `);
+      return (stopsRes.rows as Array<{ stop_seq: number; tiploc: string }>).map(
+        (r) => ({
+          stopSeq: Number(r.stop_seq),
+          tiploc: String(r.tiploc),
+        }),
+      );
+    },
+    { ttlSec: 3600, swrSec: 7200 },
+  );
+}
+
 export async function getCorridorCrowdingHistory({
   fromQuery,
   toQuery,
@@ -1597,6 +2244,7 @@ export async function getCorridorCrowdingHistory({
       byTimeOfDay: [],
       byDayOfWeek: [],
       byMonth: [],
+      byStation: [],
       originStation,
       destStation,
     };
@@ -1607,24 +2255,81 @@ export async function getCorridorCrowdingHistory({
     sql`, `,
   );
 
-  const rollupRes = await db.execute(sql`
-    SELECT
-      year_month,
-      dow,
-      slot_30m,
-      coach_count,
-      sample_count,
-      sum_pct,
-      high_count,
-      short_form_count,
-      coach_labels,
-      coach_sum_pct,
-      coach_sample_cnt,
-      coach_high_cnt
-    FROM crowding_stop_rollups
-    WHERE route_id IN (${routeIdSql})
-      AND tiploc IN (${fromTiplocSql})
-  `);
+  const fromTiplocSet = new Set(fromTiplocs);
+  const toTiplocSet = new Set(getTiplocsForStationCode(toCode));
+  const resolvedCanonical = await getCorridorCanonicalStops(fromCode, toCode, routeIds);
+  const canonicalTiplocs = Array.from(new Set(resolvedCanonical.map((s) => s.tiploc)));
+
+  const dowWhereSql =
+    dow === "all"
+      ? sql``
+      : dow === "weekday"
+        ? sql`AND dow BETWEEN 0 AND 4`
+        : dow === "weekend"
+          ? sql`AND dow IN (5, 6)`
+          : Number.isFinite(Number.parseInt(dow, 10))
+            ? sql`AND dow = ${Number.parseInt(dow, 10)}`
+            : sql``;
+  const timeWhereSql =
+    timeBand === "all"
+      ? sql``
+      : timeBand === "am_peak"
+        ? sql`AND slot_30m BETWEEN 14 AND 19`
+        : timeBand === "midday"
+          ? sql`AND slot_30m BETWEEN 20 AND 31`
+          : timeBand === "pm_peak"
+            ? sql`AND slot_30m BETWEEN 32 AND 37`
+            : timeBand === "evening"
+              ? sql`AND slot_30m >= 38`
+              : Number.isFinite(Number.parseInt(timeBand, 10))
+                ? sql`AND slot_30m = ${Number.parseInt(timeBand, 10)}`
+                : sql``;
+  const monthWhereSql =
+    month === "all"
+      ? sql``
+      : month.length === 4
+        ? sql`AND year_month LIKE ${`${month}-%`}`
+        : sql`AND year_month = ${month}`;
+
+  const [rollupRes, stationRollupRes] = await Promise.all([
+    db.execute(sql`
+      SELECT
+        year_month,
+        dow,
+        slot_30m,
+        coach_count,
+        sample_count,
+        sum_pct,
+        high_count,
+        short_form_count,
+        coach_labels,
+        coach_sum_pct,
+        coach_sample_cnt,
+        coach_high_cnt
+      FROM crowding_stop_rollups
+      WHERE route_id IN (${routeIdSql})
+        AND tiploc IN (${fromTiplocSql})
+    `),
+    canonicalTiplocs.length > 0
+      ? db.execute(sql`
+          SELECT
+            tiploc,
+            coach_count,
+            SUM(sample_count)::int AS sample_count,
+            SUM(sum_pct)::int AS sum_pct,
+            coach_labels,
+            coach_sum_pct,
+            coach_sample_cnt
+          FROM crowding_stop_rollups
+          WHERE route_id IN (${routeIdSql})
+            AND tiploc IN (${sql.join(canonicalTiplocs.map((t) => sql`${t}`), sql`, `)})
+            ${dowWhereSql}
+            ${timeWhereSql}
+            ${monthWhereSql}
+          GROUP BY tiploc, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
+        `)
+      : Promise.resolve({ rows: [] }),
+  ]);
 
   const allRows = rollupRes.rows as Array<Record<string, unknown>>;
   const availableMonths = Array.from(
@@ -1844,6 +2549,36 @@ export async function getCorridorCrowdingHistory({
       coaches: buildBucketCoaches(b),
     }));
 
+  const stationBuckets = new Map<string, CoachBucket>();
+  for (const r of stationRollupRes.rows as Array<Record<string, unknown>>) {
+    const tpl = String(r.tiploc);
+    const samples = Number(r.sample_count ?? 0);
+    const sumPct = Number(r.sum_pct ?? 0);
+    if (samples <= 0) continue;
+    const sb = stationBuckets.get(tpl) ?? makeCoachBucket();
+    addRowToCoachBucket(sb, r, samples, sumPct);
+    stationBuckets.set(tpl, sb);
+  }
+
+  const byStation = resolvedCanonical
+    .map((cs) => {
+      const b = stationBuckets.get(cs.tiploc);
+      const st = resolveStation(cs.tiploc);
+      if (!b || b.samples <= 0) return null;
+      return {
+        stopSeq: cs.stopSeq,
+        tiploc: cs.tiploc,
+        crs: st.crs,
+        stationName: st.name,
+        avgPct: Math.round(b.sumPct / b.samples),
+        sampleCount: b.samples,
+        isOrigin: fromTiplocSet.has(cs.tiploc),
+        isDest: toTiplocSet.has(cs.tiploc),
+        coaches: buildBucketCoaches(b),
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
   return {
     from: { code: fromCode, name: fromResolved.name, crs: fromResolved.crs },
     to: { code: toCode, name: toResolved.name, crs: toResolved.crs },
@@ -1858,6 +2593,7 @@ export async function getCorridorCrowdingHistory({
     byTimeOfDay,
     byDayOfWeek,
     byMonth,
+    byStation,
     originStation,
     destStation,
   };
@@ -2090,17 +2826,29 @@ export async function getStationCrowdingDetail({
           sampleCount: b.weight,
         }));
 
+      const tflLivePct =
+        isFreshLive && liveRow?.percentage_of_baseline != null
+          ? Number(liveRow.percentage_of_baseline)
+          : null;
+      const darwinLive =
+        tflLivePct == null
+          ? await fetchRecentDarwinStationLive(allTiplocs, realNow)
+          : null;
+
       return {
         station: { code, name: st.name, crs: st.crs },
         filters: { dow, timeBand, month },
-        livePct:
-          isFreshLive && liveRow?.percentage_of_baseline != null
-            ? Number(liveRow.percentage_of_baseline)
-            : null,
+        livePct: tflLivePct ?? darwinLive?.pct ?? null,
         liveUpdatedLabel:
-          isFreshLive && liveRow?.time_local
+          tflLivePct != null && liveRow?.time_local
             ? String(liveRow.time_local).slice(11, 16)
-            : null,
+            : darwinLive?.updatedLabel ?? null,
+        liveSource:
+          tflLivePct != null
+            ? "tfl_live"
+            : darwinLive != null
+              ? "darwin_live"
+              : null,
         source: activeCurveSource as StationCrowdingDetailResult["source"],
         stepMinutes,
         availableMonths,

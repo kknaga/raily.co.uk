@@ -193,7 +193,7 @@ export function StationCrowdingPanel({
               {name}
             </h3>
             {livePct != null ? (
-              <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-[var(--text-muted)]">
+              <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-[var(--live-ink)]">
                 · {livePct}% live
               </span>
             ) : null}

@@ -233,6 +233,22 @@ export function TrainStopsTable({
         ),
     },
     {
+      key: "crowding",
+      label: "Crowding",
+      type: "number",
+      align: "right",
+      sortable: false,
+      mobileRole: "detail",
+      render: (s) =>
+        s.loadingPct != null ? (
+          <span className="font-mono text-xs font-semibold tabular-nums text-[var(--live-ink)]">
+            {s.loadingPct}%
+          </span>
+        ) : (
+          <span className="font-mono text-xs text-[var(--text-muted)]">-</span>
+        ),
+    },
+    {
       key: "delay",
       label: "Delay",
       type: "number",

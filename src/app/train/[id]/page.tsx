@@ -7,6 +7,7 @@ import {
   StatusBadge,
 } from "@/components/Badges";
 import { TrainSilhouette } from "@/components/CarriageStrip";
+import { TrainStopProgression } from "@/components/TrainStopProgression";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { TrainStopsTable } from "@/components/ProfileTables";
@@ -446,14 +447,58 @@ export default async function TrainProfilePage({
             <h2 className="font-serif text-lg font-semibold">
               Live Passenger Crowding
             </h2>
-            <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
-              {latestRun.liveLoadingPct}%
+            <span className="font-mono text-sm font-semibold tabular-nums text-[var(--live-ink)]">
+              {latestRun.liveLoadingPct}% live
             </span>
           </div>
           <TrainSilhouette
             coaches={latestRun.liveLoadingCoaches}
             overallPct={latestRun.liveLoadingPct}
             carriageCount={latestRun.carriageCount}
+          />
+        </section>
+      ) : null}
+
+      {/* Station-by-station crowding captured across all calling points */}
+      {stops.some(
+        (s) =>
+          s.loadingPct != null ||
+          (s.coachLoadings != null && s.coachLoadings.length > 0),
+      ) ? (
+        <section className="space-y-3 border-b border-[var(--border-subtle)] pb-5">
+          <h2 className="font-serif text-lg font-semibold tracking-tight">
+            Station-by-station crowding
+          </h2>
+          <TrainStopProgression
+            defaultScope="all"
+            stops={stops.map((s, idx) => {
+              const coaches =
+                s.coachLoadings && s.coachLoadings.length > 0
+                  ? s.coachLoadings.map((pct, cIdx) => ({
+                      coachNumber: s.coachLabels?.[cIdx] ?? String(cIdx + 1),
+                      loadingPct: pct,
+                    }))
+                  : [];
+              return {
+                stopSeq: s.stopSeq,
+                tiploc: s.tiploc,
+                crs: s.crs,
+                stationName: s.stationName,
+                scheduledTime: s.scheduledDep ?? s.scheduledArr,
+                actualTime: s.actualDep ?? s.actualArr,
+                isCancelled: s.isCancelled,
+                loadingPct: s.loadingPct,
+                typicalPct: null,
+                coaches,
+                typicalCoaches: [],
+                isTrainOrigin: idx === 0,
+                isTrainDest: idx === stops.length - 1,
+                isOrigin: idx === 0,
+                isDest: idx === stops.length - 1,
+                isLatestLive: false,
+                inUserSegment: true,
+              };
+            })}
           />
         </section>
       ) : null}

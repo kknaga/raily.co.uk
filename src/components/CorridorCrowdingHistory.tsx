@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import type {
   CorridorHistoryResult,
+  SegmentStopCrowding,
   StationCrowdingDetailResult,
   StationCrowdingSnapshot,
 } from "@/lib/queries/crowding";
@@ -14,6 +16,7 @@ import {
   type CrowdingTimeBar,
 } from "./HourlyCrowdingScrubber";
 import { StationCrowdingPanel } from "./StationCrowdingPanel";
+import { TrainStopProgression } from "./TrainStopProgression";
 import {
   CHART_VIEW_OPTIONS,
   DOW_FILTER_OPTIONS,
@@ -167,6 +170,37 @@ export function CorridorCrowdingHistory({
     destSnap.quarterHourCurve.length > 0 ||
     destSnap.hourlyCurve.length > 0;
 
+  const historicalStops: SegmentStopCrowding[] = useMemo(() => {
+    if (!data.byStation || data.byStation.length <= 1) return [];
+    const origIdx = data.byStation.findIndex((s) => s.isOrigin);
+    const destIdx = data.byStation.findIndex((s) => s.isDest);
+    return data.byStation.map((s, idx) => ({
+      stopSeq: s.stopSeq,
+      tiploc: s.tiploc,
+      crs: s.crs,
+      stationName: s.stationName,
+      scheduledTime: null,
+      actualTime: null,
+      isCancelled: false,
+      loadingPct: null,
+      typicalPct: s.avgPct,
+      coaches: [],
+      typicalCoaches: s.coaches.map((c) => ({
+        coachNumber: c.coachNumber,
+        loadingPct: c.avgPct,
+      })),
+      isTrainOrigin: idx === 0,
+      isTrainDest: idx === data.byStation.length - 1,
+      isOrigin: s.isOrigin,
+      isDest: s.isDest,
+      isLatestLive: false,
+      inUserSegment:
+        origIdx >= 0 && destIdx >= origIdx
+          ? idx >= origIdx && idx <= destIdx
+          : true,
+    }));
+  }, [data.byStation]);
+
   return (
     <section
       aria-label="Typical train and station crowding"
@@ -312,6 +346,23 @@ export function CorridorCrowdingHistory({
                   isTypical
                 />
               </div>
+            ) : null}
+
+            {historicalStops.length > 1 ? (
+              <details className="group border-t border-[var(--border-subtle)] pt-3">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
+                  <span>
+                    Across all stations ({historicalStops.length} stops)
+                  </span>
+                  <ChevronDown
+                    className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <div className="pt-3">
+                  <TrainStopProgression stops={historicalStops} defaultScope="all" />
+                </div>
+              </details>
             ) : null}
           </>
         ) : (

@@ -1141,3 +1141,102 @@ test("TrainStateStore clears stop actuals on replacement schedule cancellation a
   assert.equal(svc.liveLoadingTiploc, null);
   assert.equal(svc.liveLoadingUpdatedAt, null);
 });
+
+test("TrainStateStore preserves stop loading across Darwin clear events and captures late stop loading on completed services", () => {
+  const store = new TrainStateStore();
+
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-17T08:00:00Z",
+        uR: {
+          schedule: {
+            rid: "202612178700001",
+            uid: "X70099",
+            trainId: "9U10",
+            ssd: "2026-12-17",
+            toc: "XR",
+            OR: { tpl: "STHALL", ptd: "08:05" },
+            IP: { tpl: "EALINGB", pta: "08:10", ptd: "08:11" },
+            DT: { tpl: "PADTLL", pta: "08:22" },
+          },
+        },
+      }),
+    )!,
+  );
+
+  // Live coach loading recorded at Ealing Broadway, then cleared on Darwin
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-17T08:11:00Z",
+        uR: {
+          formationLoading: {
+            rid: "202612178700001",
+            tpl: "EALINGB",
+            ptd: "08:11",
+            loading: [
+              { coachNumber: "1", loadingPercentage: "40" },
+              { coachNumber: "2", loadingPercentage: "60" },
+            ],
+          },
+        },
+      }),
+    )!,
+  );
+  assert.equal(store.getService("202612178700001")!.stops[1].loadingPct, 50);
+
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-17T08:13:00Z",
+        uR: {
+          formationLoading: {
+            rid: "202612178700001",
+            tpl: "EALINGB",
+            ptd: "08:11",
+          },
+        },
+      }),
+    )!,
+  );
+  const afterClear = store.getService("202612178700001")!;
+  assert.equal(afterClear.stops[1].loadingPct, 50);
+  assert.deepEqual(afterClear.stops[1].coachLoadings, [40, 60]);
+  assert.equal(afterClear.liveLoadingPct, null);
+
+  // Train reaches terminus, then a late formationLoading arrives for PADTLL
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-17T08:23:00Z",
+        uR: {
+          TS: {
+            rid: "202612178700001",
+            ssd: "2026-12-17",
+            Location: [{ tpl: "PADTLL", pta: "08:22", arr: { at: "08:22" } }],
+          },
+        },
+      }),
+    )!,
+  );
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-17T08:23:30Z",
+        uR: {
+          formationLoading: {
+            rid: "202612178700001",
+            tpl: "PADTLL",
+            pta: "08:22",
+            loadingPercentage: "64",
+          },
+        },
+      }),
+    )!,
+  );
+  const completed = store.getService("202612178700001")!;
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.liveLoadingPct, null);
+  assert.equal(completed.stops[2].loadingPct, 64);
+});

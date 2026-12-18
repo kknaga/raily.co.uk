@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { formatTimeHm } from "@/lib/format";
 import { addCalendarDays } from "@/lib/rail/operators";
 import type {
   CorridorHistoryResult,
@@ -92,25 +94,32 @@ export function CorridorCrowdingExplorer({
   ) => {
     const val = snap.livePct ?? snap.atTrainTimePct;
     if (val == null) return null;
-    const tag =
-      snap.livePct != null
+    const isLiveStation = snap.livePct != null;
+    return {
+      labelName,
+      isLive: isLiveStation,
+      text: isLiveStation
         ? `${snap.livePct}% live`
-        : `${snap.atTrainTimePct}% typ`;
-    return `${labelName} ${tag}`;
+        : `${snap.atTrainTimePct}% typ`,
+    };
   };
 
   const stationContextParts = isCorridor
     ? [
         formatStationAtTime(live.originStation, live.from.name),
         formatStationAtTime(live.destStation, live.to.name),
-      ].filter((x): x is string => Boolean(x))
+      ].filter((x): x is NonNullable<typeof x> => Boolean(x))
     : [formatStationAtTime(live.stationCrowding, live.station.name)].filter(
-        (x): x is string => Boolean(x),
+        (x): x is NonNullable<typeof x> => Boolean(x),
       );
 
   const refTimeLabel = isCorridor
     ? live.originStation.atTrainTimeLabel
     : live.stationCrowding.atTrainTimeLabel;
+  const latestLive = isNowMode ? live.latestLiveService : null;
+  const latestLiveDep = latestLive
+    ? formatTimeHm(latestLive.actualDeparture ?? latestLive.scheduledDeparture)
+    : null;
 
   return (
     <div className="space-y-10">
@@ -125,13 +134,65 @@ export function CorridorCrowdingExplorer({
         />
 
         {stationContextParts.length > 0 ? (
-          <p className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
             <StationGlyph className="h-3 w-3.5 shrink-0" />
             <span>
-              Station{refTimeLabel ? ` at ${refTimeLabel}` : ""}:{" "}
-              {stationContextParts.join(" · ")}
+              Station{refTimeLabel ? ` at ${refTimeLabel}` : ""}:
             </span>
+            {stationContextParts.map((part, idx) => (
+              <span key={part.labelName} className="inline-flex items-center gap-1">
+                {idx > 0 ? <span>·</span> : null}
+                <span>{part.labelName}</span>
+                <span
+                  className={
+                    part.isLive
+                      ? "font-semibold text-[var(--live-ink)]"
+                      : "text-[var(--text-muted)]"
+                  }
+                >
+                  {part.text}
+                </span>
+              </span>
+            ))}
           </p>
+        ) : null}
+
+        {latestLive ? (
+          <details className="group border-t border-[var(--border-subtle)] pt-3">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs text-[var(--text-muted)] transition-opacity hover:opacity-80 [&::-webkit-details-marker]:hidden">
+              <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono tabular-nums">
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--live-ink)]"
+                  aria-hidden="true"
+                />
+                <span className="font-semibold text-[var(--live-ink)]">
+                  Latest live
+                </span>
+                {latestLiveDep && latestLiveDep !== "-" ? (
+                  <span>· {latestLiveDep}</span>
+                ) : null}
+                {latestLive.overallPct != null ? (
+                  <span className="font-semibold text-[var(--live-ink)]">
+                    · {latestLive.overallPct}%
+                  </span>
+                ) : null}
+                {latestLive.weighedAtName ? (
+                  <span>at {latestLive.weighedAtName}</span>
+                ) : null}
+              </span>
+              <ChevronDown
+                className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180"
+                aria-hidden="true"
+              />
+            </summary>
+            <div className="mt-2 border-t border-[var(--border-subtle)]">
+              <TrainCrowdingRow
+                service={latestLive}
+                showDestination={showDestination}
+                compact
+              />
+            </div>
+          </details>
         ) : null}
 
         {!isCorridor ? (

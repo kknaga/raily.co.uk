@@ -613,6 +613,8 @@ export interface TrainProfileData {
     platform: string | null;
     isCancelled: boolean;
     loadingPct: number | null;
+    coachLabels?: string[] | null;
+    coachLoadings?: number[] | null;
   }>;
   consistDefects: Array<{
     code: string | null;
@@ -946,6 +948,8 @@ export async function getTrainProfile(
           platform: s.platform,
           isCancelled: s.isCancelled,
           loadingPct: s.loadingPct,
+          coachLabels: s.coachLabels ?? null,
+          coachLoadings: s.coachLoadings ?? null,
         };
       }),
       consistDefects: consistRows[0]?.defectsJson ?? [],

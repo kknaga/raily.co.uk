@@ -101,7 +101,7 @@ export function HourlyCrowdingScrubber({
               <span />
             )}
             {liveBadgePct != null ? (
-              <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+              <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-[var(--live-ink)]">
                 {liveBadgePct}% live
               </span>
             ) : null}
@@ -115,7 +115,7 @@ export function HourlyCrowdingScrubber({
             {" · "}
             <span className="font-semibold">{activeItem.avgPct}%</span>
             {activeItem.livePct != null ? (
-              <span className="text-[var(--text-muted)]">
+              <span className="font-semibold text-[var(--live-ink)]">
                 {" "}
                 · Live {activeItem.livePct}%
               </span>
@@ -203,7 +203,7 @@ export function HourlyCrowdingScrubber({
                   >
                     {livePct != null ? (
                       <span
-                        className="absolute inset-x-[2px] bottom-0 rounded-t-[1px] bg-[var(--train-ink)] opacity-90"
+                        className="absolute inset-x-[2px] bottom-0 rounded-t-[1px] bg-[var(--live-ink)] opacity-90"
                         style={{
                           height: `${Math.max(8, Math.round((livePct / Math.max(pct, 1)) * 100))}%`,
                         }}

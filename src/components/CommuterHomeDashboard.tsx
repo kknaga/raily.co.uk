@@ -348,7 +348,9 @@ function HomeLineRow({
           </Link>
 
           <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-            <span>{statusNote ?? ""}</span>
+            <span className={isLive ? "font-medium text-[var(--live-ink)]" : ""}>
+              {statusNote ?? ""}
+            </span>
             <Link
               href={titleHref}
               className="font-medium text-[var(--text-primary)] hover:underline"

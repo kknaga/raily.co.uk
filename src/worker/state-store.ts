@@ -478,7 +478,44 @@ export class TrainStateStore {
     for (const [rid, list] of loadingsByRid.entries()) {
       const svc = this.services.get(rid);
       if (!svc) continue;
-      if (svc.status === "completed" || svc.status === "cancelled" || svc.isCancelled) {
+      if (svc.status === "cancelled" || svc.isCancelled) {
+        continue;
+      }
+      const isCompleted = svc.status === "completed";
+      if (isCompleted) {
+        // Persist late-arriving stop readings onto completed runs for history &
+        // station-by-station progression without restoring svc.liveLoading*.
+        let stopTouched = false;
+        for (const loading of list) {
+          if (
+            loading.clear ||
+            !loading.tiploc ||
+            (loading.totalLoadingPct == null && loading.coaches.length === 0)
+          ) {
+            continue;
+          }
+          const stop = findStopForLoading(
+            svc,
+            loading.tiploc,
+            loading.scheduledTime,
+          );
+          if (!stop || stop.isCancelled) continue;
+          if (loading.totalLoadingPct != null) {
+            stop.loadingPct = loading.totalLoadingPct;
+          }
+          if (loading.coaches.length > 0) {
+            stop.coachLabels = loading.coaches.map((c) => c.coachNumber);
+            stop.coachLoadings = loading.coaches.map((c) => c.loadingPct);
+          }
+          if (loading.loadingCategory) {
+            stop.loadingCategory = loading.loadingCategory;
+          }
+          stopTouched = true;
+        }
+        if (stopTouched) {
+          svc.lastUpdatedAt = now;
+          this.dirtyRids.add(svc.rid);
+        }
         continue;
       }
       if (
@@ -492,29 +529,14 @@ export class TrainStateStore {
       let touched = false;
       for (const loading of list) {
         if (loading.clear) {
-          if (loading.tiploc) {
-            const stop = findStopForLoading(
-              svc,
-              loading.tiploc,
-              loading.scheduledTime,
-            );
-            if (stop) {
-              stop.loadingPct = null;
-              stop.coachLabels = null;
-              stop.coachLoadings = null;
-            }
-          }
-          const rep = pickRepresentativeLoadingStop(svc, now);
-          if (!loading.tiploc || loading.tiploc === svc.liveLoadingTiploc || rep == null) {
+          // Preserve stop-level telemetry already recorded at prior stations so
+          // commuters and historical rollups see where the train filled/emptied.
+          if (!loading.tiploc || loading.tiploc === svc.liveLoadingTiploc) {
             svc.liveLoadingCoaches = null;
+            svc.liveLoadingPct = null;
+            svc.liveLoadingTiploc = null;
+            svc.liveLoadingSource = null;
           }
-          svc.liveLoadingPct = rep?.loadingPct ?? null;
-          svc.liveLoadingTiploc = rep?.tiploc ?? null;
-          svc.liveLoadingSource = svc.liveLoadingCoaches?.length
-            ? "coaches"
-            : rep?.loadingPct != null
-              ? "train"
-              : null;
           touched = true;
           continue;
         }
