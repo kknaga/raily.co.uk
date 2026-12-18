@@ -960,6 +960,9 @@ export async function hydrateActiveServicesFromDb(
   const now = new Date();
   const today = getTodayUkDateStr(now);
   const yesterday = addCalendarDays(today, -1);
+  const sixHoursAgo = new Date(now.getTime() - 6 * 3600 * 1000);
+  const sixHoursAhead = new Date(now.getTime() + 6 * 3600 * 1000);
+  const ninetyMinAgo = new Date(now.getTime() - 90 * 60 * 1000);
 
   const runs = await db
     .select()
@@ -968,44 +971,49 @@ export async function hydrateActiveServicesFromDb(
       and(
         gte(serviceRuns.serviceDate, yesterday),
         notInArray(serviceRuns.tocCode, [...EXCLUDED_TOC_CODES]),
+        sql`COALESCE(${serviceRuns.scheduledArrival}, ${serviceRuns.scheduledDeparture}, ${serviceRuns.updatedAt}) >= ${sixHoursAgo}`,
+        sql`(${serviceRuns.scheduledDeparture} IS NULL OR COALESCE(${serviceRuns.scheduledDeparture}, ${serviceRuns.scheduledArrival}) <= ${sixHoursAhead})`,
         or(
-          gte(serviceRuns.serviceDate, today),
           eq(serviceRuns.status, "scheduled"),
           eq(serviceRuns.status, "running"),
+          gte(serviceRuns.updatedAt, ninetyMinAgo),
         ),
       ),
     );
 
   if (runs.length === 0) return 0;
 
-  const stopRows = await db
-    .select()
-    .from(serviceStops)
-    .where(gte(serviceStops.serviceDate, yesterday))
-    .orderBy(serviceStops.rid, serviceStops.stopSeq);
-
   const stopsByRid = new Map<string, ActiveStopState[]>();
-  for (const row of stopRows) {
-    const arr = stopsByRid.get(row.rid) ?? [];
-    arr.push({
-      stopSeq: row.stopSeq,
-      tiploc: row.tiploc,
-      stopType: (row.stopType as "OR" | "IP" | "DT") || "IP",
-      scheduledArr: row.scheduledArr,
-      scheduledDep: row.scheduledDep,
-      actualArr: row.actualArr,
-      actualDep: row.actualDep,
-      delayArrMin: row.delayArrMin,
-      delayDepMin: row.delayDepMin,
-      platform: row.platform,
-      isCancelled: row.isCancelled,
-      loadingPct: row.loadingPct,
-      coachLabels: row.coachLabels,
-      coachLoadings: row.coachLoadings,
-      loadingCategory: row.loadingCategory,
-      typicalLoadingPct: row.typicalLoadingPct,
-    });
-    stopsByRid.set(row.rid, arr);
+  const rids = runs.map((r) => r.rid);
+  for (const ridChunk of chunkArray(rids, 500)) {
+    const stopRows = await db
+      .select()
+      .from(serviceStops)
+      .where(inArray(serviceStops.rid, ridChunk))
+      .orderBy(serviceStops.rid, serviceStops.stopSeq);
+
+    for (const row of stopRows) {
+      const arr = stopsByRid.get(row.rid) ?? [];
+      arr.push({
+        stopSeq: row.stopSeq,
+        tiploc: row.tiploc,
+        stopType: (row.stopType as "OR" | "IP" | "DT") || "IP",
+        scheduledArr: row.scheduledArr,
+        scheduledDep: row.scheduledDep,
+        actualArr: row.actualArr,
+        actualDep: row.actualDep,
+        delayArrMin: row.delayArrMin,
+        delayDepMin: row.delayDepMin,
+        platform: row.platform,
+        isCancelled: row.isCancelled,
+        loadingPct: row.loadingPct,
+        coachLabels: row.coachLabels,
+        coachLoadings: row.coachLoadings,
+        loadingCategory: row.loadingCategory,
+        typicalLoadingPct: row.typicalLoadingPct,
+      });
+      stopsByRid.set(row.rid, arr);
+    }
   }
 
   let hydrated = 0;
