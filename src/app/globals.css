@@ -593,3 +593,95 @@
     forced-color-adjust: none;
   }
 }
+
+/* Semantic top navigation <progress> bar */
+.raily-nav-progress {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 3px;
+  border: 0;
+  background: transparent;
+  overflow: clip;
+}
+
+.raily-nav-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.raily-nav-progress::-webkit-progress-value {
+  background: linear-gradient(to right, var(--train-ink), var(--rail-blue));
+}
+
+.raily-nav-progress::-moz-progress-bar {
+  background: linear-gradient(to right, var(--train-ink), var(--rail-blue));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .raily-nav-progress::-webkit-progress-value {
+    transition: inline-size 0.2s ease-out;
+  }
+
+  .raily-nav-progress::-moz-progress-bar {
+    transition: inline-size 0.2s ease-out;
+  }
+}
+
+/* Skeleton loading placeholders (Modern Web Guidance) */
+.raily-skeleton {
+  --skeleton-tone: color-mix(in oklab, var(--bg-page) 88%, var(--text-primary));
+  --skeleton-highlight: color-mix(in oklab, var(--bg-page) 95%, var(--bg-surface));
+}
+
+.raily-skeleton-surface {
+  --skeleton-tone: color-mix(in oklab, var(--bg-surface) 88%, var(--text-primary));
+  --skeleton-highlight: color-mix(in oklab, var(--bg-surface) 96%, var(--bg-page));
+}
+
+.raily-skeleton-bar,
+.raily-skeleton-block {
+  background-color: var(--skeleton-tone);
+  user-select: none;
+}
+
+.raily-skeleton-bar {
+  border-radius: 3px;
+}
+
+.raily-skeleton-block {
+  border-radius: 3px;
+}
+
+@keyframes railySkeletonShimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .raily-skeleton[aria-busy="true"] :is(.raily-skeleton-bar, .raily-skeleton-block) {
+    background-image: linear-gradient(
+      110deg,
+      transparent 28%,
+      var(--skeleton-highlight) 50%,
+      transparent 72%
+    );
+    background-size: 200% 100%;
+    background-attachment: fixed;
+    animation: railySkeletonShimmer 1.8s linear infinite;
+  }
+}
+
+@media (forced-colors: active) {
+  .raily-skeleton[aria-busy="true"] {
+    --skeleton-tone: GrayText;
+    --skeleton-highlight: GrayText;
+  }
+
+  .raily-skeleton[aria-busy="true"] :is(.raily-skeleton-bar, .raily-skeleton-block) {
+    forced-color-adjust: none;
+  }
+}

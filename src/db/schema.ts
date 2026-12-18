@@ -630,6 +630,88 @@ export const crowdingNetworkSnapshots = pgTable("crowding_network_snapshots", {
     .defaultNow(),
 });
 
+export const crowdingSlotProfiles = pgTable(
+  "crowding_slot_profiles",
+  {
+    routeId: integer("route_id")
+      .notNull()
+      .references(() => routes.id, { onDelete: "cascade" }),
+    tiploc: text("tiploc").notNull(),
+    dow: integer("dow").notNull(),
+    slot30m: integer("slot_30m").notNull(),
+    tocCode: text("toc_code").notNull(),
+    coachCount: integer("coach_count").notNull().default(0),
+    sampleCount: integer("sample_count").notNull().default(0),
+    sumPct: integer("sum_pct").notNull().default(0),
+    highCount: integer("high_count").notNull().default(0),
+    veryHighCount: integer("very_high_count").notNull().default(0),
+    shortFormCount: integer("short_form_count").notNull().default(0),
+    coachLabels: text("coach_labels").array(),
+    coachSumPct: integer("coach_sum_pct").array(),
+    coachSampleCnt: integer("coach_sample_cnt").array(),
+    coachHighCnt: integer("coach_high_cnt").array(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.routeId,
+        table.tiploc,
+        table.dow,
+        table.slot30m,
+        table.tocCode,
+        table.coachCount,
+      ],
+    }),
+    index("crowding_slot_profiles_tiploc_dow_slot_idx").on(
+      table.tiploc,
+      table.dow,
+      table.slot30m,
+    ),
+  ],
+);
+
+export const crowdingMonthProfiles = pgTable(
+  "crowding_month_profiles",
+  {
+    routeId: integer("route_id")
+      .notNull()
+      .references(() => routes.id, { onDelete: "cascade" }),
+    tiploc: text("tiploc").notNull(),
+    yearMonth: text("year_month").notNull(),
+    dowGrp: text("dow_grp").notNull(),
+    timeBand: text("time_band").notNull(),
+    tocCode: text("toc_code").notNull(),
+    coachCount: integer("coach_count").notNull().default(0),
+    sampleCount: integer("sample_count").notNull().default(0),
+    sumPct: integer("sum_pct").notNull().default(0),
+    highCount: integer("high_count").notNull().default(0),
+    shortFormCount: integer("short_form_count").notNull().default(0),
+    coachLabels: text("coach_labels").array(),
+    coachSumPct: integer("coach_sum_pct").array(),
+    coachSampleCnt: integer("coach_sample_cnt").array(),
+    coachHighCnt: integer("coach_high_cnt").array(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.routeId,
+        table.tiploc,
+        table.yearMonth,
+        table.dowGrp,
+        table.timeBand,
+        table.tocCode,
+        table.coachCount,
+      ],
+    }),
+  ],
+);
+
 export type RouteRow = typeof routes.$inferSelect;
 export type ServiceRunRow = typeof serviceRuns.$inferSelect;
 export type ServiceStopRow = typeof serviceStops.$inferSelect;

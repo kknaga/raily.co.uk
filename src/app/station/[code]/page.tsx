@@ -79,7 +79,7 @@ export default async function StationProfilePage({
       stationQuery: code,
       date: validDate ?? null,
       atTime: rawAt ?? null,
-      limit: 18,
+      limit: 12,
     }),
     getStationCrowdingDetail({ stationQuery: code }),
     needsBoardSsr

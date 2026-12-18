@@ -57,7 +57,7 @@ export default async function CorridorCrowdingPage({
     toQuery: toCode,
     date: date ?? null,
     atTime: at ?? null,
-    limit: 18,
+    limit: 12,
   });
 
   if (!live) notFound();

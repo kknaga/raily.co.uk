@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { consistAllocations, routes, serviceRuns, serviceStops } from "@/db/schema";
+import { cachedQuery } from "@/lib/cache";
 import {
   canonicalizeTocCode,
   getTodayUkDateStr,
@@ -191,6 +192,13 @@ export async function getRouteProfile(
   window: TimeWindow,
   rawDate?: string | null,
 ): Promise<RouteProfileData | null> {
+  const now = new Date();
+  const today = getTodayUkDateStr(now);
+  const selectedDate = parseDateParam(rawDate) ?? today;
+
+  return cachedQuery(
+    `profile:route:${slug}:${window}:${selectedDate}:${today}`,
+    async () => {
   try {
     let routeRows = await db
       .select()
@@ -210,9 +218,6 @@ export async function getRouteProfile(
     if (!route) return null;
 
     const cutoff = getCutoffDateStr(window);
-    const now = new Date();
-    const today = getTodayUkDateStr(now);
-    const selectedDate = parseDateParam(rawDate) ?? today;
     const excludedTocs = sqlExcludedTocs();
 
     const origTiplocs = getTiplocsForStationCode(route.originTiploc);
@@ -552,6 +557,9 @@ export async function getRouteProfile(
   } catch {
     return null;
   }
+    },
+    { ttlSec: 45, swrSec: 120, shouldCache: (v) => v !== null },
+  );
 }
 
 export interface TrainProfileData {
@@ -674,11 +682,15 @@ export interface RoutePeerRun {
 export async function getTrainProfile(
   id: string,
 ): Promise<TrainProfileData | null> {
+  const cleanId = decodeURIComponent(id).trim();
+  const now = new Date();
+  const today = getTodayUkDateStr(now);
+
+  return cachedQuery(
+    `profile:train:${cleanId}:${today}`,
+    async () => {
   try {
-    const cleanId = decodeURIComponent(id).trim();
     const excludedTocs = sqlExcludedTocs();
-    const now = new Date();
-    const today = getTodayUkDateStr(now);
     const byRid = await db
       .select()
       .from(serviceRuns)
@@ -1024,6 +1036,9 @@ export async function getTrainProfile(
   } catch {
     return null;
   }
+    },
+    { ttlSec: 20, swrSec: 60, shouldCache: (v) => v !== null },
+  );
 }
 
 export interface OperatorProfileData {
@@ -1067,6 +1082,9 @@ export async function getOperatorProfile(
   const cutoff = getCutoffDateStr(window);
   const today = getTodayUkDateStr();
 
+  return cachedQuery(
+    `profile:operator:${code}:${window}:${today}`,
+    async () => {
   try {
     const effectiveOriginCrs = effectiveStationCrsSql(
       sql`r.origin_tiploc`,
@@ -1327,6 +1345,9 @@ export async function getOperatorProfile(
   } catch {
     return null;
   }
+    },
+    { ttlSec: 120, swrSec: 300, shouldCache: (v) => v !== null },
+  );
 }
 
 export interface StationProfileData {
@@ -1381,6 +1402,9 @@ export async function getStationProfile(
   const today = getTodayUkDateStr(now);
   const excludedTocs = sqlExcludedTocs();
 
+  return cachedQuery(
+    `profile:station:${rawCode.trim().toUpperCase()}:${window}:${today}`,
+    async () => {
   try {
     const tiplocsSql = sql.join(
       tiplocs.map((t) => sql`${t}`),
@@ -1394,7 +1418,7 @@ export async function getStationProfile(
       sql`r.dest_tiploc`,
       sql`r.dest_crs`,
     );
-    const [activeDaysRes, statRes, routesRes, callsRes] = await Promise.all([
+    const [activeDaysRes, statRes, routesRes] = await Promise.all([
       db.execute(sql`
         WITH daily_totals AS (
           SELECT stat_date, SUM(total_calls)::bigint AS day_calls
@@ -1559,44 +1583,22 @@ export async function getStationProfile(
         ORDER BY SUM(d.total_runs) DESC
         LIMIT 25
       `),
-      db.execute(sql`
-        SELECT
-          st.rid,
-          st.stop_type,
-          st.platform,
-          st.scheduled_arr,
-          st.scheduled_dep,
-          st.actual_arr,
-          st.actual_dep,
-          st.delay_arr_min,
-          st.delay_dep_min,
-          st.is_cancelled,
-          sr.uid,
-          sr.headcode,
-          sr.service_date,
-          sr.toc_code,
-          sr.origin_tiploc,
-          sr.dest_tiploc,
-          sr.train_class,
-          r.slug AS route_slug,
-          r.origin_name,
-          r.dest_name
-        FROM service_stops st
-        INNER JOIN service_runs sr ON sr.rid = st.rid
-        LEFT JOIN routes r ON r.id = sr.route_id
-        WHERE st.tiploc IN (${tiplocsSql})
-          AND st.service_date >= ${cutoff}
-          AND st.service_date <= ${today}
-          AND sr.toc_code NOT IN (${excludedTocs})
-        ORDER BY st.service_date DESC, COALESCE(st.scheduled_dep, st.scheduled_arr) DESC NULLS LAST
-        LIMIT 25
-      `),
     ]);
 
     const agg = statRes.rows[0] as Record<string, unknown> | undefined;
     const totalCalls = Number(agg?.total_calls ?? 0);
-    if (!resolved.known && totalCalls === 0 && callsRes.rows.length === 0) {
-      return null;
+    if (!resolved.known && totalCalls === 0) {
+      const stopExistsRes = await db.execute(sql`
+        SELECT 1
+        FROM service_stops
+        WHERE tiploc IN (${tiplocsSql})
+          AND service_date >= ${cutoff}
+          AND service_date <= ${today}
+        LIMIT 1
+      `);
+      if (stopExistsRes.rows.length === 0) {
+        return null;
+      }
     }
 
     const windowActiveDays = computeEffectiveActiveDays(
@@ -1792,55 +1794,6 @@ export async function getStationProfile(
       }
     }
 
-    const nowMs = now.getTime();
-    const recentCalls = (
-      callsRes.rows as Array<Record<string, unknown>>
-    ).map((row) => {
-      const tocCode = String(row.toc_code ?? "UNK");
-      const op = resolveOperator(tocCode);
-      const sched = row.scheduled_dep ?? row.scheduled_arr;
-      const actual = row.actual_dep ?? row.actual_arr;
-      const delay =
-        row.delay_arr_min != null
-          ? Number(row.delay_arr_min)
-          : row.delay_dep_min != null
-            ? Number(row.delay_dep_min)
-            : null;
-      const isCancelled = Boolean(row.is_cancelled);
-      const serviceDate = String(row.service_date);
-      const schedIso = sched ? new Date(String(sched)).toISOString() : null;
-      const actualIso = actual ? new Date(String(actual)).toISOString() : null;
-      const schedMs = toEpochMs(schedIso);
-      const status = isCancelled
-        ? "cancelled"
-        : actualIso != null
-          ? "completed"
-          : (schedMs != null && schedMs <= nowMs - 15 * 60_000) ||
-              (schedMs == null && serviceDate < today)
-            ? "unconfirmed"
-            : "scheduled";
-
-      return {
-        rid: String(row.rid),
-        uid: String(row.uid),
-        headcode: row.headcode ? String(row.headcode) : null,
-        serviceDate,
-        tocCode,
-        operatorShortName: op.shortName,
-        routeSlug: row.route_slug ? String(row.route_slug) : null,
-        originName: displayStationName(String(row.origin_tiploc), row.origin_name),
-        destName: displayStationName(String(row.dest_tiploc), row.dest_name),
-        stopType: String(row.stop_type),
-        platform: row.platform ? String(row.platform) : null,
-        scheduledTime: schedIso,
-        actualTime: actualIso,
-        delayMin: delay,
-        isCancelled,
-        status,
-        trainClass: row.train_class ? String(row.train_class) : null,
-      };
-    });
-
     return {
       station: {
         code: resolved.crs ?? resolved.tiploc,
@@ -1869,7 +1822,7 @@ export async function getStationProfile(
             : 0,
       },
       routes: routesList,
-      recentCalls,
+      recentCalls: [],
     };
   } catch {
     if (!resolved.known) return null;
@@ -1894,6 +1847,9 @@ export async function getStationProfile(
       recentCalls: [],
     };
   }
+    },
+    { ttlSec: 120, swrSec: 300, shouldCache: (v) => v !== null },
+  );
 }
 
 export interface TrainClassProfileData {
@@ -1963,6 +1919,9 @@ export async function getTrainClassProfile(
   const today = getTodayUkDateStr(now);
   const excludedTocs = sqlExcludedTocs();
 
+  return cachedQuery(
+    `profile:class:${cleanSlug}:${window}:${today}`,
+    async () => {
   try {
     const classNamesRes = await db.execute(sql`
       SELECT DISTINCT train_class
@@ -2396,6 +2355,9 @@ export async function getTrainClassProfile(
   } catch {
     return null;
   }
+    },
+    { ttlSec: 180, swrSec: 600, shouldCache: (v) => v !== null },
+  );
 }
 
 void inArray;

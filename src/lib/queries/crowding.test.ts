@@ -5,9 +5,11 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import {
   aggregateRollupSlotMap,
   buildCorridorSlug,
+  buildMonthRangeBounds,
   collectMatchedSlotScope,
   computeHistoryHeadline,
   computeLiveAdjustedBoarding,
+  mapHubOperatorSnapshotRows,
   resolveCorridorFromSlug,
   type RollupSlotRow,
 } from "./crowding";
@@ -248,4 +250,33 @@ test("computeHistoryHeadline finds commute-shift savings and largest station dro
     toName: "Stratford",
     deltaPct: -42,
   });
+});
+
+test("buildMonthRangeBounds handles all, 4-digit year, and YYYY-MM month", () => {
+  assert.deepEqual(buildMonthRangeBounds("all"), { mode: "all" });
+  assert.deepEqual(buildMonthRangeBounds(""), { mode: "all" });
+  assert.deepEqual(buildMonthRangeBounds("2025"), {
+    mode: "year",
+    startMonth: "2025-01",
+    endMonth: "2025-12",
+  });
+  assert.deepEqual(buildMonthRangeBounds("2026-11"), {
+    mode: "month",
+    exactMonth: "2026-11",
+  });
+});
+
+test("mapHubOperatorSnapshotRows maps tiers and filters excluded operators", () => {
+  const mapped = mapHubOperatorSnapshotRows([
+    { tocCode: "XR", stopsWithLoad: 1200, coachSamples: 500, avgPct: 58 },
+    { tocCode: "GW", stopsWithLoad: 900, coachSamples: 0, avgPct: 44 },
+    { tocCode: "ZZ", stopsWithLoad: 100, coachSamples: 0, avgPct: 20 },
+  ]);
+  assert.equal(mapped.length, 2);
+  assert.equal(mapped[0]?.tocCode, "XR");
+  assert.equal(mapped[0]?.tier, "Per-carriage");
+  assert.equal(mapped[0]?.stopsWithLoading7d, 1200);
+  assert.equal(mapped[0]?.avgPct, 58);
+  assert.equal(mapped[1]?.tocCode, "GW");
+  assert.equal(mapped[1]?.tier, "Whole-train");
 });

@@ -16,7 +16,10 @@ import {
   refreshCrowdingRollups,
   refreshDailyRollups,
 } from "./aggregator";
-import { refreshNetworkCrowdingStats } from "@/lib/queries/stats-builder";
+import {
+  refreshCrowdingProfileTables,
+  refreshNetworkCrowdingStats,
+} from "@/lib/queries/stats-builder";
 import { TflCrowdingPoller } from "./tfl-crowding-poller";
 import {
   backfillStoredStationNames,
@@ -359,7 +362,7 @@ async function run(): Promise<void> {
         ? new Date(freshRow.last_updated).getTime()
         : 0;
       const ageMs = lastUpdatedMs > 0 ? Date.now() - lastUpdatedMs : Infinity;
-      if (cnt >= 4 && ageMs < 5 * 60 * 60 * 1000) {
+      if (cnt >= 5 && ageMs < 5 * 60 * 60 * 1000) {
         console.log(
           `[worker] Network crowding snapshots fresh (${Math.round(ageMs / 60_000)}m old); skipping refresh.`,
         );
@@ -371,6 +374,33 @@ async function run(): Promise<void> {
       }
     } catch (err) {
       console.error("[worker] Network stats snapshot error:", err);
+    }
+    try {
+      const profFreshRes = await db.execute(sql`
+        SELECT COUNT(*)::int AS cnt, MAX(updated_at) AS last_updated
+        FROM crowding_slot_profiles
+      `);
+      const profRow = profFreshRes.rows[0] as
+        | { cnt?: number; last_updated?: Date | string | null }
+        | undefined;
+      const profCnt = Number(profRow?.cnt ?? 0);
+      const profUpdatedMs = profRow?.last_updated
+        ? new Date(profRow.last_updated).getTime()
+        : 0;
+      const profAgeMs =
+        profUpdatedMs > 0 ? Date.now() - profUpdatedMs : Infinity;
+      if (profCnt > 0 && profAgeMs < 5 * 60 * 60 * 1000) {
+        console.log(
+          `[worker] Crowding profile tables fresh (${Math.round(profAgeMs / 60_000)}m old); skipping refresh.`,
+        );
+      } else {
+        const profRes = await refreshCrowdingProfileTables();
+        console.log(
+          `[worker] Refreshed crowding profile tables in ${(profRes.elapsedMs / 1000).toFixed(1)}s (${profRes.slotRows} slot rows, ${profRes.monthRows} month rows).`,
+        );
+      }
+    } catch (err) {
+      console.error("[worker] Crowding profile tables error:", err);
     }
   };
 

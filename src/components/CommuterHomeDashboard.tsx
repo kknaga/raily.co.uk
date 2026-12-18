@@ -101,7 +101,9 @@ function HomeLineRow({
   const [payload, setPayload] = useState<LinePayload | null>(() =>
     matchesInitialPayload(entry, initialPayload) ? initialPayload : null,
   );
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(
+    () => !matchesInitialPayload(entry, initialPayload),
+  );
   const [trainIdx, setTrainIdx] = useState(0);
 
   const entryKey = savedItemKey(entry.item);
@@ -401,9 +403,26 @@ function HomeLineRow({
             </Link>
           </div>
         </>
+      ) : loading ? (
+        <div
+          className="raily-skeleton space-y-2.5 py-2"
+          aria-busy="true"
+          aria-hidden="true"
+          inert
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="raily-skeleton-bar h-4 w-36" />
+            <div className="raily-skeleton-bar h-4 w-12" />
+          </div>
+          <div className="raily-skeleton-block h-7 w-full" />
+          <div className="flex items-center justify-between gap-3">
+            <div className="raily-skeleton-bar h-3 w-40" />
+            <div className="raily-skeleton-bar h-3 w-16" />
+          </div>
+        </div>
       ) : (
         <div className="flex items-center justify-between py-2 text-xs text-[var(--text-muted)]">
-          <span>{loading ? "Loading…" : "No upcoming departures"}</span>
+          <span>No upcoming departures</span>
           <Link
             href={titleHref}
             className="font-medium text-[var(--text-primary)] hover:underline"
@@ -479,6 +498,7 @@ export function CommuterHomeDashboard({
 
     setFromError(null);
     setSearching(true);
+    const resetTimer = window.setTimeout(() => setSearching(false), 6000);
     try {
       const rFrom =
         fromStation && fromStation.name === rawFrom
@@ -512,7 +532,8 @@ export function CommuterHomeDashboard({
       const href = `/crowding/${encodeURIComponent(slug)}`;
       startNavigationProgress(href);
       router.push(href);
-    } finally {
+    } catch {
+      window.clearTimeout(resetTimer);
       setSearching(false);
     }
   }

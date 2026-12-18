@@ -11,10 +11,7 @@ import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { WindowTabs } from "@/components/WindowTabs";
 import { formatDuration, trainClassToSlug } from "@/lib/format";
-import {
-  getCorridorCrowdingHistory,
-  getCorridorLiveCrowding,
-} from "@/lib/queries/crowding";
+import { getCorridorLiveCrowding } from "@/lib/queries/crowding";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
 import { formatUkDateShort } from "@/lib/rail/cadence";
@@ -93,19 +90,13 @@ export default async function RouteProfilePage({
   } = profile;
   const originCode = route.originCrs ?? route.originTiploc;
   const destCode = route.destCrs ?? route.destTiploc;
-  const [liveCrowding, crowdingHistory] = !route.isCircular
-    ? await Promise.all([
-        getCorridorLiveCrowding({
-          fromQuery: originCode,
-          toQuery: destCode,
-          limit: 12,
-        }),
-        getCorridorCrowdingHistory({
-          fromQuery: originCode,
-          toQuery: destCode,
-        }),
-      ])
-    : [null, null];
+  const liveCrowding = !route.isCircular
+    ? await getCorridorLiveCrowding({
+        fromQuery: originCode,
+        toQuery: destCode,
+        limit: 12,
+      })
+    : null;
   const editorialParagraphs = buildRouteEditorial(profile, window);
 
   const jsonLd = {
@@ -240,10 +231,7 @@ export default async function RouteProfilePage({
 
       {/* Crowding First on non-circular routes */}
       {liveCrowding ? (
-        <CorridorCrowdingExplorer
-          initialLive={liveCrowding}
-          initialHistory={crowdingHistory}
-        />
+        <CorridorCrowdingExplorer initialLive={liveCrowding} />
       ) : null}
 
       {/* KPIs */}

@@ -854,7 +854,45 @@ export async function getShortFormedServices(
   return cachedQuery(
     `short-formed:${today}:${limit}`,
     () => loadShortFormedServices(today, limit),
-    { ttlSec: 60, swrSec: 180 },
+    { ttlSec: 180, swrSec: 600 },
+  );
+}
+
+async function getShortFormedBaselines(
+  targetDate: string,
+): Promise<Map<string, { usualCarriages: number; carriageSamples: number }>> {
+  return cachedQuery(
+    `short-formed:baselines:${targetDate}`,
+    async () => {
+      const excludedTocs = sqlExcludedTocs();
+      const cutoff = getCutoffDateStr("30d");
+      const res = await db.execute(sql`
+        SELECT
+          uid,
+          PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY carriage_count)::int AS usual_carriages,
+          COUNT(*)::int AS carriage_samples
+        FROM service_runs
+        WHERE service_date >= ${cutoff}
+          AND service_date < ${targetDate}
+          AND NOT is_cancelled
+          AND carriage_count BETWEEN 1 AND (CASE WHEN toc_code = 'CS' THEN 18 ELSE 12 END)
+          AND toc_code NOT IN (${excludedTocs})
+        GROUP BY uid
+        HAVING COUNT(*) >= 3
+      `);
+      const map = new Map<
+        string,
+        { usualCarriages: number; carriageSamples: number }
+      >();
+      for (const r of res.rows as Array<Record<string, unknown>>) {
+        map.set(String(r.uid), {
+          usualCarriages: Number(r.usual_carriages ?? 0),
+          carriageSamples: Number(r.carriage_samples ?? 0),
+        });
+      }
+      return map;
+    },
+    { ttlSec: 1800, swrSec: 3600 },
   );
 }
 
@@ -890,66 +928,73 @@ async function loadShortFormedServices(
       }
     }
 
-    const cutoff = getCutoffDateStr("30d");
-    const baselineEnd = targetDate;
-
-    const res = await db.execute(sql`
-      WITH baselines AS (
+    const [baselines, res] = await Promise.all([
+      getShortFormedBaselines(targetDate),
+      db.execute(sql`
         SELECT
-          uid,
-          PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY carriage_count)::int AS usual_carriages,
-          COUNT(*)::int AS carriage_samples
-        FROM service_runs
-        WHERE service_date >= ${cutoff}
-          AND service_date < ${baselineEnd}
-          AND NOT is_cancelled
-          AND carriage_count BETWEEN 1 AND (CASE WHEN toc_code = 'CS' THEN 18 ELSE 12 END)
-          AND toc_code NOT IN (${excludedTocs})
-        GROUP BY uid
-        HAVING COUNT(*) >= 3
-      )
-      SELECT
-        sr.rid,
-        sr.uid,
-        sr.headcode,
-        sr.service_date,
-        sr.toc_code,
-        sr.origin_tiploc,
-        sr.dest_tiploc,
-        sr.scheduled_departure,
-        sr.scheduled_arrival,
-        sr.actual_arrival,
-        sr.train_class,
-        sr.carriage_count,
-        sr.total_seats,
-        sr.total_length_mm,
-        sr.delay_min,
-        sr.is_cancelled,
-        sr.is_part_cancelled,
-        sr.status,
-        b.usual_carriages,
-        b.carriage_samples,
-        r.slug AS route_slug,
-        r.origin_name,
-        r.dest_name
-      FROM service_runs sr
-      INNER JOIN baselines b ON b.uid = sr.uid
-      LEFT JOIN routes r ON r.id = sr.route_id
-      WHERE sr.service_date = ${targetDate}
-        AND NOT sr.is_cancelled
-        AND sr.carriage_count > 0
-        AND sr.carriage_count < b.usual_carriages
-        AND sr.toc_code NOT IN (${excludedTocs})
-      ORDER BY (b.usual_carriages - sr.carriage_count) DESC, sr.scheduled_departure DESC NULLS LAST
-      LIMIT ${limit * 2}
-    `);
+          sr.rid,
+          sr.uid,
+          sr.headcode,
+          sr.service_date,
+          sr.toc_code,
+          sr.origin_tiploc,
+          sr.dest_tiploc,
+          sr.scheduled_departure,
+          sr.scheduled_arrival,
+          sr.actual_arrival,
+          sr.train_class,
+          sr.carriage_count,
+          sr.total_seats,
+          sr.total_length_mm,
+          sr.delay_min,
+          sr.is_cancelled,
+          sr.is_part_cancelled,
+          sr.status,
+          r.slug AS route_slug,
+          r.origin_name,
+          r.dest_name
+        FROM service_runs sr
+        LEFT JOIN routes r ON r.id = sr.route_id
+        WHERE sr.service_date = ${targetDate}
+          AND NOT sr.is_cancelled
+          AND sr.carriage_count > 0
+          AND sr.toc_code NOT IN (${excludedTocs})
+      `),
+    ]);
+
+    const candidates: Array<{
+      r: Record<string, unknown>;
+      usualCarriages: number;
+      carriageSamples: number;
+      delta: number;
+    }> = [];
+    for (const r of res.rows as Array<Record<string, unknown>>) {
+      const b = baselines.get(String(r.uid));
+      if (!b) continue;
+      const cc = Number(r.carriage_count ?? 0);
+      if (cc < b.usualCarriages) {
+        candidates.push({
+          r,
+          usualCarriages: b.usualCarriages,
+          carriageSamples: b.carriageSamples,
+          delta: b.usualCarriages - cc,
+        });
+      }
+    }
+    candidates.sort((a, b) => {
+      if (b.delta !== a.delta) return b.delta - a.delta;
+      const ta = toIsoOrNull(a.r.scheduled_departure) ?? "";
+      const tb = toIsoOrNull(b.r.scheduled_departure) ?? "";
+      return tb.localeCompare(ta);
+    });
 
     const rows: ShortFormedServiceRow[] = [];
-    for (const r of res.rows as Array<Record<string, unknown>>) {
+    for (const item of candidates.slice(0, limit * 2)) {
+      const r = item.r;
       const tocCode = String(r.toc_code ?? "UNK");
       const trainClass = r.train_class ? String(r.train_class) : null;
       const carriageCount = Number(r.carriage_count ?? 0);
-      const usualCarriages = Number(r.usual_carriages ?? 0);
+      const usualCarriages = item.usualCarriages;
       const rawSeats = r.total_seats != null ? Number(r.total_seats) : null;
       const rawLen =
         r.total_length_mm != null ? Number(r.total_length_mm) : null;
@@ -988,7 +1033,7 @@ async function loadShortFormedServices(
         trainClass,
         carriageCount,
         usualCarriages,
-        carriageSamples: Number(r.carriage_samples ?? 0),
+        carriageSamples: item.carriageSamples,
         totalSeats: seatsValid ? rawSeats : null,
         delayMin: r.delay_min != null ? Number(r.delay_min) : null,
         isCancelled: Boolean(r.is_cancelled),

@@ -40,10 +40,13 @@ function NavigationProgressInner() {
   const [visible, setVisible] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [statusMessage, setStatusMessage] = useState("");
 
   const activeRef = useRef(false);
   const prevRouteKeyRef = useRef(routeKey);
+  const lastStatusRef = useRef("");
   const trickleTimerRef = useRef<number | null>(null);
+  const statusTimerRef = useRef<number | null>(null);
   const safetyTimerRef = useRef<number | null>(null);
   const fadeTimerRef = useRef<number | null>(null);
   const resetTimerRef = useRef<number | null>(null);
@@ -52,6 +55,10 @@ function NavigationProgressInner() {
     if (trickleTimerRef.current !== null) {
       window.clearInterval(trickleTimerRef.current);
       trickleTimerRef.current = null;
+    }
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
     }
     if (safetyTimerRef.current !== null) {
       window.clearTimeout(safetyTimerRef.current);
@@ -72,6 +79,7 @@ function NavigationProgressInner() {
     activeRef.current = false;
     clearTimers();
 
+    setStatusMessage("");
     setProgress(100);
     setFinishing(true);
 
@@ -89,16 +97,26 @@ function NavigationProgressInner() {
     activeRef.current = true;
     setVisible(true);
     setFinishing(false);
-    setProgress((current) => (current > 12 && current < 90 ? current : 12));
+    setProgress((current) => (current > 14 && current < 90 ? current : 14));
+
+    statusTimerRef.current = window.setTimeout(() => {
+      if (!activeRef.current) return;
+      let msg = "Loading page…";
+      if (msg === lastStatusRef.current) {
+        msg += "\u00A0";
+      }
+      lastStatusRef.current = msg;
+      setStatusMessage(msg);
+    }, 150);
 
     trickleTimerRef.current = window.setInterval(() => {
       setProgress((current) => {
         if (current >= 90) return current;
         const remaining = 90 - current;
-        const step = Math.max(0.8, remaining * 0.16);
+        const step = Math.max(1.2, remaining * 0.18);
         return Math.min(90, Math.round((current + step) * 10) / 10);
       });
-    }, 240);
+    }, 220);
 
     safetyTimerRef.current = window.setTimeout(() => {
       finishProgress();
@@ -116,7 +134,6 @@ function NavigationProgressInner() {
 
     const handleDocumentClick = (event: MouseEvent) => {
       if (
-        event.defaultPrevented ||
         event.button !== 0 ||
         event.metaKey ||
         event.ctrlKey ||
@@ -131,6 +148,11 @@ function NavigationProgressInner() {
 
       const anchor = target.closest("a[href]");
       if (!(anchor instanceof HTMLAnchorElement)) return;
+
+      const interactive = target.closest(
+        "button, input, select, textarea, summary, [role='button'], [role='tab']",
+      );
+      if (interactive && anchor.contains(interactive)) return;
 
       const targetAttr = anchor.getAttribute("target");
       if (targetAttr && targetAttr !== "_self") return;
@@ -153,12 +175,15 @@ function NavigationProgressInner() {
 
     window.addEventListener(NAVIGATION_START_EVENT, handleCustomStart);
     window.addEventListener("popstate", handlePopState);
-    document.addEventListener("click", handleDocumentClick);
+    // Capture phase runs before React's delegated document listener calls preventDefault() on <Link>
+    document.addEventListener("click", handleDocumentClick, { capture: true });
 
     return () => {
       window.removeEventListener(NAVIGATION_START_EVENT, handleCustomStart);
       window.removeEventListener("popstate", handlePopState);
-      document.removeEventListener("click", handleDocumentClick);
+      document.removeEventListener("click", handleDocumentClick, {
+        capture: true,
+      });
       clearTimers();
     };
   }, [clearTimers, startProgress]);
@@ -174,35 +199,33 @@ function NavigationProgressInner() {
     return () => window.clearTimeout(timer);
   }, [routeKey, finishProgress]);
 
-  if (!visible && progress === 0) {
-    return null;
-  }
-
   return (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none fixed inset-x-0 top-0 z-[100] h-[2.5px] transition-opacity duration-200 motion-reduce:transition-none ${
-        visible ? "opacity-100" : "opacity-0"
-      }`}
-    >
-      <div
-        className="h-full origin-left transition-[width] duration-200 ease-out motion-reduce:transition-none"
-        style={{
-          width: `${progress}%`,
-          background:
-            "linear-gradient(to right, var(--rail-blue), var(--signal-crimson))",
-          boxShadow: finishing
-            ? "none"
-            : "0 0 8px color-mix(in srgb, var(--signal-crimson) 45%, transparent)",
-        }}
-      />
-    </div>
+    <>
+      <p className="sr-only" role="status">
+        {statusMessage}
+      </p>
+      {visible || progress > 0 ? (
+        <progress
+          aria-hidden="true"
+          value={progress}
+          max={100}
+          className={`raily-nav-progress pointer-events-none fixed inset-x-0 top-0 z-[100] transition-opacity duration-200 motion-reduce:transition-none ${
+            visible ? "opacity-100" : "opacity-0"
+          }`}
+          style={{
+            boxShadow: finishing
+              ? "none"
+              : "0 0 8px color-mix(in srgb, var(--rail-blue) 40%, transparent)",
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
 /**
- * Subtle top progress bar shown during client-side route transitions and
- * programmatic search navigations.
+ * Top navigation progress bar shown immediately on link clicks, history changes,
+ * and programmatic search navigations.
  */
 export function NavigationProgress() {
   return (

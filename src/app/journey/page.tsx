@@ -14,10 +14,7 @@ import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { formatDuration } from "@/lib/format";
-import {
-  getCorridorCrowdingHistory,
-  getCorridorLiveCrowding,
-} from "@/lib/queries/crowding";
+import { getCorridorLiveCrowding } from "@/lib/queries/crowding";
 import { getJourneyLookup } from "@/lib/queries/journey";
 import { parseTimeWindow, type TimeWindow } from "@/lib/queries/leaderboards";
 import { parseDateParam } from "@/lib/rail/cadence";
@@ -109,7 +106,7 @@ export default async function JourneyPage({
   const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
   const toPre = rawTo.trim() ? resolveStationFromQuery(rawTo) : null;
 
-  const [lookup, liveCrowding, crowdingHistory] =
+  const [lookup, liveCrowding] =
     rawFrom.trim() && rawTo.trim()
       ? await Promise.all([
           getJourneyLookup({
@@ -123,14 +120,10 @@ export default async function JourneyPage({
             fromQuery: rawFrom,
             toQuery: rawTo,
             date: validDate ?? undefined,
-            limit: 18,
-          }),
-          getCorridorCrowdingHistory({
-            fromQuery: rawFrom,
-            toQuery: rawTo,
+            limit: 12,
           }),
         ])
-      : [null, null, null];
+      : [null, null];
 
   const isSameStation =
     lookup != null &&
@@ -257,10 +250,7 @@ export default async function JourneyPage({
 
           {/* Crowding First: Live Trains, All-Carriage Strips, Time Scrubber & Historical Crowding */}
           {liveCrowding ? (
-            <CorridorCrowdingExplorer
-              initialLive={liveCrowding}
-              initialHistory={crowdingHistory}
-            />
+            <CorridorCrowdingExplorer initialLive={liveCrowding} />
           ) : null}
 
           <AdSlot id="journey-mid" placement="mid" />

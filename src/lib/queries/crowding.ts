@@ -17,6 +17,7 @@ import {
   slugifyStation,
 } from "@/lib/rail/stations";
 import { resolveTflMapping } from "@/lib/rail/tfl-naptan-map";
+import type { HubOperatorSnapshotRow } from "./stats-builder";
 import { sqlExcludedTocs } from "./leaderboards";
 
 export type CrowdingTier =
@@ -1085,7 +1086,10 @@ export async function getCorridorLiveCrowding({
         ? getUkNowHm(now)
         : "07:30";
 
-  const cacheKey = `corridor:live:${fromCode}:${toCode}:${effectiveDate}:${effectiveAtTime}:${limit}`;
+  const isLiveNow = !date && !atTime;
+  const cacheKey = isLiveNow
+    ? `corridor:live:${fromCode}:${toCode}:now:${limit}`
+    : `corridor:live:${fromCode}:${toCode}:${effectiveDate}:${effectiveAtTime}:${limit}`;
   return cachedQuery(
     cacheKey,
     () =>
@@ -1100,7 +1104,7 @@ export async function getCorridorLiveCrowding({
         limit,
         now,
       ),
-    { ttlSec: 20, swrSec: 40 },
+    { ttlSec: isLiveNow ? 30 : 60, swrSec: isLiveNow ? 120 : 300 },
   );
 }
 
@@ -1254,17 +1258,16 @@ async function enrichStopsForServices({
             dow,
             slot_30m,
             coach_count,
-            SUM(sample_count)::int AS samples,
-            SUM(sum_pct)::int AS sum_pct,
+            sample_count AS samples,
+            sum_pct,
             coach_labels,
             coach_sum_pct,
             coach_sample_cnt
-          FROM crowding_stop_rollups
+          FROM crowding_slot_profiles
           WHERE route_id IN (${sql.join(routeIds.map((id) => sql`${id}`), sql`, `)})
             AND tiploc IN (${sql.join(stopTiplocList.map((t) => sql`${t}`), sql`, `)})
             AND dow IN (${sql.join(dowList.map((d) => sql`${d}`), sql`, `)})
             AND slot_30m IN (${sql.join(slotList.map((s) => sql`${s}`), sql`, `)})
-          GROUP BY route_id, tiploc, toc_code, dow, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
         `)
       : Promise.resolve({ rows: [] }),
   ]);
@@ -1532,6 +1535,8 @@ async function loadCorridorLiveCrowding(
           AND s2.tiploc IN (${toTiplocSql})
           AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
           AND sr.toc_code NOT IN (${excludedTocs})
+          AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) >= ${windowStart}
+          AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) < ${windowEnd}
         ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
       )
       SELECT *
@@ -1596,16 +1601,15 @@ async function loadCorridorLiveCrowding(
             route_id,
             slot_30m,
             coach_count,
-            SUM(sample_count)::int AS samples,
-            SUM(sum_pct)::int AS sum_pct,
+            sample_count AS samples,
+            sum_pct,
             coach_labels,
             coach_sum_pct,
             coach_sample_cnt
-          FROM crowding_stop_rollups
+          FROM crowding_slot_profiles
           WHERE tiploc IN (${fromTiplocSql})
             AND dow IN (${dowsSql})
             AND slot_30m IN (${slotsSql})
-          GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
         `)
       : Promise.resolve({ rows: [] }),
     enrichStopsForServices({
@@ -1667,6 +1671,8 @@ async function loadCorridorLiveCrowding(
               AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
               AND sr.toc_code NOT IN (${excludedTocs})
               AND NOT sr.is_cancelled
+              AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) >= ${recentWindowStart}
+              AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) < ${windowStart}
               AND (
                 sr.live_loading_pct IS NOT NULL
                 OR s1.loading_pct IS NOT NULL
@@ -2076,7 +2082,10 @@ export async function getStationLiveCrowding({
         ? getUkNowHm(now)
         : "07:30";
 
-  const cacheKey = `station:live:${code}:${effectiveDate}:${effectiveAtTime}:${limit}`;
+  const isLiveNow = !date && !atTime;
+  const cacheKey = isLiveNow
+    ? `station:live:${code}:now:${limit}`
+    : `station:live:${code}:${effectiveDate}:${effectiveAtTime}:${limit}`;
   return cachedQuery(
     cacheKey,
     () =>
@@ -2089,7 +2098,7 @@ export async function getStationLiveCrowding({
         limit,
         now,
       ),
-    { ttlSec: 20, swrSec: 40 },
+    { ttlSec: isLiveNow ? 30 : 60, swrSec: isLiveNow ? 120 : 300 },
   );
 }
 
@@ -2159,6 +2168,8 @@ async function loadStationLiveCrowding(
           AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
           AND s1.stop_type <> 'DT'
           AND sr.toc_code NOT IN (${excludedTocs})
+          AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) >= ${windowStart}
+          AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) < ${windowEnd}
         ORDER BY sr.rid, s1.stop_seq ASC
       )
       SELECT *
@@ -2201,16 +2212,15 @@ async function loadStationLiveCrowding(
               route_id,
               slot_30m,
               coach_count,
-              SUM(sample_count)::int AS samples,
-              SUM(sum_pct)::int AS sum_pct,
+              sample_count AS samples,
+              sum_pct,
               coach_labels,
               coach_sum_pct,
               coach_sample_cnt
-            FROM crowding_stop_rollups
+            FROM crowding_slot_profiles
             WHERE tiploc IN (${tiplocSql})
               AND dow IN (${dowsSql})
               AND slot_30m IN (${slotsSql})
-            GROUP BY toc_code, dow, route_id, slot_30m, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
           `)
         : Promise.resolve({ rows: [] }),
       enrichStopsForServices({
@@ -2266,6 +2276,8 @@ async function loadStationLiveCrowding(
                 AND s1.stop_type <> 'DT'
                 AND sr.toc_code NOT IN (${excludedTocs})
                 AND NOT sr.is_cancelled
+                AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) >= ${recentWindowStart}
+                AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) < ${windowStart}
                 AND (
                   sr.live_loading_pct IS NOT NULL
                   OR s1.loading_pct IS NOT NULL
@@ -2446,33 +2458,43 @@ async function getCorridorRouteIds(
         toTiplocs.map((t) => sql`${t}`),
         sql`, `,
       );
-      const cutoff14d = addCalendarDays(getTodayUkDateStr(), -14);
+      const today = getTodayUkDateStr();
+      const cutoff4d = addCalendarDays(today, -4);
+      const cutoff14d = addCalendarDays(today, -14);
 
-      const routeIdsRes = await db.execute(sql`
-        SELECT route_id FROM (
-          SELECT DISTINCT sr.route_id
-          FROM service_stops s1
-          INNER JOIN service_stops s2
-            ON s2.rid = s1.rid
-            AND s2.stop_seq > s1.stop_seq
-            AND s2.service_date = s1.service_date
-          INNER JOIN service_runs sr ON sr.rid = s1.rid
-          WHERE s1.tiploc IN (${fromTiplocSql})
-            AND s2.tiploc IN (${toTiplocSql})
-            AND s1.service_date >= ${cutoff14d}
-            AND s2.service_date >= ${cutoff14d}
-            AND sr.route_id IS NOT NULL
-          UNION
-          SELECT id AS route_id
-          FROM routes
-          WHERE origin_tiploc IN (${fromTiplocSql})
-            AND dest_tiploc IN (${toTiplocSql})
-        ) q
-        LIMIT 120
-      `);
-      return (routeIdsRes.rows as Array<{ route_id: number }>).map((r) =>
-        Number(r.route_id),
-      );
+      const queryWithCutoff = async (cutoff: string) => {
+        const res = await db.execute(sql`
+          SELECT route_id FROM (
+            SELECT DISTINCT sr.route_id
+            FROM service_stops s1
+            INNER JOIN service_stops s2
+              ON s2.rid = s1.rid
+              AND s2.stop_seq > s1.stop_seq
+              AND s2.service_date = s1.service_date
+            INNER JOIN service_runs sr ON sr.rid = s1.rid
+            WHERE s1.tiploc IN (${fromTiplocSql})
+              AND s2.tiploc IN (${toTiplocSql})
+              AND s1.service_date >= ${cutoff}
+              AND s1.service_date <= ${today}
+              AND s2.service_date >= ${cutoff}
+              AND s2.service_date <= ${today}
+              AND sr.route_id IS NOT NULL
+            UNION
+            SELECT id AS route_id
+            FROM routes
+            WHERE origin_tiploc IN (${fromTiplocSql})
+              AND dest_tiploc IN (${toTiplocSql})
+          ) q
+          LIMIT 120
+        `);
+        return (res.rows as Array<{ route_id: number }>).map((r) =>
+          Number(r.route_id),
+        );
+      };
+
+      const recentIds = await queryWithCutoff(cutoff4d);
+      if (recentIds.length > 0) return recentIds;
+      return queryWithCutoff(cutoff14d);
     },
     { ttlSec: 3600, swrSec: 7200 },
   );
@@ -2539,6 +2561,47 @@ async function getCorridorCanonicalStops(
   );
 }
 
+export function buildMonthRangeBounds(month: string): {
+  mode: "all" | "year" | "month";
+  startMonth?: string;
+  endMonth?: string;
+  exactMonth?: string;
+} {
+  if (!month || month === "all") return { mode: "all" };
+  if (/^\d{4}$/.test(month)) {
+    return { mode: "year", startMonth: `${month}-01`, endMonth: `${month}-12` };
+  }
+  return { mode: "month", exactMonth: month };
+}
+
+export function mapHubOperatorSnapshotRows(
+  rows: HubOperatorSnapshotRow[],
+): Array<{
+  tocCode: string;
+  name: string;
+  tier: "Per-carriage" | "Whole-train" | "Formation only";
+  runs7d: number;
+  stopsWithLoading7d: number;
+  avgPct: number | null;
+}> {
+  return rows
+    .filter((r) => !isExcludedToc(String(r.tocCode)))
+    .map((r) => {
+      const toc = String(r.tocCode);
+      const coachSamples = Number(r.coachSamples ?? 0);
+      return {
+        tocCode: toc,
+        name: resolveOperator(toc).name,
+        tier: (coachSamples > 0 || toc === "XR" || toc === "SE"
+          ? "Per-carriage"
+          : "Whole-train") as "Per-carriage" | "Whole-train" | "Formation only",
+        runs7d: 0,
+        stopsWithLoading7d: Number(r.stopsWithLoad ?? 0),
+        avgPct: r.avgPct != null ? Number(r.avgPct) : null,
+      };
+    });
+}
+
 export async function getCorridorCrowdingHistory({
   fromQuery,
   toQuery,
@@ -2574,256 +2637,383 @@ export async function getCorridorCrowdingHistory({
         getStationCrowdingSummary(toCode),
       ]);
 
-  if (routeIds.length === 0) {
-    return {
-      from: { code: fromCode, name: fromResolved.name, crs: fromResolved.crs },
-      to: { code: toCode, name: toResolved.name, crs: toResolved.crs },
-      filters: { dow, timeBand, month },
-      availableMonths: [],
-      totalSamples: 0,
-      overallAvgPct: null,
-      shortFormRatePct: null,
-      carriages: [],
-      byTimeOfDay: [],
-      byDayOfWeek: [],
-      byMonth: [],
-      byStation: [],
-      headline: null,
-      originStation,
-      destStation,
-    };
-  }
+      if (routeIds.length === 0) {
+        return {
+          from: { code: fromCode, name: fromResolved.name, crs: fromResolved.crs },
+          to: { code: toCode, name: toResolved.name, crs: toResolved.crs },
+          filters: { dow, timeBand, month },
+          availableMonths: [],
+          totalSamples: 0,
+          overallAvgPct: null,
+          shortFormRatePct: null,
+          carriages: [],
+          byTimeOfDay: [],
+          byDayOfWeek: [],
+          byMonth: [],
+          byStation: [],
+          headline: null,
+          originStation,
+          destStation,
+        };
+      }
 
-  const routeIdSql = sql.join(
-    routeIds.map((id) => sql`${id}`),
-    sql`, `,
-  );
+      const routeIdSql = sql.join(
+        routeIds.map((id) => sql`${id}`),
+        sql`, `,
+      );
 
-  const fromTiplocSet = new Set(fromTiplocs);
-  const toTiplocSet = new Set(getTiplocsForStationCode(toCode));
-  const resolvedCanonical = await getCorridorCanonicalStops(fromCode, toCode, routeIds);
-  const canonicalTiplocs = Array.from(new Set(resolvedCanonical.map((s) => s.tiploc)));
+      const fromTiplocSet = new Set(fromTiplocs);
+      const toTiplocSet = new Set(getTiplocsForStationCode(toCode));
+      const resolvedCanonical = await getCorridorCanonicalStops(
+        fromCode,
+        toCode,
+        routeIds,
+      );
+      const canonicalTiplocs = Array.from(
+        new Set(resolvedCanonical.map((s) => s.tiploc)),
+      );
 
-  const dowWhereSql =
-    dow === "all"
-      ? sql``
-      : dow === "weekday"
-        ? sql`AND dow BETWEEN 0 AND 4`
-        : dow === "weekend"
-          ? sql`AND dow IN (5, 6)`
-          : Number.isFinite(Number.parseInt(dow, 10))
-            ? sql`AND dow = ${Number.parseInt(dow, 10)}`
-            : sql``;
-  const timeWhereSql =
-    timeBand === "all"
-      ? sql``
-      : timeBand === "am_peak"
-        ? sql`AND slot_30m BETWEEN 14 AND 19`
-        : timeBand === "midday"
-          ? sql`AND slot_30m BETWEEN 20 AND 31`
-          : timeBand === "pm_peak"
-            ? sql`AND slot_30m BETWEEN 32 AND 37`
-            : timeBand === "evening"
-              ? sql`AND slot_30m >= 38`
-              : Number.isFinite(Number.parseInt(timeBand, 10))
-                ? sql`AND slot_30m = ${Number.parseInt(timeBand, 10)}`
+      const dowWhereSql =
+        dow === "all"
+          ? sql``
+          : dow === "weekday"
+            ? sql`AND dow BETWEEN 0 AND 4`
+            : dow === "weekend"
+              ? sql`AND dow IN (5, 6)`
+              : Number.isFinite(Number.parseInt(dow, 10))
+                ? sql`AND dow = ${Number.parseInt(dow, 10)}`
                 : sql``;
-  const monthWhereSql =
-    month === "all"
-      ? sql``
-      : month.length === 4
-        ? sql`AND year_month LIKE ${`${month}-%`}`
-        : sql`AND year_month = ${month}`;
+      const timeWhereSql =
+        timeBand === "all"
+          ? sql``
+          : timeBand === "am_peak"
+            ? sql`AND slot_30m BETWEEN 14 AND 19`
+            : timeBand === "midday"
+              ? sql`AND slot_30m BETWEEN 20 AND 31`
+              : timeBand === "pm_peak"
+                ? sql`AND slot_30m BETWEEN 32 AND 37`
+                : timeBand === "evening"
+                  ? sql`AND slot_30m >= 38`
+                  : Number.isFinite(Number.parseInt(timeBand, 10))
+                    ? sql`AND slot_30m = ${Number.parseInt(timeBand, 10)}`
+                    : sql``;
 
-  const [rollupRes, stationRollupRes] = await Promise.all([
-    db.execute(sql`
-      SELECT
-        year_month,
-        dow,
-        slot_30m,
-        coach_count,
-        sample_count,
-        sum_pct,
-        high_count,
-        short_form_count,
-        coach_labels,
-        coach_sum_pct,
-        coach_sample_cnt,
-        coach_high_cnt
-      FROM crowding_stop_rollups
-      WHERE route_id IN (${routeIdSql})
-        AND tiploc IN (${fromTiplocSql})
-    `),
-    canonicalTiplocs.length > 0
-      ? db.execute(sql`
-          SELECT
-            tiploc,
-            coach_count,
-            SUM(sample_count)::int AS sample_count,
-            SUM(sum_pct)::int AS sum_pct,
-            coach_labels,
-            coach_sum_pct,
-            coach_sample_cnt
-          FROM crowding_stop_rollups
-          WHERE route_id IN (${routeIdSql})
-            AND tiploc IN (${sql.join(canonicalTiplocs.map((t) => sql`${t}`), sql`, `)})
-            ${dowWhereSql}
-            ${timeWhereSql}
-            ${monthWhereSql}
-          GROUP BY tiploc, coach_count, coach_labels, coach_sum_pct, coach_sample_cnt
-        `)
-      : Promise.resolve({ rows: [] }),
-  ]);
+      const monthBounds = buildMonthRangeBounds(month);
+      const monthRangeSql =
+        monthBounds.mode === "year"
+          ? sql`AND year_month >= ${monthBounds.startMonth!} AND year_month <= ${monthBounds.endMonth!}`
+          : monthBounds.mode === "month"
+            ? sql`AND year_month = ${monthBounds.exactMonth!}`
+            : sql``;
+      const monthOverviewWhereSql =
+        monthBounds.mode === "year" ? monthRangeSql : sql``;
 
-  const allRows = rollupRes.rows as Array<Record<string, unknown>>;
-  const availableMonths = Array.from(
-    new Set(allRows.map((r) => String(r.year_month))),
-  ).sort((a, b) => b.localeCompare(a));
+      const isCoarseDow =
+        dow === "all" || dow === "weekday" || dow === "weekend";
+      const isCoarseTimeBand =
+        timeBand === "all" ||
+        timeBand === "am_peak" ||
+        timeBand === "midday" ||
+        timeBand === "pm_peak" ||
+        timeBand === "evening";
+      const dowGrpWhereSql =
+        dow === "weekday" || dow === "weekend"
+          ? sql`AND dow_grp = ${dow}`
+          : sql``;
+      const timeBandWhereSql =
+        timeBand !== "all" && isCoarseTimeBand
+          ? sql`AND time_band = ${timeBand}`
+          : sql``;
 
-  const matchesDow = (d: number) => {
-    if (dow === "all") return true;
-    if (dow === "weekday") return d >= 0 && d <= 4;
-    if (dow === "weekend") return d === 5 || d === 6;
-    const parsed = Number.parseInt(dow, 10);
-    return Number.isFinite(parsed) ? d === parsed : true;
-  };
+      const canonicalTiplocSql =
+        canonicalTiplocs.length > 0
+          ? sql.join(
+              canonicalTiplocs.map((t) => sql`${t}`),
+              sql`, `,
+            )
+          : null;
 
-  const matchesTime = (slot: number) => {
-    if (timeBand === "all") return true;
-    if (timeBand === "am_peak") return slot >= 14 && slot <= 19; // 07:00 - 09:59
-    if (timeBand === "midday") return slot >= 20 && slot <= 31; // 10:00 - 15:59
-    if (timeBand === "pm_peak") return slot >= 32 && slot <= 37; // 16:00 - 18:59
-    if (timeBand === "evening") return slot >= 38; // 19:00+
-    const parsedSlot = Number.parseInt(timeBand, 10);
-    return Number.isFinite(parsedSlot) ? slot === parsedSlot : true;
-  };
+      const [availMonthsRes, slotRes, monthRes, stationRollupRes] =
+        await Promise.all([
+          db.execute(sql`
+            SELECT DISTINCT year_month
+            FROM crowding_month_profiles
+            WHERE route_id IN (${routeIdSql})
+              AND tiploc IN (${fromTiplocSql})
+            ORDER BY year_month DESC
+          `),
+          month === "all"
+            ? db.execute(sql`
+                SELECT
+                  dow,
+                  slot_30m,
+                  coach_count,
+                  sample_count,
+                  sum_pct,
+                  high_count,
+                  short_form_count,
+                  coach_labels,
+                  coach_sum_pct,
+                  coach_sample_cnt,
+                  coach_high_cnt
+                FROM crowding_slot_profiles
+                WHERE route_id IN (${routeIdSql})
+                  AND tiploc IN (${fromTiplocSql})
+              `)
+            : db.execute(sql`
+                SELECT
+                  year_month,
+                  dow,
+                  slot_30m,
+                  coach_count,
+                  sample_count,
+                  sum_pct,
+                  high_count,
+                  short_form_count,
+                  coach_labels,
+                  coach_sum_pct,
+                  coach_sample_cnt,
+                  coach_high_cnt
+                FROM crowding_stop_rollups
+                WHERE route_id IN (${routeIdSql})
+                  AND tiploc IN (${fromTiplocSql})
+                  ${monthRangeSql}
+              `),
+          isCoarseDow && isCoarseTimeBand
+            ? db.execute(sql`
+                SELECT
+                  year_month,
+                  coach_count,
+                  sample_count,
+                  sum_pct,
+                  coach_labels,
+                  coach_sum_pct,
+                  coach_sample_cnt
+                FROM crowding_month_profiles
+                WHERE route_id IN (${routeIdSql})
+                  AND tiploc IN (${fromTiplocSql})
+                  ${monthOverviewWhereSql}
+                  ${dowGrpWhereSql}
+                  ${timeBandWhereSql}
+              `)
+            : db.execute(sql`
+                SELECT
+                  year_month,
+                  coach_count,
+                  sample_count,
+                  sum_pct,
+                  coach_labels,
+                  coach_sum_pct,
+                  coach_sample_cnt
+                FROM crowding_stop_rollups
+                WHERE route_id IN (${routeIdSql})
+                  AND tiploc IN (${fromTiplocSql})
+                  ${monthOverviewWhereSql}
+                  ${dowWhereSql}
+                  ${timeWhereSql}
+              `),
+          canonicalTiplocSql
+            ? month === "all"
+              ? db.execute(sql`
+                  SELECT
+                    tiploc,
+                    coach_count,
+                    sample_count,
+                    sum_pct,
+                    coach_labels,
+                    coach_sum_pct,
+                    coach_sample_cnt
+                  FROM crowding_slot_profiles
+                  WHERE route_id IN (${routeIdSql})
+                    AND tiploc IN (${canonicalTiplocSql})
+                    ${dowWhereSql}
+                    ${timeWhereSql}
+                `)
+              : isCoarseDow && isCoarseTimeBand
+                ? db.execute(sql`
+                    SELECT
+                      tiploc,
+                      coach_count,
+                      sample_count,
+                      sum_pct,
+                      coach_labels,
+                      coach_sum_pct,
+                      coach_sample_cnt
+                    FROM crowding_month_profiles
+                    WHERE route_id IN (${routeIdSql})
+                      AND tiploc IN (${canonicalTiplocSql})
+                      ${monthRangeSql}
+                      ${dowGrpWhereSql}
+                      ${timeBandWhereSql}
+                  `)
+                : db.execute(sql`
+                    SELECT
+                      tiploc,
+                      coach_count,
+                      sample_count,
+                      sum_pct,
+                      coach_labels,
+                      coach_sum_pct,
+                      coach_sample_cnt
+                    FROM crowding_stop_rollups
+                    WHERE route_id IN (${routeIdSql})
+                      AND tiploc IN (${canonicalTiplocSql})
+                      ${monthRangeSql}
+                      ${dowWhereSql}
+                      ${timeWhereSql}
+                  `)
+            : Promise.resolve({ rows: [] }),
+        ]);
 
-  const matchesMonth = (ym: string) =>
-    month === "all" || (month.length === 4 ? ym.startsWith(`${month}-`) : ym === month);
-  const matchesMonthOverview = (ym: string) =>
-    month.length === 4 ? ym.startsWith(`${month}-`) : true;
+      const availableMonths = (
+        availMonthsRes.rows as Array<{ year_month: string }>
+      )
+        .map((r) => String(r.year_month))
+        .sort((a, b) => b.localeCompare(a));
 
-  let totalSamples = 0;
-  let totalSumPct = 0;
-  let totalShortForm = 0;
+      const slotRows = slotRes.rows as Array<Record<string, unknown>>;
+      const monthRows = monthRes.rows as Array<Record<string, unknown>>;
 
-  // Pick dominant coach_count for clean per-carriage aggregation
-  const countFreq = new Map<number, number>();
-  for (const r of allRows) {
-    const ym = String(r.year_month);
-    const d = Number(r.dow);
-    const s = Number(r.slot_30m);
-    if (!matchesDow(d) || !matchesTime(s) || !matchesMonth(ym)) continue;
-    const cc = Number(r.coach_count ?? 0);
-    if (cc > 0) {
-      countFreq.set(cc, (countFreq.get(cc) ?? 0) + Number(r.sample_count ?? 0));
-    }
-  }
-  const dominantCoachCount =
-    Array.from(countFreq.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+      const matchesDow = (d: number) => {
+        if (dow === "all") return true;
+        if (dow === "weekday") return d >= 0 && d <= 4;
+        if (dow === "weekend") return d === 5 || d === 6;
+        const parsed = Number.parseInt(dow, 10);
+        return Number.isFinite(parsed) ? d === parsed : true;
+      };
 
-  let coachLabels: string[] | null = null;
-  const coachSums = new Array<number>(dominantCoachCount).fill(0);
-  const coachCnts = new Array<number>(dominantCoachCount).fill(0);
-  const coachHighs = new Array<number>(dominantCoachCount).fill(0);
+      const matchesTime = (slot: number) => {
+        if (timeBand === "all") return true;
+        if (timeBand === "am_peak") return slot >= 14 && slot <= 19; // 07:00 - 09:59
+        if (timeBand === "midday") return slot >= 20 && slot <= 31; // 10:00 - 15:59
+        if (timeBand === "pm_peak") return slot >= 32 && slot <= 37; // 16:00 - 18:59
+        if (timeBand === "evening") return slot >= 38; // 19:00+
+        const parsedSlot = Number.parseInt(timeBand, 10);
+        return Number.isFinite(parsedSlot) ? slot === parsedSlot : true;
+      };
 
-  type CoachBucket = {
-    samples: number;
-    sumPct: number;
-    labels: string[] | null;
-    cSums: number[];
-    cCnts: number[];
-  };
-  const makeCoachBucket = (): CoachBucket => ({
-    samples: 0,
-    sumPct: 0,
-    labels: null,
-    cSums: new Array(dominantCoachCount).fill(0),
-    cCnts: new Array(dominantCoachCount).fill(0),
-  });
-  const addRowToCoachBucket = (
-    bucket: CoachBucket,
-    r: Record<string, unknown>,
-    samples: number,
-    sumPct: number,
-  ) => {
-    bucket.samples += samples;
-    bucket.sumPct += sumPct;
-    const labels = parsePgTextArray(r.coach_labels);
-    const cSumArr = parsePgIntArray(r.coach_sum_pct);
-    const cCntArr = parsePgIntArray(r.coach_sample_cnt);
-    if (
-      Number(r.coach_count) === dominantCoachCount &&
-      cSumArr &&
-      cCntArr &&
-      cSumArr.length === dominantCoachCount
-    ) {
-      if (!bucket.labels && labels && labels.length === dominantCoachCount) {
-        bucket.labels = labels;
-      }
-      for (let i = 0; i < dominantCoachCount; i++) {
-        bucket.cSums[i] += cSumArr[i];
-        bucket.cCnts[i] += cCntArr[i];
-      }
-    }
-  };
+      let totalSamples = 0;
+      let totalSumPct = 0;
+      let totalShortForm = 0;
 
-  const timeBuckets = new Map<number, CoachBucket>();
-  const dowBuckets = new Map<number, CoachBucket>();
-  const monthBuckets = new Map<string, CoachBucket>();
-
-  for (const r of allRows) {
-    const ym = String(r.year_month);
-    const d = Number(r.dow);
-    const s = Number(r.slot_30m);
-    const samples = Number(r.sample_count ?? 0);
-    const sumPct = Number(r.sum_pct ?? 0);
-    if (samples <= 0) continue;
-
-    // Month series (respects dow, timeBand & optional year filter)
-    if (matchesDow(d) && matchesTime(s) && matchesMonthOverview(ym)) {
-      const mb = monthBuckets.get(ym) ?? makeCoachBucket();
-      addRowToCoachBucket(mb, r, samples, sumPct);
-      monthBuckets.set(ym, mb);
-    }
-
-    // DoW series (respects month & timeBand)
-    if (matchesMonth(ym) && matchesTime(s)) {
-      const dbkt = dowBuckets.get(d) ?? makeCoachBucket();
-      addRowToCoachBucket(dbkt, r, samples, sumPct);
-      dowBuckets.set(d, dbkt);
-    }
-
-    // Time-of-day series (respects month & dow)
-    if (matchesMonth(ym) && matchesDow(d)) {
-      const tb = timeBuckets.get(s) ?? makeCoachBucket();
-      addRowToCoachBucket(tb, r, samples, sumPct);
-      timeBuckets.set(s, tb);
-    }
-
-    // Full filtered carriage summary
-    if (!matchesDow(d) || !matchesTime(s) || !matchesMonth(ym)) continue;
-    totalSamples += samples;
-    totalSumPct += sumPct;
-    totalShortForm += Number(r.short_form_count ?? 0);
-
-    if (Number(r.coach_count) === dominantCoachCount && dominantCoachCount > 0) {
-      const labels = parsePgTextArray(r.coach_labels);
-      const cSumArr = parsePgIntArray(r.coach_sum_pct);
-      const cCntArr = parsePgIntArray(r.coach_sample_cnt);
-      const cHighArr = parsePgIntArray(r.coach_high_cnt);
-      if (!coachLabels && labels && labels.length === dominantCoachCount) {
-        coachLabels = labels;
-      }
-      if (cSumArr && cCntArr && cSumArr.length === dominantCoachCount) {
-        for (let i = 0; i < dominantCoachCount; i++) {
-          coachSums[i] += cSumArr[i];
-          coachCnts[i] += cCntArr[i];
-          coachHighs[i] += cHighArr?.[i] ?? 0;
+      // Pick dominant coach_count for clean per-carriage aggregation
+      const countFreq = new Map<number, number>();
+      for (const r of slotRows) {
+        const d = Number(r.dow);
+        const s = Number(r.slot_30m);
+        if (!matchesDow(d) || !matchesTime(s)) continue;
+        const cc = Number(r.coach_count ?? 0);
+        if (cc > 0) {
+          countFreq.set(cc, (countFreq.get(cc) ?? 0) + Number(r.sample_count ?? 0));
         }
       }
-    }
-  }
+      const dominantCoachCount =
+        Array.from(countFreq.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+
+      let coachLabels: string[] | null = null;
+      const coachSums = new Array<number>(dominantCoachCount).fill(0);
+      const coachCnts = new Array<number>(dominantCoachCount).fill(0);
+      const coachHighs = new Array<number>(dominantCoachCount).fill(0);
+
+      type CoachBucket = {
+        samples: number;
+        sumPct: number;
+        labels: string[] | null;
+        cSums: number[];
+        cCnts: number[];
+      };
+      const makeCoachBucket = (): CoachBucket => ({
+        samples: 0,
+        sumPct: 0,
+        labels: null,
+        cSums: new Array(dominantCoachCount).fill(0),
+        cCnts: new Array(dominantCoachCount).fill(0),
+      });
+      const addRowToCoachBucket = (
+        bucket: CoachBucket,
+        r: Record<string, unknown>,
+        samples: number,
+        sumPct: number,
+      ) => {
+        bucket.samples += samples;
+        bucket.sumPct += sumPct;
+        const labels = parsePgTextArray(r.coach_labels);
+        const cSumArr = parsePgIntArray(r.coach_sum_pct);
+        const cCntArr = parsePgIntArray(r.coach_sample_cnt);
+        if (
+          Number(r.coach_count) === dominantCoachCount &&
+          cSumArr &&
+          cCntArr &&
+          cSumArr.length === dominantCoachCount
+        ) {
+          if (!bucket.labels && labels && labels.length === dominantCoachCount) {
+            bucket.labels = labels;
+          }
+          for (let i = 0; i < dominantCoachCount; i++) {
+            bucket.cSums[i] += cSumArr[i];
+            bucket.cCnts[i] += cCntArr[i];
+          }
+        }
+      };
+
+      const timeBuckets = new Map<number, CoachBucket>();
+      const dowBuckets = new Map<number, CoachBucket>();
+      const monthBuckets = new Map<string, CoachBucket>();
+
+      for (const r of monthRows) {
+        const ym = String(r.year_month);
+        const samples = Number(r.sample_count ?? 0);
+        const sumPct = Number(r.sum_pct ?? 0);
+        if (samples <= 0) continue;
+        const mb = monthBuckets.get(ym) ?? makeCoachBucket();
+        addRowToCoachBucket(mb, r, samples, sumPct);
+        monthBuckets.set(ym, mb);
+      }
+
+      for (const r of slotRows) {
+        const d = Number(r.dow);
+        const s = Number(r.slot_30m);
+        const samples = Number(r.sample_count ?? 0);
+        const sumPct = Number(r.sum_pct ?? 0);
+        if (samples <= 0) continue;
+
+        // DoW series (respects month & timeBand)
+        if (matchesTime(s)) {
+          const dbkt = dowBuckets.get(d) ?? makeCoachBucket();
+          addRowToCoachBucket(dbkt, r, samples, sumPct);
+          dowBuckets.set(d, dbkt);
+        }
+
+        // Time-of-day series (respects month & dow)
+        if (matchesDow(d)) {
+          const tb = timeBuckets.get(s) ?? makeCoachBucket();
+          addRowToCoachBucket(tb, r, samples, sumPct);
+          timeBuckets.set(s, tb);
+        }
+
+        // Full filtered carriage summary
+        if (!matchesDow(d) || !matchesTime(s)) continue;
+        totalSamples += samples;
+        totalSumPct += sumPct;
+        totalShortForm += Number(r.short_form_count ?? 0);
+
+        if (Number(r.coach_count) === dominantCoachCount && dominantCoachCount > 0) {
+          const labels = parsePgTextArray(r.coach_labels);
+          const cSumArr = parsePgIntArray(r.coach_sum_pct);
+          const cCntArr = parsePgIntArray(r.coach_sample_cnt);
+          const cHighArr = parsePgIntArray(r.coach_high_cnt);
+          if (!coachLabels && labels && labels.length === dominantCoachCount) {
+            coachLabels = labels;
+          }
+          if (cSumArr && cCntArr && cSumArr.length === dominantCoachCount) {
+            for (let i = 0; i < dominantCoachCount; i++) {
+              coachSums[i] += cSumArr[i];
+              coachCnts[i] += cCntArr[i];
+              coachHighs[i] += cHighArr?.[i] ?? 0;
+            }
+          }
+        }
+      }
 
   const carriages =
     dominantCoachCount > 0 && coachCnts.some((c) => c > 0)
@@ -3273,7 +3463,7 @@ export async function getCrowdingHubData(): Promise<{
   return cachedQuery(
     "crowding:hub:v1",
     async () => {
-      const [activeRes, opRes] = await Promise.all([
+      const [activeRes, snapRes] = await Promise.all([
         db.execute(sql`
           SELECT
             sr.rid,
@@ -3292,15 +3482,10 @@ export async function getCrowdingHubData(): Promise<{
           LIMIT 8
         `),
         db.execute(sql`
-          SELECT
-            c.toc_code,
-            SUM(c.sample_count)::bigint AS stops_with_load,
-            COALESCE(SUM(c.sample_count) FILTER (WHERE c.coach_sum_pct IS NOT NULL), 0)::bigint AS coach_samples,
-            ROUND(SUM(c.sum_pct)::numeric / NULLIF(SUM(c.sample_count), 0))::int AS avg_pct
-          FROM crowding_stop_rollups c
-          WHERE c.sample_count > 0
-          GROUP BY c.toc_code
-          ORDER BY coach_samples DESC, stops_with_load DESC
+          SELECT payload
+          FROM crowding_network_snapshots
+          WHERE key = 'hub_operators'
+          LIMIT 1
         `),
       ]);
 
@@ -3329,27 +3514,39 @@ export async function getCrowdingHubData(): Promise<{
         };
       });
 
-      const operatorStats = (
-        opRes.rows as Array<Record<string, unknown>>
-      )
-        .filter((r) => !isExcludedToc(String(r.toc_code)))
-        .map((r) => {
-          const toc = String(r.toc_code);
-          const coachSamples = Number(r.coach_samples ?? 0);
-          return {
-            tocCode: toc,
-            name: resolveOperator(toc).name,
-            tier: (coachSamples > 0 || toc === "XR" || toc === "SE"
-              ? "Per-carriage"
-              : "Whole-train") as "Per-carriage" | "Whole-train" | "Formation only",
-            runs7d: 0,
-            stopsWithLoading7d: Number(r.stops_with_load ?? 0),
+      const snapPayload = (
+        snapRes.rows[0] as { payload?: unknown } | undefined
+      )?.payload;
+      let snapRows: HubOperatorSnapshotRow[] = Array.isArray(snapPayload)
+        ? (snapPayload as HubOperatorSnapshotRow[])
+        : [];
+
+      if (snapRows.length === 0) {
+        const fallbackRes = await db.execute(sql`
+          SELECT
+            c.toc_code,
+            SUM(c.sample_count)::bigint AS stops_with_load,
+            COALESCE(SUM(c.sample_count) FILTER (WHERE c.coach_sum_pct IS NOT NULL), 0)::bigint AS coach_samples,
+            ROUND(SUM(c.sum_pct)::numeric / NULLIF(SUM(c.sample_count), 0))::int AS avg_pct
+          FROM crowding_slot_profiles c
+          WHERE c.sample_count > 0
+          GROUP BY c.toc_code
+          ORDER BY coach_samples DESC, stops_with_load DESC
+        `);
+        snapRows = (fallbackRes.rows as Array<Record<string, unknown>>).map(
+          (r) => ({
+            tocCode: String(r.toc_code),
+            stopsWithLoad: Number(r.stops_with_load ?? 0),
+            coachSamples: Number(r.coach_samples ?? 0),
             avgPct: r.avg_pct != null ? Number(r.avg_pct) : null,
-          };
-        });
+          }),
+        );
+      }
+
+      const operatorStats = mapHubOperatorSnapshotRows(snapRows);
 
       return { activePerCarriageTrains, operatorStats };
     },
-    { ttlSec: 30, swrSec: 60 },
+    { ttlSec: 30, swrSec: 120 },
   );
 }
