@@ -388,7 +388,7 @@ export function UnifiedLookupCard({
                       name="date"
                       value={date}
                       onChange={(e) => setDate(e.target.value)}
-                      className="min-h-10 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] sm:min-h-9 sm:text-xs"
+                      className="min-h-10 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:min-h-9 sm:text-xs"
                     />
                   </div>
                 </div>

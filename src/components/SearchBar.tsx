@@ -92,7 +92,7 @@ export function SearchBar({
             compact
               ? "min-h-11 rounded-[3px] bg-[var(--bg-page)] pl-10 pr-10 text-base sm:text-xs"
               : "h-12 rounded-[3px] bg-[var(--bg-surface)] pl-11 pr-10 text-base shadow-xs sm:text-sm"
-          } w-full border border-[var(--border-control)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]`}
+          } w-full border border-[var(--border-control)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)]`}
         />
         {query ? (
           <button

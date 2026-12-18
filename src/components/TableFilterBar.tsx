@@ -127,7 +127,7 @@ export function TableFilterBar({
                   autoCorrect="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  className="min-h-11 w-full rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-10 pr-10 text-base text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:text-sm"
+                  className="min-h-11 w-full rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-10 pr-10 text-base text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:text-sm"
                 />
                 {searchValue ? (
                   <button
@@ -182,7 +182,7 @@ export function TableFilterBar({
                   id={selectId}
                   value={selectValue ?? "ALL"}
                   onChange={(e) => onSelectChange?.(e.target.value)}
-                  className="min-h-11 w-full appearance-none rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-3.5 pr-9 text-base text-[var(--text-primary)] transition-colors focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:text-sm"
+                  className="min-h-11 w-full appearance-none rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-3.5 pr-9 text-base text-[var(--text-primary)] transition-colors focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:text-sm"
                 >
                   {selectOptions?.map((opt) => (
                     <option key={opt.value} value={opt.value}>

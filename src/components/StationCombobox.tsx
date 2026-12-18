@@ -27,6 +27,7 @@ interface StationComboboxProps {
   required?: boolean;
   compact?: boolean;
   heightClass?: string;
+  autoFocus?: boolean;
 }
 
 export function StationCombobox({
@@ -47,6 +48,7 @@ export function StationCombobox({
   required = false,
   compact = false,
   heightClass,
+  autoFocus = false,
 }: StationComboboxProps) {
   const generatedId = useId();
   const inputId = id ?? `${generatedId}-input`;
@@ -156,6 +158,7 @@ export function StationCombobox({
           aria-invalid={error ? "true" : undefined}
           aria-describedby={error && !hideErrorInline ? errorId : undefined}
           required={required}
+          autoFocus={autoFocus}
           value={query}
           placeholder={placeholder}
           autoComplete="off"
@@ -222,11 +225,11 @@ export function StationCombobox({
           }}
           className={`${inputSizeClass} w-full rounded-[3px] border ${
             error
-              ? "border-[var(--signal-crimson)]"
-              : "border-[var(--border-control)] focus:border-[var(--train-border)]"
+              ? "border-[var(--signal-crimson)] focus:ring-1 focus:ring-[var(--signal-crimson)]"
+              : "border-[var(--border-control)] focus:border-[var(--train-border)] focus:ring-1 focus:ring-[var(--train-border)]"
           } bg-[var(--bg-surface)] pl-10 ${
             value?.crs || query.length > 0 ? "pr-20" : "pr-3.5"
-          } text-base sm:text-sm text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]`}
+          } text-base sm:text-sm text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:outline-none`}
         />
 
         {(value?.crs || query.length > 0) && (

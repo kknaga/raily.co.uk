@@ -202,7 +202,7 @@ export function SortableTable<T>({
                 id={mobileSortId}
                 value={sortKey ?? sortableColumns[0]?.key ?? ""}
                 onChange={(e) => handleMobileSelectSort(e.target.value)}
-                className="min-h-10 w-full min-w-0 appearance-none rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-base font-medium text-[var(--text-primary)] focus:border-[var(--rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+                className="min-h-10 w-full min-w-0 appearance-none rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-base font-medium text-[var(--text-primary)] focus:border-[var(--rail-blue)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)]"
               >
                 {sortableColumns.map((col) => (
                   <option key={col.key} value={col.key}>

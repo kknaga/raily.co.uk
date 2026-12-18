@@ -305,7 +305,7 @@ export function StationBoardExplorer({ board }: { board: StationBoardData }) {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={`Filter ${counterpartLabel.toLowerCase()}, TOC, plat...`}
             aria-label={`Filter ${board.boardType}`}
-            className="min-h-10 w-full rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] pl-8 pr-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] sm:min-h-8 sm:text-xs"
+            className="min-h-10 w-full rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] pl-8 pr-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:min-h-8 sm:text-xs"
           />
         </div>
       </div>
