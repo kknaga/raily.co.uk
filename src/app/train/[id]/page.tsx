@@ -139,7 +139,19 @@ export default async function TrainProfilePage({
             ) : null}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Link
+              href={`/crowding/${corridorSlug}`}
+              className="inline-flex items-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] hover:bg-[var(--bg-page)]"
+            >
+              Live trains on this route
+            </Link>
+            <Link
+              href={`/crowding/${corridorSlug}/history`}
+              className="inline-flex items-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] hover:bg-[var(--bg-page)]"
+            >
+              Route history
+            </Link>
             <CrowdingLegendPopover />
             {depTime !== "-" ? (
               <SaveTripButton
@@ -181,20 +193,6 @@ export default async function TrainProfilePage({
           <span>
             Full service: {profile.originName} → {profile.destName}
           </span>
-          <span>·</span>
-          <Link
-            href={`/crowding/${corridorSlug}`}
-            className="font-medium text-[var(--text-primary)] hover:underline"
-          >
-            Live trains on this route →
-          </Link>
-          <span>·</span>
-          <Link
-            href={`/crowding/${corridorSlug}/history`}
-            className="font-medium text-[var(--text-primary)] hover:underline"
-          >
-            Route history →
-          </Link>
         </div>
       </header>
 

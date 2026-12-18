@@ -313,7 +313,7 @@ export function TripLiveAndHistoryView({
               className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
               aria-hidden="true"
             />
-            Live SSE
+            Live
           </span>
         ) : null}
       </div>
