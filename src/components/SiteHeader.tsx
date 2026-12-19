@@ -1,9 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Compass, MapPin, Menu, X } from "lucide-react";
+import {
+  ALL_UK_CITY_ID,
+  getSiteCityById,
+  readSiteCityId,
+  requestOpenCityPicker,
+  subscribeSiteCity,
+  writeSiteCityId,
+} from "@/lib/rail/city-catalog";
+import { CitySelector } from "./CitySelector";
 import { RailyLogo } from "./RailyLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -81,10 +90,18 @@ function isNavItemActive(
 
 export function SiteHeader() {
   const pathname = usePathname();
+  const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const activeCityId = useSyncExternalStore(
+    subscribeSiteCity,
+    readSiteCityId,
+    () => ALL_UK_CITY_ID,
+  );
+  const activeCity = getSiteCityById(activeCityId);
 
   const closeDrawer = useCallback(() => {
     const dialog = dialogRef.current;
@@ -204,7 +221,10 @@ export function SiteHeader() {
           ) : null}
         </div>
 
-        <ThemeToggle />
+        <div className="flex shrink-0 items-center gap-1.5">
+          <CitySelector />
+          <ThemeToggle />
+        </div>
       </div>
 
       <dialog
@@ -253,6 +273,64 @@ export function SiteHeader() {
             </div>
 
             <div className="space-y-4 overflow-y-auto px-4 py-4">
+              <div className="space-y-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+                    Network scope
+                  </span>
+                  {activeCity ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        writeSiteCityId(ALL_UK_CITY_ID);
+                        dialogRef.current?.close();
+                        router.refresh();
+                      }}
+                      className="cursor-pointer text-[11px] font-medium text-[var(--rail-blue)] hover:underline"
+                    >
+                      All UK
+                    </button>
+                  ) : null}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {activeCity ? (
+                      <MapPin
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--rail-blue)]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Compass
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                      {activeCity ? activeCity.label : "All UK"}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider ${
+                        activeCity
+                          ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
+                          : "border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      {activeCity ? activeCity.code : "UK"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dialogRef.current?.close();
+                      requestOpenCityPicker();
+                    }}
+                    className="shrink-0 cursor-pointer rounded-[2px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+                  >
+                    Change
+                  </button>
+                </div>
+              </div>
+
               <ul className="space-y-1">
                 {NAV_ITEMS.map((item) => {
                   const active = isNavItemActive(pathname, item);

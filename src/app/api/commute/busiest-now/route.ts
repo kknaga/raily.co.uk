@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const city = searchParams.get("city")?.trim() || undefined;
+  const city = searchParams.get("city")?.trim() || "all";
 
   const data = await getBusiestTrainsNow(city, 6);
   return NextResponse.json(data, {

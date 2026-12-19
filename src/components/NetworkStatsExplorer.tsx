@@ -56,6 +56,7 @@ export function NetworkStatsExplorer({
         dow: nextDow,
         timeBand: nextTimeBand,
         year: nextYear,
+        city: initialData.filters.city,
       });
       const res = await fetch(`/api/commute/stats?${sp.toString()}`);
       if (res.ok && seq === reqSeqRef.current) {

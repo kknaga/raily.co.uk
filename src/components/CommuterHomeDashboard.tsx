@@ -16,6 +16,12 @@ import type {
   LiveTripSnapshot,
 } from "@/lib/queries/live-trips";
 import {
+  ALL_UK_CITY_ID,
+  getSiteCityById,
+  readSiteCityId,
+  subscribeSiteCity,
+} from "@/lib/rail/city-catalog";
+import {
   buildCorridorSlug,
   readSavedRailItems,
   readSavedTrips,
@@ -273,13 +279,21 @@ export function CommuterHomeDashboard({
   initialTrips,
   initialHash,
   initialCorridor,
+  initialCityId = ALL_UK_CITY_ID,
 }: {
   initialSpecs: SavedTripSpec[];
   initialTrips: LiveTripSnapshot[];
   initialHash: string;
   initialCorridor: CorridorLiveTripsResult | null;
+  initialCityId?: string;
 }) {
   const router = useRouter();
+  const activeCityId = useSyncExternalStore(
+    subscribeSiteCity,
+    readSiteCityId,
+    () => initialCityId,
+  );
+  const activeCity = getSiteCityById(activeCityId);
   const fromInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLElement>(null);
@@ -307,6 +321,31 @@ export function CommuterHomeDashboard({
     getServerSavedSnapshot,
   );
   const { mounted, trips: savedTrips, legacy: legacySaved, recent: recentStations } = store;
+
+  const comboboxStations = useMemo<StationOption[]>(() => {
+    if (!activeCity) return recentStations;
+    const cityOpts: StationOption[] = activeCity.primaryStations.map((s) => ({
+      code: s.code,
+      name: s.name,
+      crs: s.code.length === 3 ? s.code : null,
+    }));
+    const seen = new Set(recentStations.map((s) => s.code.toUpperCase()));
+    const merged = [...recentStations];
+    for (const st of cityOpts) {
+      if (!seen.has(st.code.toUpperCase())) {
+        seen.add(st.code.toUpperCase());
+        merged.push(st);
+      }
+    }
+    return merged.slice(0, 6);
+  }, [activeCity, recentStations]);
+
+  const comboboxLabel =
+    recentStations.length > 0
+      ? "Recent stations"
+      : activeCity
+        ? `${activeCity.label} stations`
+        : "Recent stations";
 
   const [fetchedBundle, setFetchedBundle] = useState<{
     key: string;
@@ -705,8 +744,8 @@ export function CommuterHomeDashboard({
                   setFromStation(st);
                   setFromError(null);
                 }}
-                popularStations={recentStations}
-                recentLabel="Recent stations"
+                popularStations={comboboxStations}
+                recentLabel={comboboxLabel}
                 error={fromError}
                 hideErrorInline
                 enterKeyHint="next"
@@ -738,8 +777,8 @@ export function CommuterHomeDashboard({
                 query={toQuery}
                 onQueryChange={setToQuery}
                 onSelect={setToStation}
-                popularStations={recentStations}
-                recentLabel="Recent stations"
+                popularStations={comboboxStations}
+                recentLabel={comboboxLabel}
                 enterKeyHint="go"
                 inputRef={toInputRef}
                 heightClass="h-12"
@@ -994,18 +1033,41 @@ export function CommuterHomeDashboard({
 
           <div className="space-y-2">
             <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-              Popular live corridors
+              {activeCity ? `${activeCity.label} quick links` : "Popular live corridors"}
             </p>
             <div className="flex flex-wrap gap-2">
-              {QUICK_CORRIDORS.map((c) => (
-                <Link
-                  key={c.slug}
-                  href={`/crowding/${c.slug}`}
-                  className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
-                >
-                  {c.label}
-                </Link>
-              ))}
+              {activeCity?.quickCorridors?.length
+                ? activeCity.quickCorridors.map((c) => (
+                    <Link
+                      key={c.slug}
+                      href={`/crowding/${c.slug}`}
+                      className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                    >
+                      {c.label}
+                    </Link>
+                  ))
+                : activeCity
+                  ? activeCity.primaryStations.map((st) => (
+                      <Link
+                        key={st.code}
+                        href={`/station/${encodeURIComponent(st.code)}`}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                      >
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                          {st.code}
+                        </span>
+                        <span>{st.name}</span>
+                      </Link>
+                    ))
+                  : QUICK_CORRIDORS.map((c) => (
+                      <Link
+                        key={c.slug}
+                        href={`/crowding/${c.slug}`}
+                        className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                      >
+                        {c.label}
+                      </Link>
+                    ))}
             </div>
           </div>
         </section>

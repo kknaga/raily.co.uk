@@ -8,6 +8,11 @@ import {
   getCutoffDateStr,
   sqlExcludedTocs,
 } from "@/lib/queries/leaderboards";
+import {
+  getCityTiplocs,
+  getSiteCityById,
+  parseSiteCityId,
+} from "@/lib/rail/cities";
 import { isPlausibleFormation, isPlausibleSeatCount } from "@/lib/rail/consist-validation";
 import { classifyFormationDelta, type FormationDeltaStatus } from "@/lib/rail/intelligence";
 import {
@@ -849,11 +854,13 @@ async function loadPlannedStationBoard({
 
 export async function getShortFormedServices(
   limit = 12,
+  cityId?: string | null,
 ): Promise<ShortFormedServiceRow[]> {
   const today = getTodayUkDateStr();
+  const normalizedCityId = parseSiteCityId(cityId);
   return cachedQuery(
-    `short-formed:${today}:${limit}`,
-    () => loadShortFormedServices(today, limit),
+    `short-formed:${today}:${limit}:${normalizedCityId}`,
+    () => loadShortFormedServices(today, limit, normalizedCityId),
     { ttlSec: 180, swrSec: 600 },
   );
 }
@@ -899,8 +906,22 @@ async function getShortFormedBaselines(
 async function loadShortFormedServices(
   today: string,
   limit: number,
+  cityId = "all",
 ): Promise<ShortFormedServiceRow[]> {
   const excludedTocs = sqlExcludedTocs();
+  const activeCity = getSiteCityById(cityId);
+  const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+  if (activeCity && cityTiplocs.length === 0) return [];
+  const cityFilterSql =
+    cityTiplocs.length > 0
+      ? (() => {
+          const arr = sql`ARRAY[${sql.join(
+            cityTiplocs.map((t) => sql`${t}`),
+            sql`, `,
+          )}]::text[]`;
+          return sql`AND (sr.origin_tiploc = ANY(${arr}) OR sr.dest_tiploc = ANY(${arr}))`;
+        })()
+      : sql``;
   try {
     const todayCheck = await db.execute(sql`
       SELECT COUNT(*)::int AS cnt
@@ -959,6 +980,7 @@ async function loadShortFormedServices(
           AND NOT sr.is_cancelled
           AND sr.carriage_count > 0
           AND sr.toc_code NOT IN (${excludedTocs})
+          ${cityFilterSql}
       `),
     ]);
 

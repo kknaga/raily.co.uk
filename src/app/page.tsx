@@ -8,6 +8,7 @@ import {
   type CorridorLiveTripsResult,
   type LiveTripSnapshot,
 } from "@/lib/queries/live-trips";
+import { getServerSiteCityId } from "@/lib/rail/city-cookie";
 import {
   COMMUTE_COOKIE_NAME,
   parseHomeCommuteCookie,
@@ -48,9 +49,10 @@ export default async function HomePage() {
           }
         : null;
 
-  const [initialTrips, initialCorridor]: [
+  const [initialTrips, initialCorridor, initialCityId]: [
     LiveTripSnapshot[],
     CorridorLiveTripsResult | null,
+    string,
   ] = await Promise.all([
     initialSpecs.length > 0
       ? resolveLiveTripsBatch(initialSpecs)
@@ -62,6 +64,7 @@ export default async function HomePage() {
           limit: 6,
         })
       : Promise.resolve(null),
+    getServerSiteCityId(),
   ]);
   const initialHash = computeBatchHash(initialTrips);
 
@@ -90,6 +93,7 @@ export default async function HomePage() {
         initialTrips={initialTrips}
         initialHash={initialHash}
         initialCorridor={initialCorridor}
+        initialCityId={initialCityId}
       />
     </div>
   );

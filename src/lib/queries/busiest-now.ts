@@ -2,7 +2,12 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { cachedQuery } from "@/lib/cache";
 import { formatTimeHm } from "@/lib/format";
-import { getCityTiplocs, resolveCrowdingCity } from "@/lib/rail/cities";
+import {
+  ALL_UK_CITY_ID,
+  getCityTiplocs,
+  getSiteCityById,
+  parseSiteCityId,
+} from "@/lib/rail/cities";
 import { resolveOperator } from "@/lib/rail/operators";
 import { displayStationName } from "@/lib/rail/stations";
 import { sqlExcludedTocs } from "./leaderboards";
@@ -89,17 +94,18 @@ export async function getBusiestTrainsNow(
   cityId?: string | null,
   limit = 6,
 ): Promise<BusiestTrainsNowResult> {
-  const city = resolveCrowdingCity(cityId);
+  const normalizedCityId = parseSiteCityId(cityId);
+  const city = getSiteCityById(normalizedCityId);
   const safeLimit = Math.max(1, Math.min(12, Math.floor(limit)));
-  const cacheKey = `busiest-now:${city.id}:${safeLimit}`;
+  const cacheKey = `busiest-now:${normalizedCityId}:${safeLimit}`;
 
   return cachedQuery(
     cacheKey,
     async () => {
-      const tiplocs = getCityTiplocs(city);
       const capturedAtIso = new Date().toISOString();
+      const tiplocs = city ? getCityTiplocs(city) : [];
 
-      if (tiplocs.length === 0) {
+      if (city && tiplocs.length === 0) {
         return {
           cityId: city.id,
           cityLabel: city.label,
@@ -108,10 +114,26 @@ export async function getBusiestTrainsNow(
         };
       }
 
-      const tiplocArraySql = sql`ARRAY[${sql.join(
-        tiplocs.map((t) => sql`${t}`),
-        sql`, `,
-      )}]::text[]`;
+      const cityFilterSql =
+        city && tiplocs.length > 0
+          ? (() => {
+              const tiplocArraySql = sql`ARRAY[${sql.join(
+                tiplocs.map((t) => sql`${t}`),
+                sql`, `,
+              )}]::text[]`;
+              return sql`AND (
+                sr.origin_tiploc = ANY(${tiplocArraySql})
+                OR sr.dest_tiploc = ANY(${tiplocArraySql})
+                OR EXISTS (
+                  SELECT 1
+                  FROM service_stops ss
+                  WHERE ss.rid = sr.rid
+                    AND ss.is_cancelled = false
+                    AND ss.tiploc = ANY(${tiplocArraySql})
+                )
+              )`;
+            })()
+          : sql``;
 
       const result = await db.execute(sql`
         SELECT
@@ -134,17 +156,7 @@ export async function getBusiestTrainsNow(
           AND sr.status <> 'completed'
           AND sr.actual_arrival IS NULL
           AND sr.toc_code NOT IN (${sqlExcludedTocs()})
-          AND (
-            sr.origin_tiploc = ANY(${tiplocArraySql})
-            OR sr.dest_tiploc = ANY(${tiplocArraySql})
-            OR EXISTS (
-              SELECT 1
-              FROM service_stops ss
-              WHERE ss.rid = sr.rid
-                AND ss.is_cancelled = false
-                AND ss.tiploc = ANY(${tiplocArraySql})
-            )
-          )
+          ${cityFilterSql}
         ORDER BY
           sr.live_loading_pct DESC,
           (sr.live_loading_coaches IS NOT NULL) DESC,
@@ -182,8 +194,8 @@ export async function getBusiestTrainsNow(
       });
 
       return {
-        cityId: city.id,
-        cityLabel: city.label,
+        cityId: city ? city.id : ALL_UK_CITY_ID,
+        cityLabel: city ? city.label : "All UK",
         capturedAtIso,
         trains,
       };

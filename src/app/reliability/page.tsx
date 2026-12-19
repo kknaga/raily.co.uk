@@ -17,6 +17,8 @@ import {
   getStationFrequencyLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { getSiteCityById } from "@/lib/rail/cities";
+import { getServerSiteCityId } from "@/lib/rail/city-cookie";
 import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -80,6 +82,8 @@ export default async function ReliabilityPage({
   const window = parseTimeWindow(rawWindow);
   const initialTab = parseTab(rawTab);
   const initialRouteSort = parseRouteSort(rawSort);
+  const cityId = await getServerSiteCityId();
+  const activeCity = getSiteCityById(cityId);
 
   const [
     summary,
@@ -94,17 +98,17 @@ export default async function ReliabilityPage({
     disruptions,
     shortFormed,
   ] = await Promise.all([
-    getNetworkSummary(window),
+    getNetworkSummary(window, cityId),
     getArchiveCoverage(),
-    getRouteLeaderboard(window, "delayed_count", 50),
-    getRouteLeaderboard(window, "cancelled", 50),
-    getRouteLeaderboard(window, "punctual", 50),
-    getRouteLeaderboard(window, "delay_repay", 50),
-    getJourneyDurationLeaderboard(window, "longest", 50),
-    getOperatorLeaderboard(window, "punctual"),
-    getStationFrequencyLeaderboard(window, "busiest", 60),
-    getMostDelayedServices(window, 50),
-    getShortFormedServices(30),
+    getRouteLeaderboard(window, "delayed_count", 50, cityId),
+    getRouteLeaderboard(window, "cancelled", 50, cityId),
+    getRouteLeaderboard(window, "punctual", 50, cityId),
+    getRouteLeaderboard(window, "delay_repay", 50, cityId),
+    getJourneyDurationLeaderboard(window, "longest", 50, cityId),
+    getOperatorLeaderboard(window, "punctual", { cityId }),
+    getStationFrequencyLeaderboard(window, "busiest", 60, cityId),
+    getMostDelayedServices(window, 50, cityId),
+    getShortFormedServices(30, cityId),
   ]);
 
   const drSharePct =
@@ -116,7 +120,7 @@ export default async function ReliabilityPage({
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-10">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-          Rail Reliability
+          {activeCity ? `${activeCity.label} Rail Reliability` : "Rail Reliability"}
         </h1>
         <WindowTabs
           basePath="/reliability"
@@ -158,7 +162,7 @@ export default async function ReliabilityPage({
       </section>
 
       <ReliabilityExplorer
-        key={`${initialTab}-${initialRouteSort}-${window}`}
+        key={`${initialTab}-${initialRouteSort}-${window}-${cityId}`}
         initialTab={initialTab}
         initialRouteSort={initialRouteSort}
         initialQuery={q.trim()}

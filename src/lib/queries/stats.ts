@@ -1,6 +1,12 @@
 import { db } from "@/db";
 import { crowdingNetworkSnapshots } from "@/db/schema";
 import { cachedQuery } from "@/lib/cache";
+import {
+  getCityCrsSet,
+  getSiteCityById,
+  matchesCityRouteOrService,
+  parseSiteCityId,
+} from "@/lib/rail/cities";
 import { resolveOperator } from "@/lib/rail/operators";
 import type {
   HourlyCubeRow,
@@ -28,7 +34,9 @@ export interface NetworkCrowdingStatsResult {
     dow: string;
     timeBand: string;
     year: string;
+    city: string;
   };
+  cityLabel: string;
   availableTocs: Array<{ tocCode: string; name: string; shortName: string }>;
   availableYears: string[];
   headline: {
@@ -229,12 +237,17 @@ export async function getNetworkCrowdingStats({
   dow = "all",
   timeBand = "all",
   year = "all",
+  city = "all",
 }: {
   toc?: string;
   dow?: string;
   timeBand?: string;
   year?: string;
+  city?: string;
 } = {}): Promise<NetworkCrowdingStatsResult> {
+  const normalizedCityId = parseSiteCityId(city);
+  const activeCity = getSiteCityById(normalizedCityId);
+  const cityLabel = activeCity ? activeCity.label : "All UK";
   const bundle = await loadSnapshotBundle();
   const hasData = bundle.macro.length > 0;
 
@@ -269,7 +282,8 @@ export async function getNetworkCrowdingStats({
     return {
       hasData: false,
       updatedAtIso: null,
-      filters: { toc, dow, timeBand, year },
+      filters: { toc, dow, timeBand, year, city: normalizedCityId },
+      cityLabel,
       availableTocs: [],
       availableYears: [],
       headline: {
@@ -494,6 +508,7 @@ export async function getNetworkCrowdingStats({
     if (!matchesDayGrp(r.dayGrp, dow)) continue;
     if (timeBand !== "all" && r.band !== timeBand) continue;
     if (year !== "all" && r.yr !== year) continue;
+    if (activeCity && !matchesCityRouteOrService(activeCity, r)) continue;
     const k = `${r.corridorSlug}|${r.tocCode}`;
     const prev = routeAgg.get(k) ?? {
       routeId: r.routeId,
@@ -509,8 +524,10 @@ export async function getNetworkCrowdingStats({
     prev.highCnt += r.highCnt;
     routeAgg.set(k, prev);
   }
+  const minBusiestRouteSamples = activeCity ? 20 : 150;
+  const minQuietestRouteSamples = activeCity ? 40 : 300;
   const rankedRoutes = Array.from(routeAgg.values())
-    .filter((r) => r.samples >= 150)
+    .filter((r) => r.samples >= minBusiestRouteSamples)
     .map((r) => ({
       routeId: r.routeId,
       routeLabel: r.routeLabel,
@@ -526,7 +543,7 @@ export async function getNetworkCrowdingStats({
     .sort((a, b) => b.avgPct - a.avgPct || b.samples - a.samples)
     .slice(0, 10);
   const quietestRoutes = [...rankedRoutes]
-    .filter((r) => r.samples >= 300)
+    .filter((r) => r.samples >= minQuietestRouteSamples)
     .sort((a, b) => a.avgPct - b.avgPct || b.samples - a.samples)
     .slice(0, 10);
 
@@ -538,6 +555,7 @@ export async function getNetworkCrowdingStats({
     if (toc !== "all" && s.tocCode !== toc) continue;
     if (!matchesServiceDowGroup(s.dowGroup, dow)) continue;
     if (timeBand !== "all" && s.band !== timeBand) continue;
+    if (activeCity && !matchesCityRouteOrService(activeCity, s)) continue;
     if (seenUid.has(s.uid)) continue;
     seenUid.add(s.uid);
     topOvercrowdedTrains.push({
@@ -573,6 +591,7 @@ export async function getNetworkCrowdingStats({
       sundayCancelPct != null && weekdayCancelPct != null && weekdayCancelPct > 0
         ? Number((sundayCancelPct / weekdayCancelPct).toFixed(1))
         : null;
+    const cityCrsSet = activeCity ? getCityCrsSet(activeCity) : null;
     reliability = {
       hasData: true,
       periodDays: rel.periodDays,
@@ -583,14 +602,19 @@ export async function getNetworkCrowdingStats({
       weekdayCancelPct,
       sundayMultiplier,
       byDayOfWeek: rel.byDayOfWeek,
-      worstMajorStations: rel.worstMajorStations,
+      worstMajorStations: cityCrsSet
+        ? rel.worstMajorStations.filter((st) =>
+            cityCrsSet.has(st.code.trim().toUpperCase()),
+          )
+        : rel.worstMajorStations,
     };
   }
 
   return {
     hasData: true,
     updatedAtIso: bundle.updatedAtIso,
-    filters: { toc, dow, timeBand, year },
+    filters: { toc, dow, timeBand, year, city: normalizedCityId },
+    cityLabel,
     availableTocs,
     availableYears,
     headline: {

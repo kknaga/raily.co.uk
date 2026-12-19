@@ -8,6 +8,8 @@ import {
   getTrainSizeLeaderboard,
   parseTimeWindow,
 } from "@/lib/queries/leaderboards";
+import { getSiteCityById } from "@/lib/rail/cities";
+import { getServerSiteCityId } from "@/lib/rail/city-cookie";
 import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -34,11 +36,13 @@ export default async function TrainsPage({
 }) {
   const { window: rawWindow } = await searchParams;
   const window = parseTimeWindow(rawWindow);
+  const cityId = await getServerSiteCityId();
+  const activeCity = getSiteCityById(cityId);
 
   const [biggest, smallest, fleet, archiveCoverage] = await Promise.all([
-    getTrainSizeLeaderboard(window, "biggest", 20),
-    getTrainSizeLeaderboard(window, "smallest", 20),
-    getFleetReliabilityLeaderboard(window),
+    getTrainSizeLeaderboard(window, "biggest", 20, cityId),
+    getTrainSizeLeaderboard(window, "smallest", 20, cityId),
+    getFleetReliabilityLeaderboard(window, cityId),
     getArchiveCoverage(),
   ]);
 
@@ -47,7 +51,9 @@ export default async function TrainsPage({
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div className="space-y-1.5">
           <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-            Rolling Stock &amp; Formations
+            {activeCity
+              ? `${activeCity.label} Rolling Stock & Formations`
+              : "Rolling Stock & Formations"}
           </h1>
           <p className="text-xs text-[var(--text-muted)]">
             Carriage counts, seating capacity, logged faults, and class reliability.

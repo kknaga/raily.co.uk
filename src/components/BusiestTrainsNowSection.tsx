@@ -1,15 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
 import Link from "next/link";
+import { Compass, MapPin } from "lucide-react";
 import { formatTimeHm } from "@/lib/format";
 import type {
   BusiestTrainItem,
   BusiestTrainsNowResult,
 } from "@/lib/queries/busiest-now";
-import { CROWDING_CITIES } from "@/lib/rail/cities";
+import { ALL_UK_CITY_ID, requestOpenCityPicker } from "@/lib/rail/city-catalog";
 import { OperatorLogo } from "./OperatorLogo";
-import { INLINE_SELECT_CLASS } from "./crowdingChartHelpers";
 
 function getCapacityTone(pct: number): {
   barVar: string;
@@ -149,29 +148,8 @@ export function BusiestTrainsNowSection({
 }: {
   initialData: BusiestTrainsNowResult;
 }) {
-  const [data, setData] = useState(initialData);
-  const [cityId, setCityId] = useState(initialData.cityId);
-  const [loading, setLoading] = useState(false);
-  const reqSeqRef = useRef(0);
-
-  async function handleCityChange(nextCityId: string) {
-    const seq = ++reqSeqRef.current;
-    setCityId(nextCityId);
-    setLoading(true);
-    try {
-      const sp = new URLSearchParams({ city: nextCityId });
-      const res = await fetch(`/api/commute/busiest-now?${sp.toString()}`);
-      if (res.ok && seq === reqSeqRef.current) {
-        const json = (await res.json()) as BusiestTrainsNowResult;
-        setData(json);
-      }
-    } finally {
-      if (seq === reqSeqRef.current) {
-        setLoading(false);
-      }
-    }
-  }
-
+  const data = initialData;
+  const isFiltered = data.cityId !== ALL_UK_CITY_ID;
   const capturedHm = formatTimeHm(data.capturedAtIso);
 
   return (
@@ -188,34 +166,31 @@ export function BusiestTrainsNowSection({
           ) : null}
         </div>
 
-        <select
-          aria-label="Filter busiest trains by city"
-          value={cityId}
-          onChange={(e) => void handleCityChange(e.target.value)}
-          className={INLINE_SELECT_CLASS}
+        <button
+          type="button"
+          onClick={requestOpenCityPicker}
+          className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+            isFiltered
+              ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)] text-[var(--text-primary)] hover:border-[var(--train-border)]"
+              : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-control)] hover:text-[var(--text-primary)]"
+          }`}
         >
-          {CROWDING_CITIES.map((city) => (
-            <option key={city.id} value={city.id}>
-              {city.label}
-            </option>
-          ))}
-        </select>
+          {isFiltered ? (
+            <MapPin className="h-3 w-3 text-[var(--rail-blue)]" aria-hidden="true" />
+          ) : (
+            <Compass className="h-3 w-3" aria-hidden="true" />
+          )}
+          <span>{data.cityLabel}</span>
+        </button>
       </div>
 
       {data.trains.length === 0 ? (
-        <div
-          className={`rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-5 text-xs text-[var(--text-muted)] transition-opacity ${
-            loading ? "opacity-50" : "opacity-100"
-          }`}
-        >
-          No live crowding trains currently active in {data.cityLabel}.
+        <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-5 text-xs text-[var(--text-muted)]">
+          No live crowding trains currently active
+          {isFiltered ? ` in ${data.cityLabel}` : ""}.
         </div>
       ) : (
-        <div
-          className={`grid grid-cols-1 gap-3 transition-opacity sm:grid-cols-2 lg:grid-cols-3 ${
-            loading ? "opacity-50" : "opacity-100"
-          }`}
-        >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {data.trains.map((train) => {
             const tone = getCapacityTone(train.loadingPct);
             const routeTitle = `${train.originName} → ${train.destName}`;

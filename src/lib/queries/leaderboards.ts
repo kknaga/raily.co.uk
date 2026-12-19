@@ -3,6 +3,11 @@ import { db } from "@/db";
 import { workerHeartbeats } from "@/db/schema";
 import { cachedQuery } from "@/lib/cache";
 import {
+  getCityTiplocs,
+  getSiteCityById,
+  parseSiteCityId,
+} from "@/lib/rail/cities";
+import {
   isPlausibleFormation,
   isPlausibleSeatCount,
 } from "@/lib/rail/consist-validation";
@@ -59,6 +64,13 @@ export function sqlExcludedTocs(): SQL {
     EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
     sql`, `,
   );
+}
+
+function sqlCityTiplocArray(tiplocs: string[]): SQL {
+  return sql`ARRAY[${sql.join(
+    tiplocs.map((t) => sql`${t}`),
+    sql`, `,
+  )}]::text[]`;
 }
 
 /**
@@ -479,45 +491,106 @@ export async function getFeedHeartbeats() {
 
 export async function getNetworkSummary(
   window: TimeWindow,
+  cityId?: string | null,
 ): Promise<NetworkSummary> {
   const today = getTodayUkDateStr();
+  const normalizedCityId = parseSiteCityId(cityId);
+  const activeCity = getSiteCityById(normalizedCityId);
   return cachedQuery(
-    `lb:net-summary:${window}:${today}`,
+    `lb:net-summary:${window}:${normalizedCityId}:${today}`,
     async () => {
       const cutoff = getCutoffDateStr(window);
       const excludedTocs = sqlExcludedTocs();
       try {
-        const [aggRes, routeCountRes] = await Promise.all([
-          db.execute(sql`
-            SELECT
-              COALESCE(SUM(total_runs), 0)::int AS total_runs,
-              COALESCE(SUM(evaluated_runs), 0)::int AS evaluated_runs,
-              COALESCE(SUM(completed_runs), 0)::int AS completed_runs,
-              COALESCE(SUM(on_time_1m_runs), 0)::int AS on_time_1m_runs,
-              COALESCE(SUM(on_time_3m_runs), 0)::int AS on_time_3m_runs,
-              COALESCE(SUM(on_time_5m_runs), 0)::int AS on_time_5m_runs,
-              COALESCE(SUM(ppm_runs), 0)::int AS ppm_runs,
-              COALESCE(SUM(total_delay_min), 0)::int AS total_delay_min,
-              COALESCE(SUM(cancelled_runs), 0)::int AS cancelled_runs,
-              COALESCE(SUM(part_cancelled_runs), 0)::int AS part_cancelled_runs,
-              COALESCE(SUM(dr_eligible_runs), 0)::int AS dr_eligible_runs,
-              COUNT(DISTINCT toc_code)::int AS active_operators,
-              MAX(stat_date) AS latest_date
-            FROM daily_operator_stats
-            WHERE stat_date >= ${cutoff}
-              AND stat_date <= ${today}
-              AND ${sqlValidStatDateClause(sql`stat_date`, today)}
-              AND toc_code NOT IN (${excludedTocs})
-          `),
-          db.execute(sql`
-            SELECT COUNT(DISTINCT route_id)::int AS active_routes
-            FROM daily_route_stats
-            WHERE stat_date >= ${cutoff}
-              AND stat_date <= ${today}
-              AND ${sqlValidStatDateClause(sql`stat_date`, today)}
-              AND toc_code NOT IN (${excludedTocs})
-          `),
-        ]);
+        const tiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+        const cityArraySql =
+          activeCity && tiplocs.length > 0 ? sqlCityTiplocArray(tiplocs) : null;
+
+        if (activeCity && !cityArraySql) {
+          return {
+            totalRuns: 0,
+            evaluatedRuns: 0,
+            onTime1mPct: 0,
+            onTime3mPct: 0,
+            ppmPct: 0,
+            avgDelayMin: 0,
+            cancelledRuns: 0,
+            partCancelledRuns: 0,
+            cancellationPct: 0,
+            drEligibleRuns: 0,
+            activeRoutes: 0,
+            activeOperators: 0,
+            latestDate: null,
+          };
+        }
+
+        const [aggRes, routeCountRes] = cityArraySql
+          ? await Promise.all([
+              db.execute(sql`
+                SELECT
+                  COALESCE(SUM(d.total_runs), 0)::int AS total_runs,
+                  COALESCE(SUM(d.evaluated_runs), 0)::int AS evaluated_runs,
+                  COALESCE(SUM(d.completed_runs), 0)::int AS completed_runs,
+                  COALESCE(SUM(d.on_time_1m_runs), 0)::int AS on_time_1m_runs,
+                  COALESCE(SUM(d.on_time_3m_runs), 0)::int AS on_time_3m_runs,
+                  COALESCE(SUM(d.on_time_5m_runs), 0)::int AS on_time_5m_runs,
+                  COALESCE(SUM(d.ppm_runs), 0)::int AS ppm_runs,
+                  COALESCE(SUM(d.total_delay_min), 0)::int AS total_delay_min,
+                  COALESCE(SUM(d.cancelled_runs), 0)::int AS cancelled_runs,
+                  COALESCE(SUM(d.part_cancelled_runs), 0)::int AS part_cancelled_runs,
+                  COALESCE(SUM(d.dr_eligible_runs), 0)::int AS dr_eligible_runs,
+                  COUNT(DISTINCT d.toc_code)::int AS active_operators,
+                  MAX(d.stat_date) AS latest_date
+                FROM daily_route_stats d
+                INNER JOIN routes r ON r.id = d.route_id
+                WHERE d.stat_date >= ${cutoff}
+                  AND d.stat_date <= ${today}
+                  AND ${sqlValidStatDateClause(sql`d.stat_date`, today)}
+                  AND d.toc_code NOT IN (${excludedTocs})
+                  AND (r.origin_tiploc = ANY(${cityArraySql}) OR r.dest_tiploc = ANY(${cityArraySql}))
+              `),
+              db.execute(sql`
+                SELECT COUNT(DISTINCT d.route_id)::int AS active_routes
+                FROM daily_route_stats d
+                INNER JOIN routes r ON r.id = d.route_id
+                WHERE d.stat_date >= ${cutoff}
+                  AND d.stat_date <= ${today}
+                  AND ${sqlValidStatDateClause(sql`d.stat_date`, today)}
+                  AND d.toc_code NOT IN (${excludedTocs})
+                  AND (r.origin_tiploc = ANY(${cityArraySql}) OR r.dest_tiploc = ANY(${cityArraySql}))
+              `),
+            ])
+          : await Promise.all([
+              db.execute(sql`
+                SELECT
+                  COALESCE(SUM(total_runs), 0)::int AS total_runs,
+                  COALESCE(SUM(evaluated_runs), 0)::int AS evaluated_runs,
+                  COALESCE(SUM(completed_runs), 0)::int AS completed_runs,
+                  COALESCE(SUM(on_time_1m_runs), 0)::int AS on_time_1m_runs,
+                  COALESCE(SUM(on_time_3m_runs), 0)::int AS on_time_3m_runs,
+                  COALESCE(SUM(on_time_5m_runs), 0)::int AS on_time_5m_runs,
+                  COALESCE(SUM(ppm_runs), 0)::int AS ppm_runs,
+                  COALESCE(SUM(total_delay_min), 0)::int AS total_delay_min,
+                  COALESCE(SUM(cancelled_runs), 0)::int AS cancelled_runs,
+                  COALESCE(SUM(part_cancelled_runs), 0)::int AS part_cancelled_runs,
+                  COALESCE(SUM(dr_eligible_runs), 0)::int AS dr_eligible_runs,
+                  COUNT(DISTINCT toc_code)::int AS active_operators,
+                  MAX(stat_date) AS latest_date
+                FROM daily_operator_stats
+                WHERE stat_date >= ${cutoff}
+                  AND stat_date <= ${today}
+                  AND ${sqlValidStatDateClause(sql`stat_date`, today)}
+                  AND toc_code NOT IN (${excludedTocs})
+              `),
+              db.execute(sql`
+                SELECT COUNT(DISTINCT route_id)::int AS active_routes
+                FROM daily_route_stats
+                WHERE stat_date >= ${cutoff}
+                  AND stat_date <= ${today}
+                  AND ${sqlValidStatDateClause(sql`stat_date`, today)}
+                  AND toc_code NOT IN (${excludedTocs})
+              `),
+            ]);
 
         const row = aggRes.rows[0] as Record<string, unknown> | undefined;
         const totalRuns = Number(row?.total_runs ?? 0);
@@ -594,14 +667,29 @@ export async function getRouteLeaderboard(
   window: TimeWindow,
   sortBy: RouteSortMetric,
   limit = 50,
+  cityId?: string | null,
 ): Promise<RouteLeaderboardRow[]> {
   const today = getTodayUkDateStr();
+  const normalizedCityId = parseSiteCityId(cityId);
+  const activeCity = getSiteCityById(normalizedCityId);
   return cachedQuery(
-    `lb:routes:${window}:${sortBy}:${limit}:${today}`,
+    `lb:routes:${window}:${sortBy}:${limit}:${normalizedCityId}:${today}`,
     async () => {
       const cutoff = getCutoffDateStr(window);
       const excludedTocs = sqlExcludedTocs();
-      const minRuns = await getAdaptiveMinRuns(window);
+      const rawMinRuns = await getAdaptiveMinRuns(window);
+      const minRuns = activeCity
+        ? Math.min(rawMinRuns, window === "24h" ? 1 : 3)
+        : rawMinRuns;
+      const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+      if (activeCity && cityTiplocs.length === 0) return [];
+      const cityFilterSql =
+        cityTiplocs.length > 0
+          ? (() => {
+              const arr = sqlCityTiplocArray(cityTiplocs);
+              return sql`AND (r.origin_tiploc = ANY(${arr}) OR r.dest_tiploc = ANY(${arr}))`;
+            })()
+          : sql``;
 
       const orderSql =
         sortBy === "avg_delay"
@@ -673,6 +761,7 @@ export async function getRouteLeaderboard(
               AND d.stat_date <= ${today}
               AND ${sqlValidStatDateClause(sql`d.stat_date`, today)}
               AND d.toc_code NOT IN (${excludedTocs})
+              ${cityFilterSql}
             GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular, d.toc_code
           ),
           route_totals AS (
@@ -877,22 +966,29 @@ export function mapRouteLeaderboardRow(
 export async function getOperatorLeaderboard(
   window: TimeWindow,
   sortBy: "punctual" | "cancelled" | "delayed" | "delay_repay",
-  options?: { includeLowSample?: boolean; minRuns?: number },
+  options?: { includeLowSample?: boolean; minRuns?: number; cityId?: string | null },
 ): Promise<OperatorLeaderboardRow[]> {
   const today = getTodayUkDateStr();
   const includeLowSample = Boolean(options?.includeLowSample);
   const minRunsKey = options?.minRuns ?? "auto";
+  const normalizedCityId = parseSiteCityId(options?.cityId);
+  const activeCity = getSiteCityById(normalizedCityId);
   return cachedQuery(
-    `lb:operators:${window}:${sortBy}:${includeLowSample}:${minRunsKey}:${today}`,
+    `lb:operators:${window}:${sortBy}:${includeLowSample}:${minRunsKey}:${normalizedCityId}:${today}`,
     async () => {
       const cutoff = getCutoffDateStr(window);
       const excludedTocs = sqlExcludedTocs();
+      const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+      if (activeCity && cityTiplocs.length === 0) return [];
+      const cityArraySql =
+        cityTiplocs.length > 0 ? sqlCityTiplocArray(cityTiplocs) : null;
       const networkEvaluated =
-        options?.minRuns != null
+        options?.minRuns != null || activeCity != null
           ? 0
           : await getNetworkEvaluatedRuns(cutoff, today);
-      const minRuns =
-        options?.minRuns ?? computeAdaptiveOperatorMinRuns(networkEvaluated, window);
+      const minRuns = activeCity
+        ? 1
+        : options?.minRuns ?? computeAdaptiveOperatorMinRuns(networkEvaluated, window);
       const havingMinRuns =
         !includeLowSample && sortBy !== "delay_repay" ? minRuns : 1;
 
@@ -911,39 +1007,72 @@ export async function getOperatorLeaderboard(
           : sql`ORDER BY ${baseOrderSql}`;
 
       try {
-        const res = await db.execute(sql`
-          SELECT
-            toc_code,
-            SUM(total_runs)::int AS total_runs,
-            SUM(evaluated_runs)::int AS evaluated_runs,
-            SUM(completed_runs)::int AS completed_runs,
-            SUM(delayed_runs)::int AS delayed_runs,
-            SUM(total_delay_min)::int AS total_delay_min,
-            MAX(max_delay_min)::int AS max_delay_min,
-            SUM(cancelled_runs)::int AS cancelled_runs,
-            SUM(part_cancelled_runs)::int AS part_cancelled_runs,
-            SUM(on_time_1m_runs)::int AS on_time_1m_runs,
-            SUM(on_time_3m_runs)::int AS on_time_3m_runs,
-            SUM(on_time_5m_runs)::int AS on_time_5m_runs,
-            SUM(ppm_runs)::int AS ppm_runs,
-            SUM(dr15_runs)::int AS dr15_runs,
-            SUM(dr30_runs)::int AS dr30_runs,
-            SUM(dr60_runs)::int AS dr60_runs,
-            SUM(dr_eligible_runs)::int AS dr_eligible_runs,
-            SUM(loading_reported_runs)::int AS loading_reported_runs,
-            CASE WHEN SUM(loading_reported_runs) > 0
-              THEN ROUND(SUM(sum_loading_pct)::numeric / SUM(loading_reported_runs))::int
-              ELSE ROUND(AVG(avg_loading_pct))::int
-            END AS avg_loading_pct
-          FROM daily_operator_stats
-          WHERE stat_date >= ${cutoff}
-            AND stat_date <= ${today}
-            AND ${sqlValidStatDateClause(sql`stat_date`, today)}
-            AND toc_code NOT IN (${excludedTocs})
-          GROUP BY toc_code
-          HAVING SUM(evaluated_runs) >= ${havingMinRuns}
-          ${orderSql}
-        `);
+        const res = cityArraySql
+          ? await db.execute(sql`
+              SELECT
+                d.toc_code,
+                SUM(d.total_runs)::int AS total_runs,
+                SUM(d.evaluated_runs)::int AS evaluated_runs,
+                SUM(d.completed_runs)::int AS completed_runs,
+                SUM(d.delayed_runs)::int AS delayed_runs,
+                SUM(d.total_delay_min)::int AS total_delay_min,
+                MAX(d.max_delay_min)::int AS max_delay_min,
+                SUM(d.cancelled_runs)::int AS cancelled_runs,
+                SUM(d.part_cancelled_runs)::int AS part_cancelled_runs,
+                SUM(d.on_time_1m_runs)::int AS on_time_1m_runs,
+                SUM(d.on_time_3m_runs)::int AS on_time_3m_runs,
+                SUM(d.on_time_5m_runs)::int AS on_time_5m_runs,
+                SUM(d.ppm_runs)::int AS ppm_runs,
+                SUM(d.dr15_runs)::int AS dr15_runs,
+                SUM(d.dr30_runs)::int AS dr30_runs,
+                SUM(d.dr60_runs)::int AS dr60_runs,
+                SUM(d.dr_eligible_runs)::int AS dr_eligible_runs,
+                0::int AS loading_reported_runs,
+                NULL::int AS avg_loading_pct
+              FROM daily_route_stats d
+              INNER JOIN routes r ON r.id = d.route_id
+              WHERE d.stat_date >= ${cutoff}
+                AND d.stat_date <= ${today}
+                AND ${sqlValidStatDateClause(sql`d.stat_date`, today)}
+                AND d.toc_code NOT IN (${excludedTocs})
+                AND (r.origin_tiploc = ANY(${cityArraySql}) OR r.dest_tiploc = ANY(${cityArraySql}))
+              GROUP BY d.toc_code
+              HAVING SUM(d.evaluated_runs) >= ${havingMinRuns}
+              ${orderSql}
+            `)
+          : await db.execute(sql`
+              SELECT
+                toc_code,
+                SUM(total_runs)::int AS total_runs,
+                SUM(evaluated_runs)::int AS evaluated_runs,
+                SUM(completed_runs)::int AS completed_runs,
+                SUM(delayed_runs)::int AS delayed_runs,
+                SUM(total_delay_min)::int AS total_delay_min,
+                MAX(max_delay_min)::int AS max_delay_min,
+                SUM(cancelled_runs)::int AS cancelled_runs,
+                SUM(part_cancelled_runs)::int AS part_cancelled_runs,
+                SUM(on_time_1m_runs)::int AS on_time_1m_runs,
+                SUM(on_time_3m_runs)::int AS on_time_3m_runs,
+                SUM(on_time_5m_runs)::int AS on_time_5m_runs,
+                SUM(ppm_runs)::int AS ppm_runs,
+                SUM(dr15_runs)::int AS dr15_runs,
+                SUM(dr30_runs)::int AS dr30_runs,
+                SUM(dr60_runs)::int AS dr60_runs,
+                SUM(dr_eligible_runs)::int AS dr_eligible_runs,
+                SUM(loading_reported_runs)::int AS loading_reported_runs,
+                CASE WHEN SUM(loading_reported_runs) > 0
+                  THEN ROUND(SUM(sum_loading_pct)::numeric / SUM(loading_reported_runs))::int
+                  ELSE ROUND(AVG(avg_loading_pct))::int
+                END AS avg_loading_pct
+              FROM daily_operator_stats
+              WHERE stat_date >= ${cutoff}
+                AND stat_date <= ${today}
+                AND ${sqlValidStatDateClause(sql`stat_date`, today)}
+                AND toc_code NOT IN (${excludedTocs})
+              GROUP BY toc_code
+              HAVING SUM(evaluated_runs) >= ${havingMinRuns}
+              ${orderSql}
+            `);
 
         return (res.rows as Array<Record<string, unknown>>).map((row) => {
           const tocCode = String(row.toc_code);
@@ -1009,13 +1138,25 @@ export async function getOperatorLeaderboard(
 export async function getMostDelayedServices(
   window: TimeWindow,
   limit = 25,
+  cityId?: string | null,
 ): Promise<DelayedServiceRow[]> {
   const today = getTodayUkDateStr();
+  const normalizedCityId = parseSiteCityId(cityId);
+  const activeCity = getSiteCityById(normalizedCityId);
   return cachedQuery(
-    `lb:most-delayed:${window}:${limit}:${today}`,
+    `lb:most-delayed:${window}:${limit}:${normalizedCityId}:${today}`,
     async () => {
       const cutoff = getCutoffDateStr(window);
       const excludedTocs = sqlExcludedTocs();
+      const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+      if (activeCity && cityTiplocs.length === 0) return [];
+      const cityFilterSql =
+        cityTiplocs.length > 0
+          ? (() => {
+              const arr = sqlCityTiplocArray(cityTiplocs);
+              return sql`AND (sr.origin_tiploc = ANY(${arr}) OR sr.dest_tiploc = ANY(${arr}))`;
+            })()
+          : sql``;
       try {
         const res = await db.execute(sql`
           SELECT
@@ -1047,6 +1188,7 @@ export async function getMostDelayedServices(
             AND sr.delay_min IS NOT NULL
             AND sr.delay_min > 0
             AND NOT sr.is_cancelled
+            ${cityFilterSql}
           ORDER BY sr.delay_min DESC, sr.service_date DESC
           LIMIT ${limit}
         `);
@@ -1176,14 +1318,29 @@ export async function getJourneyDurationLeaderboard(
   window: TimeWindow,
   direction: "longest" | "shortest",
   limit = 25,
+  cityId?: string | null,
 ): Promise<JourneyDurationRow[]> {
   const today = getTodayUkDateStr();
+  const normalizedCityId = parseSiteCityId(cityId);
+  const activeCity = getSiteCityById(normalizedCityId);
   return cachedQuery(
-    `lb:duration:${window}:${direction}:${limit}:${today}`,
+    `lb:duration:${window}:${direction}:${limit}:${normalizedCityId}:${today}`,
     async () => {
       const cutoff = getCutoffDateStr(window);
       const excludedTocs = sqlExcludedTocs();
-      const minRuns = await getAdaptiveMinRuns(window);
+      const rawMinRuns = await getAdaptiveMinRuns(window);
+      const minRuns = activeCity
+        ? Math.min(rawMinRuns, window === "24h" ? 1 : 3)
+        : rawMinRuns;
+      const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+      if (activeCity && cityTiplocs.length === 0) return [];
+      const cityFilterSql =
+        cityTiplocs.length > 0
+          ? (() => {
+              const arr = sqlCityTiplocArray(cityTiplocs);
+              return sql`AND (r.origin_tiploc = ANY(${arr}) OR r.dest_tiploc = ANY(${arr}))`;
+            })()
+          : sql``;
       const durationMinRuns = Math.min(
         minRuns,
         window === "24h" ? 1 : window === "7d" ? 3 : 5,
@@ -1237,6 +1394,7 @@ export async function getJourneyDurationLeaderboard(
               AND ${sqlValidStatDateClause(sql`d.stat_date`, today)}
               AND d.toc_code NOT IN (${excludedTocs})
               ${circularFilter}
+              ${cityFilterSql}
             GROUP BY r.id, r.slug, r.origin_tiploc, r.dest_tiploc, r.origin_name, r.dest_name, r.origin_crs, r.dest_crs, r.is_circular, d.toc_code
           ),
           route_totals AS (
@@ -1368,13 +1526,25 @@ export async function getTrainSizeLeaderboard(
   window: TimeWindow,
   order: "biggest" | "smallest",
   limit = 20,
+  cityId?: string | null,
 ): Promise<TrainSizeRow[]> {
   const today = getTodayUkDateStr();
+  const normalizedCityId = parseSiteCityId(cityId);
+  const activeCity = getSiteCityById(normalizedCityId);
   return cachedQuery(
-    `lb:train-size:${window}:${order}:${limit}:${today}`,
+    `lb:train-size:${window}:${order}:${limit}:${normalizedCityId}:${today}`,
     async () => {
       const cutoff = getCutoffDateStr(window);
       const excludedTocs = sqlExcludedTocs();
+      const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+      if (activeCity && cityTiplocs.length === 0) return [];
+      const cityFilterSql =
+        cityTiplocs.length > 0
+          ? (() => {
+              const arr = sqlCityTiplocArray(cityTiplocs);
+              return sql`AND (sr.origin_tiploc = ANY(${arr}) OR sr.dest_tiploc = ANY(${arr}))`;
+            })()
+          : sql``;
       const fetchLimit = Math.max(limit * 6, 120);
       const dedupSeatOrderSql =
         order === "biggest"
@@ -1412,6 +1582,7 @@ export async function getTrainSizeLeaderboard(
               AND sr.service_date <= ${today}
               AND sr.toc_code NOT IN (${excludedTocs})
               AND sr.carriage_count IS NOT NULL
+              ${cityFilterSql}
               AND sr.carriage_count BETWEEN 1 AND (
                 CASE
                   WHEN sr.toc_code = 'ES' OR sr.train_class = 'Class 373' THEN 20
@@ -1552,13 +1723,32 @@ export async function getTrainSizeLeaderboard(
 
 export async function getFleetReliabilityLeaderboard(
   window: TimeWindow,
+  cityId?: string | null,
 ): Promise<FleetReliabilityRow[]> {
   const today = getTodayUkDateStr();
+  const normalizedCityId = parseSiteCityId(cityId);
+  const activeCity = getSiteCityById(normalizedCityId);
   return cachedQuery(
-    `lb:fleet:${window}:${today}`,
+    `lb:fleet:${window}:${normalizedCityId}:${today}`,
     async () => {
       const cutoff = getCutoffDateStr(window);
       try {
+        const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+        if (activeCity && cityTiplocs.length === 0) return [];
+        const cityFilterSql =
+          cityTiplocs.length > 0
+            ? (() => {
+                const arr = sqlCityTiplocArray(cityTiplocs);
+                return sql`AND d.train_class IN (
+                  SELECT DISTINCT sr.train_class
+                  FROM service_runs sr
+                  WHERE sr.service_date >= ${cutoff}
+                    AND sr.service_date <= ${today}
+                    AND sr.train_class IS NOT NULL
+                    AND (sr.origin_tiploc = ANY(${arr}) OR sr.dest_tiploc = ANY(${arr}))
+                )`;
+              })()
+            : sql``;
         const networkEvaluated = await getNetworkEvaluatedRuns(cutoff, today);
         const minRuns = computeAdaptiveFleetMinRuns(networkEvaluated, window);
         const res = await db.execute(sql`
@@ -1601,6 +1791,7 @@ export async function getFleetReliabilityLeaderboard(
           FROM daily_fleet_stats d
           WHERE stat_date >= ${cutoff}
             AND stat_date <= ${today}
+            ${cityFilterSql}
           GROUP BY train_class
           ORDER BY
             CASE WHEN SUM(evaluated_runs) >= ${minRuns} THEN 0 ELSE 1 END ASC,
@@ -1773,14 +1964,23 @@ export async function getStationFrequencyLeaderboard(
   window: TimeWindow,
   direction: "busiest" | "quietest",
   limit = 40,
+  cityId?: string | null,
 ): Promise<StationFrequencyRow[]> {
   const today = getTodayUkDateStr();
+  const normalizedCityId = parseSiteCityId(cityId);
+  const activeCity = getSiteCityById(normalizedCityId);
   return cachedQuery(
-    `lb:station-freq:${window}:${direction}:${limit}:${today}`,
+    `lb:station-freq:${window}:${direction}:${limit}:${normalizedCityId}:${today}`,
     async () => {
       const cutoff = getCutoffDateStr(window);
       const days = windowToDays(window);
       const crsExpr = effectiveStationCrsSql();
+      const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+      if (activeCity && cityTiplocs.length === 0) return [];
+      const cityFilterSql =
+        cityTiplocs.length > 0
+          ? sql`AND tiploc = ANY(${sqlCityTiplocArray(cityTiplocs)})`
+          : sql``;
       const orderSql =
         direction === "busiest"
           ? sql`ORDER BY SUM(total_calls) DESC, effective_crs ASC`
@@ -1822,6 +2022,7 @@ export async function getStationFrequencyLeaderboard(
               FROM daily_station_stats
               WHERE stat_date >= ${cutoff}
                 AND stat_date <= ${today}
+                ${cityFilterSql}
             )
             SELECT
               effective_crs AS crs,

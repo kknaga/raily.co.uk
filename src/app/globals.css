@@ -686,6 +686,74 @@
   }
 }
 
+/* Native <dialog> UK Rail Hub Atlas city picker (top-layer transitions) */
+.raily-city-dialog {
+  opacity: 0;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  max-width: min(44rem, calc(100dvw - 1.5rem));
+  width: 100%;
+  max-height: min(46rem, calc(100dvh - 2rem));
+  overflow: visible;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .raily-city-dialog {
+    transform: scale(0.97) translateY(-4px);
+  }
+}
+
+.raily-city-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.raily-city-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgb(13 17 23 / 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+.raily-city-dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1) translateY(0);
+
+    @starting-style {
+      transform: scale(0.97) translateY(-4px);
+    }
+  }
+
+  &::backdrop {
+    background-color: rgb(13 17 23 / 0.52);
+
+    @starting-style {
+      background-color: rgb(13 17 23 / 0);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .raily-city-dialog,
+  .raily-city-dialog::backdrop {
+    transition-duration: 0.1s;
+  }
+}
+
 /* Soften transparent AdSense iframe fallback backdrop in dark mode */
 ins.adsbygoogle[data-ad-status="filled"] iframe {
   background-color: #ffffff;

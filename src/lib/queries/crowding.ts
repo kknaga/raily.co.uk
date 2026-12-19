@@ -4,6 +4,11 @@ import type { CoachMetaEntry } from "@/db/schema";
 import { cachedQuery } from "@/lib/cache";
 import { parseDarwinTime } from "@/lib/feeds/darwin-parser";
 import {
+  getCityTiplocs,
+  getSiteCityById,
+  parseSiteCityId,
+} from "@/lib/rail/cities";
+import {
   addCalendarDays,
   getTodayUkDateStr,
   isExcludedToc,
@@ -3619,7 +3624,7 @@ export async function getStationCrowdingDetail({
   );
 }
 
-export async function getCrowdingHubData(): Promise<{
+export async function getCrowdingHubData(cityId?: string | null): Promise<{
   activePerCarriageTrains: Array<{
     rid: string;
     tocCode: string;
@@ -3640,27 +3645,53 @@ export async function getCrowdingHubData(): Promise<{
     avgPct: number | null;
   }>;
 }> {
+  const normalizedCityId = parseSiteCityId(cityId);
+  const activeCity = getSiteCityById(normalizedCityId);
   return cachedQuery(
-    "crowding:hub:v1",
+    `crowding:hub:v1:${normalizedCityId}`,
     async () => {
+      const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+      const cityFilterSql =
+        activeCity && cityTiplocs.length > 0
+          ? (() => {
+              const arr = sql`ARRAY[${sql.join(
+                cityTiplocs.map((t) => sql`${t}`),
+                sql`, `,
+              )}]::text[]`;
+              return sql`AND (
+                sr.origin_tiploc = ANY(${arr})
+                OR sr.dest_tiploc = ANY(${arr})
+                OR EXISTS (
+                  SELECT 1
+                  FROM service_stops ss
+                  WHERE ss.rid = sr.rid
+                    AND ss.is_cancelled = false
+                    AND ss.tiploc = ANY(${arr})
+                )
+              )`;
+            })()
+          : sql``;
       const [activeRes, snapRes] = await Promise.all([
-        db.execute(sql`
-          SELECT
-            sr.rid,
-            sr.toc_code,
-            sr.origin_tiploc,
-            sr.dest_tiploc,
-            sr.live_loading_pct,
-            sr.live_loading_coaches,
-            sr.live_loading_tiploc,
-            sr.carriage_count
-          FROM service_runs sr
-          WHERE sr.live_loading_coaches IS NOT NULL
-            AND sr.status = 'running'
-            AND sr.live_loading_updated_at >= NOW() - INTERVAL '20 minutes'
-          ORDER BY sr.live_loading_updated_at DESC
-          LIMIT 8
-        `),
+        activeCity && cityTiplocs.length === 0
+          ? Promise.resolve({ rows: [] })
+          : db.execute(sql`
+              SELECT
+                sr.rid,
+                sr.toc_code,
+                sr.origin_tiploc,
+                sr.dest_tiploc,
+                sr.live_loading_pct,
+                sr.live_loading_coaches,
+                sr.live_loading_tiploc,
+                sr.carriage_count
+              FROM service_runs sr
+              WHERE sr.live_loading_coaches IS NOT NULL
+                AND sr.status = 'running'
+                AND sr.live_loading_updated_at >= NOW() - INTERVAL '20 minutes'
+                ${cityFilterSql}
+              ORDER BY sr.live_loading_updated_at DESC
+              LIMIT 8
+            `),
         db.execute(sql`
           SELECT payload
           FROM crowding_network_snapshots

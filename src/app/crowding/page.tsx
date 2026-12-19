@@ -7,6 +7,8 @@ import {
   getCrowdingHubData,
   SHOWCASE_CORRIDORS,
 } from "@/lib/queries/crowding";
+import { getSiteCityById } from "@/lib/rail/cities";
+import { getServerSiteCityId } from "@/lib/rail/city-cookie";
 import { buildSocialMetadata, serializeJsonLd, SITE_URL } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +27,21 @@ export const metadata: Metadata = {
 };
 
 export default async function CrowdingHubPage() {
-  const { activePerCarriageTrains, operatorStats } = await getCrowdingHubData();
+  const cityId = await getServerSiteCityId();
+  const activeCity = getSiteCityById(cityId);
+  const { activePerCarriageTrains, operatorStats } =
+    await getCrowdingHubData(cityId);
+  const cityCorridors = activeCity?.quickCorridors?.length
+    ? activeCity.quickCorridors.map((c) => ({
+        slug: c.slug,
+        label: c.label,
+        tagline: `${activeCity.label} corridor`,
+      }))
+    : SHOWCASE_CORRIDORS.map((c) => ({
+        slug: c.slug,
+        label: `${c.fromName} → ${c.toName}`,
+        tagline: c.tagline,
+      }));
   const datasetLd = {
     "@context": "https://schema.org",
     "@type": "Dataset",
@@ -50,7 +66,9 @@ export default async function CrowdingHubPage() {
       <section className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[var(--border-subtle)] pb-5">
         <div className="space-y-1.5">
           <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            UK Train Crowding Coverage
+            {activeCity
+              ? `${activeCity.label} Train Crowding Coverage`
+              : "UK Train Crowding Coverage"}
           </h1>
           <p className="text-xs text-[var(--text-muted)]">
             Live per-carriage sensors, whole-train load feeds, and operator coverage.
@@ -69,14 +87,14 @@ export default async function CrowdingHubPage() {
           Corridors
         </h2>
         <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-          {SHOWCASE_CORRIDORS.map((c) => (
+          {cityCorridors.map((c) => (
             <Link
               key={c.slug}
               href={`/crowding/${c.slug}`}
               className="flex items-center justify-between gap-3 py-3 text-sm transition-opacity hover:opacity-75"
             >
               <span className="font-medium text-[var(--text-primary)]">
-                {c.fromName} → {c.toName}
+                {c.label}
               </span>
               <span className="shrink-0 text-xs text-[var(--text-muted)]">
                 {c.tagline}
