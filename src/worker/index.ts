@@ -319,22 +319,30 @@ async function run(): Promise<void> {
   };
 
   let aggregating = false;
-  let crowdingInitialized = false;
   const doAggregate = async () => {
     if (aggregating) return;
     aggregating = true;
     try {
       await refreshDailyRollups(getRecentDates(2));
-      const crowdingDates = crowdingInitialized
-        ? getRecentDates(2)
-        : getRecentDates(30);
-      await refreshCrowdingRollups(crowdingDates);
-      crowdingInitialized = true;
-      console.log("[worker] Refreshed daily & crowding rollup statistics.");
+      console.log("[worker] Refreshed daily rollup statistics.");
     } catch (err) {
       console.error("[worker] Aggregation error:", err);
     } finally {
       aggregating = false;
+    }
+  };
+
+  let aggregatingCrowding = false;
+  const doCrowdingAggregate = async () => {
+    if (aggregatingCrowding) return;
+    aggregatingCrowding = true;
+    try {
+      await refreshCrowdingRollups(getRecentDates(2));
+      console.log("[worker] Refreshed crowding rollup statistics.");
+    } catch (err) {
+      console.error("[worker] Crowding aggregation error:", err);
+    } finally {
+      aggregatingCrowding = false;
     }
   };
 
@@ -417,6 +425,10 @@ async function run(): Promise<void> {
     () => void doAggregate(),
     AGGREGATE_INTERVAL_MS,
   );
+  const crowdingAggregateTimer = setInterval(
+    () => void doCrowdingAggregate(),
+    60 * 60 * 1000,
+  );
   const pruneTimer = setInterval(() => void doPrune(), PRUNE_INTERVAL_MS);
 
   // Run initial backfill, aggregate & prune checks shortly after boot
@@ -432,6 +444,7 @@ async function run(): Promise<void> {
       console.error("[worker] Station backfill error:", err);
     });
   setTimeout(() => void doAggregate(), 20_000);
+  setTimeout(() => void doCrowdingAggregate(), 180_000);
   setTimeout(() => void doPrune(), 30_000);
 
   let timetablePoller: TimetableLandingPoller | null = null;
@@ -469,6 +482,7 @@ async function run(): Promise<void> {
 
     clearInterval(flushTimer);
     clearInterval(aggregateTimer);
+    clearInterval(crowdingAggregateTimer);
     clearInterval(pruneTimer);
     tflPoller.stop();
     timetablePoller?.stop();
