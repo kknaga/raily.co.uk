@@ -36,6 +36,7 @@ async function buildSitemap(today: string): Promise<MetadataRoute.Sitemap> {
     { path: "/reliability", priority: 0.8 },
     { path: "/trains", priority: 0.8 },
     { path: "/guides", priority: 0.8 },
+    { path: "/random-ride", priority: 0.8 },
     { path: "/about", priority: 0.6 },
     { path: "/contact", priority: 0.6 },
     { path: "/privacy", priority: 0.5 },
