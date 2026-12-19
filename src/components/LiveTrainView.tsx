@@ -265,11 +265,256 @@ function EmptyCarriagesDiagram({
   );
 }
 
+function MutedCarriagesDiagram({
+  coaches,
+  statusText,
+  rightText,
+  isCompact,
+  ariaLabel,
+  titleSuffix,
+}: {
+  coaches: LiveCoachReading[];
+  statusText: string;
+  rightText?: string | null;
+  isCompact: boolean;
+  ariaLabel: string;
+  titleSuffix?: string;
+}) {
+  const isWide = coaches.length > 10;
+  const gridStyle = {
+    gridTemplateColumns: isWide
+      ? `repeat(${coaches.length}, minmax(34px, 1fr))`
+      : `repeat(${coaches.length}, minmax(0, 1fr))`,
+  };
+  const carHeight = isCompact ? "h-11 sm:h-12" : "h-14 sm:h-16";
+
+  const trainBody = (
+    <div className={isWide ? "min-w-max space-y-1.5" : "w-full space-y-1.5"}>
+      <div className="flex items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
+        <span>← Front</span>
+        <span>Rear →</span>
+      </div>
+
+      <div className="grid gap-1" style={gridStyle}>
+        {coaches.map((c: LiveCoachReading, idx: number) => {
+          const isFirstClass =
+            c.coachClass && c.coachClass.toLowerCase().includes("first");
+          return (
+            <span
+              key={`mlbl-${c.coachNumber}-${idx}`}
+              className="truncate text-center font-mono text-[10px] leading-none text-[var(--text-muted)]"
+            >
+              {c.coachNumber}
+              {isFirstClass ? " · 1st" : ""}
+            </span>
+          );
+        })}
+      </div>
+
+      <div className="relative pb-[3px]">
+        <div className="grid items-end gap-1" style={gridStyle}>
+          {coaches.map((c: LiveCoachReading, idx: number) => {
+            const clamped = Math.max(0, Math.min(100, c.loadingPct));
+            const isFirst = idx === 0;
+            const isLast = idx === coaches.length - 1 && coaches.length > 1;
+            const shapeClass = isFirst
+              ? "rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[3px] rounded-br-[3px]"
+              : isLast
+                ? "rounded-tr-[10px] rounded-br-[3px] rounded-tl-[3px] rounded-bl-[3px]"
+                : "rounded-[3px]";
+
+            return (
+              <div
+                key={`mcar-${c.coachNumber}-${idx}`}
+                className="relative min-w-0"
+                title={`Coach ${c.coachNumber}: ${clamped}%${titleSuffix ? ` ${titleSuffix}` : ""}`}
+              >
+                <div
+                  className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${shapeClass} ${carHeight}`}
+                >
+                  <div
+                    className="w-full bg-[var(--text-muted)]/45 transition-[height] duration-200"
+                    style={{
+                      height:
+                        clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
+                    }}
+                  />
+                </div>
+                {idx < coaches.length - 1 ? (
+                  <span
+                    className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--border-control)]"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
+          aria-hidden="true"
+        />
+      </div>
+
+      <div className="grid gap-1 pt-0.5" style={gridStyle}>
+        {coaches.map((c: LiveCoachReading, idx: number) => {
+          const clamped = Math.max(0, Math.min(100, c.loadingPct));
+          return (
+            <span
+              key={`mpct-${c.coachNumber}-${idx}`}
+              className="text-center font-mono text-xs font-semibold leading-none tabular-nums text-[var(--text-muted)]"
+            >
+              {clamped}%
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
+            aria-hidden="true"
+          />
+          <span>{statusText}</span>
+        </span>
+        {rightText ? (
+          <span className="font-mono tabular-nums text-[var(--text-muted)]">
+            {rightText}
+          </span>
+        ) : null}
+      </div>
+
+      <div aria-label={ariaLabel}>
+        {isWide ? (
+          <div className="no-scrollbar overflow-x-auto pb-1">{trainBody}</div>
+        ) : (
+          trainBody
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MutedWholeTrainBar({
+  pct,
+  statusText,
+  rightText,
+  carriageCount,
+  isCompact,
+  ariaLabel,
+  fixedHeight = false,
+}: {
+  pct: number;
+  statusText: string;
+  rightText?: string | null;
+  carriageCount?: number | null;
+  isCompact: boolean;
+  ariaLabel: string;
+  fixedHeight?: boolean;
+}) {
+  const clamped = Math.max(0, Math.min(100, pct));
+
+  if (fixedHeight) {
+    const carHeight = isCompact ? "h-11 sm:h-12" : "h-14 sm:h-16";
+    return (
+      <div className="space-y-2.5">
+        <div className="flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
+              aria-hidden="true"
+            />
+            <span>{statusText}</span>
+          </span>
+          {rightText ? (
+            <span className="font-mono tabular-nums text-[var(--text-muted)]">
+              {rightText}
+            </span>
+          ) : null}
+        </div>
+        <div className="space-y-1.5 opacity-80">
+          <div className="flex items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
+            <span>← Front</span>
+            <span>Rear →</span>
+          </div>
+          <div className="h-[10px] text-center font-mono text-[10px] leading-none text-[var(--text-muted)]">
+            {`${clamped}% overall`}
+          </div>
+          <div
+            className="relative pb-[3px]"
+            role="img"
+            aria-label={ariaLabel}
+          >
+            <div
+              className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${carHeight}`}
+            >
+              <div
+                className="h-full bg-[var(--text-muted)]/45 transition-[width] duration-200"
+                style={{
+                  width: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
+                }}
+              />
+            </div>
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
+              aria-hidden="true"
+            />
+          </div>
+          <div className="h-[14px] pt-0.5 text-center font-mono text-xs leading-none text-[var(--text-muted)]">
+            {`${clamped}%`}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const barHeight = isCompact ? "h-9" : "h-11";
+  return (
+    <div className="space-y-2.5">
+      <div className="flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
+            aria-hidden="true"
+          />
+          <span>{statusText}</span>
+        </span>
+        <span className="font-mono tabular-nums text-[var(--text-muted)]">
+          <span className="font-semibold">{clamped}%</span>
+          {carriageCount ? ` · ${carriageCount} coaches` : ""}
+        </span>
+      </div>
+
+      <div className="relative pb-[3px]" role="img" aria-label={ariaLabel}>
+        <div
+          className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${barHeight}`}
+        >
+          <div
+            className="h-full bg-[var(--text-muted)]/45 transition-[width] duration-200"
+            style={{
+              width: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
+            }}
+          />
+        </div>
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
+          aria-hidden="true"
+        />
+      </div>
+    </div>
+  );
+}
+
 /**
- * Distinct, easy-to-scan LIVE-ONLY train view:
- * - Per-carriage diagram (no overall number) when carriage sensors are present
- * - Unified whole-train capacity bar when only train-level sensors exist
- * - Clean status strip (Scheduled, Running without sensor, Cancelled, Completed, Not running)
+ * Distinct, easy-to-scan train view:
+ * - Colored per-carriage diagram or whole-train bar with green live dot when live
+ * - Muted-gray per-carriage or whole-train historical estimate when not live
+ * - Clean status strip (Cancelled, Completed, Not running, or no-data fallback)
  */
 export function LiveTrainView({
   trip,
@@ -286,209 +531,89 @@ export function LiveTrainView({
 
   // 0. Past/Preview stop state (muted gray, non-live, same height to prevent flicker)
   if (previewStop && !previewStop.isCurrent) {
-    const previewCoaches =
-      previewStop.liveCoaches && previewStop.liveCoaches.length > 0
-        ? previewStop.liveCoaches
-        : null;
     const timeLabel =
       formatTimeHm(previewStop.actualTime ?? previewStop.scheduledTime) !== "-"
         ? formatTimeHm(previewStop.actualTime ?? previewStop.scheduledTime)
         : null;
+    const statusText = `At ${previewStop.stationName}${previewStop.isPassed ? " (past stop)" : ""}`;
 
-    const header = (
-      <div className="flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
-            aria-hidden="true"
-          />
-          <span>
-            At {previewStop.stationName}
-            {previewStop.isPassed ? " (past stop)" : ""}
-          </span>
-        </span>
-        {timeLabel ? (
-          <span className="font-mono tabular-nums text-[var(--text-muted)]">
-            {timeLabel}
-          </span>
-        ) : null}
-      </div>
-    );
-
-    if (previewCoaches) {
-      const isWide = previewCoaches.length > 10;
-      const gridStyle = {
-        gridTemplateColumns: isWide
-          ? `repeat(${previewCoaches.length}, minmax(34px, 1fr))`
-          : `repeat(${previewCoaches.length}, minmax(0, 1fr))`,
-      };
-      const carHeight = isCompact ? "h-11 sm:h-12" : "h-14 sm:h-16";
-
-      const trainBody = (
-        <div className={isWide ? "min-w-max space-y-1.5" : "w-full space-y-1.5"}>
-          <div className="flex items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
-            <span>← Front</span>
-            <span>Rear →</span>
-          </div>
-
-          <div className="grid gap-1" style={gridStyle}>
-            {previewCoaches.map((c: LiveCoachReading, idx: number) => {
-              const isFirstClass =
-                c.coachClass && c.coachClass.toLowerCase().includes("first");
-              return (
-                <span
-                  key={`plbl-${c.coachNumber}-${idx}`}
-                  className="truncate text-center font-mono text-[10px] leading-none text-[var(--text-muted)]"
-                >
-                  {c.coachNumber}
-                  {isFirstClass ? " · 1st" : ""}
-                </span>
-              );
-            })}
-          </div>
-
-          <div className="relative pb-[3px]">
-            <div className="grid items-end gap-1" style={gridStyle}>
-              {previewCoaches.map((c: LiveCoachReading, idx: number) => {
-                const clamped = Math.max(0, Math.min(100, c.loadingPct));
-                const isFirst = idx === 0;
-                const isLast =
-                  idx === previewCoaches.length - 1 && previewCoaches.length > 1;
-                const shapeClass = isFirst
-                  ? "rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[3px] rounded-br-[3px]"
-                  : isLast
-                    ? "rounded-tr-[10px] rounded-br-[3px] rounded-tl-[3px] rounded-bl-[3px]"
-                    : "rounded-[3px]";
-
-                return (
-                  <div
-                    key={`pcar-${c.coachNumber}-${idx}`}
-                    className="relative min-w-0"
-                    title={`Coach ${c.coachNumber}: ${clamped}% at ${previewStop.stationName}`}
-                  >
-                    <div
-                      className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${shapeClass} ${carHeight}`}
-                    >
-                      <div
-                        className="w-full bg-[var(--text-muted)]/45 transition-[height] duration-200"
-                        style={{
-                          height:
-                            clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
-                        }}
-                      />
-                    </div>
-                    {idx < previewCoaches.length - 1 ? (
-                      <span
-                        className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--border-control)]"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-            <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
-              aria-hidden="true"
-            />
-          </div>
-
-          <div className="grid gap-1 pt-0.5" style={gridStyle}>
-            {previewCoaches.map((c: LiveCoachReading, idx: number) => {
-              const clamped = Math.max(0, Math.min(100, c.loadingPct));
-              return (
-                <span
-                  key={`ppct-${c.coachNumber}-${idx}`}
-                  className="text-center font-mono text-xs font-semibold leading-none tabular-nums text-[var(--text-muted)]"
-                >
-                  {clamped}%
-                </span>
-              );
-            })}
-          </div>
-        </div>
-      );
-
+    if (previewStop.liveCoaches && previewStop.liveCoaches.length > 0) {
       return (
-        <div className="space-y-2.5">
-          {header}
-          <div
-            aria-label={`Carriage crowding at ${previewStop.stationName} across ${previewCoaches.length} carriages`}
-          >
-            {isWide ? (
-              <div className="no-scrollbar overflow-x-auto pb-1">
-                {trainBody}
-              </div>
-            ) : (
-              trainBody
-            )}
-          </div>
-        </div>
-      );
-    }
-
-    // Fallback when this stop has no per-coach reading (keep identical vertical height to avoid flicker)
-    const pct =
-      previewStop.liveLoadingPct != null
-        ? Math.max(0, Math.min(100, previewStop.liveLoadingPct))
-        : null;
-
-    if (pct == null) {
-      const footerLabel = previewStop.isCancelled
-        ? "Cancelled"
-        : !previewStop.isPassed
-          ? "Not reached yet"
-          : "No carriage reading at this stop";
-      return (
-        <EmptyCarriagesDiagram
-          coaches={resolveEmptyCoaches(trip)}
-          statusText={`At ${previewStop.stationName}${previewStop.isPassed ? " (past stop)" : ""}`}
+        <MutedCarriagesDiagram
+          coaches={previewStop.liveCoaches}
+          statusText={statusText}
           rightText={timeLabel}
-          footerLabel={footerLabel}
           isCompact={isCompact}
-          ariaLabel={`At ${previewStop.stationName}, ${footerLabel.toLowerCase()}`}
+          ariaLabel={`Carriage crowding at ${previewStop.stationName} across ${previewStop.liveCoaches.length} carriages`}
+          titleSuffix={`at ${previewStop.stationName}`}
         />
       );
     }
 
-    const carHeight = isCompact ? "h-11 sm:h-12" : "h-14 sm:h-16";
+    if (previewStop.liveLoadingPct != null) {
+      const pct = Math.max(0, Math.min(100, previewStop.liveLoadingPct));
+      return (
+        <MutedWholeTrainBar
+          pct={pct}
+          statusText={statusText}
+          rightText={timeLabel}
+          isCompact={isCompact}
+          ariaLabel={`At ${previewStop.stationName}, ${pct}% full`}
+          fixedHeight
+        />
+      );
+    }
 
+    if (
+      !previewStop.isCancelled &&
+      !previewStop.isPassed &&
+      previewStop.historicalCoaches &&
+      previewStop.historicalCoaches.length > 0
+    ) {
+      return (
+        <MutedCarriagesDiagram
+          coaches={previewStop.historicalCoaches}
+          statusText={`At ${previewStop.stationName}`}
+          rightText={timeLabel}
+          isCompact={isCompact}
+          ariaLabel={`Typical carriage crowding at ${previewStop.stationName} across ${previewStop.historicalCoaches.length} carriages`}
+          titleSuffix={`at ${previewStop.stationName}`}
+        />
+      );
+    }
+
+    if (
+      !previewStop.isCancelled &&
+      !previewStop.isPassed &&
+      previewStop.historicalLoadingPct != null
+    ) {
+      const pct = Math.max(0, Math.min(100, previewStop.historicalLoadingPct));
+      return (
+        <MutedWholeTrainBar
+          pct={pct}
+          statusText={`At ${previewStop.stationName}`}
+          rightText={timeLabel}
+          isCompact={isCompact}
+          ariaLabel={`At ${previewStop.stationName}, ${pct}% full`}
+          fixedHeight
+        />
+      );
+    }
+
+    const footerLabel = previewStop.isCancelled
+      ? "Cancelled"
+      : !previewStop.isPassed
+        ? "Not reached yet"
+        : "No carriage reading at this stop";
     return (
-      <div className="space-y-2.5">
-        {header}
-        <div className="space-y-1.5 opacity-80">
-          <div className="flex items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
-            <span>← Front</span>
-            <span>Rear →</span>
-          </div>
-          <div className="h-[10px] text-center font-mono text-[10px] leading-none text-[var(--text-muted)]">
-            {`${pct}% overall`}
-          </div>
-          <div
-            className="relative pb-[3px]"
-            role="img"
-            aria-label={`At ${previewStop.stationName}, ${pct}% full`}
-          >
-            <div
-              className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${carHeight}`}
-            >
-              <div
-                className="h-full bg-[var(--text-muted)]/45 transition-[width] duration-200"
-                style={{
-                  width: pct === 0 ? "0%" : `${Math.max(4, pct)}%`,
-                }}
-              />
-            </div>
-            <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
-              aria-hidden="true"
-            />
-          </div>
-          <div className="h-[14px] pt-0.5 text-center font-mono text-xs leading-none text-[var(--text-muted)]">
-            {`${pct}%`}
-          </div>
-        </div>
-      </div>
+      <EmptyCarriagesDiagram
+        coaches={resolveEmptyCoaches(trip)}
+        statusText={statusText}
+        rightText={timeLabel}
+        footerLabel={footerLabel}
+        isCompact={isCompact}
+        ariaLabel={`At ${previewStop.stationName}, ${footerLabel.toLowerCase()}`}
+      />
     );
   }
 
@@ -676,34 +801,77 @@ export function LiveTrainView({
     );
   }
 
-  // 3. Non-Live Status Views (Zero fake/historical percentages)
+  // 3. Non-Live Status Views
   const depIso = trip.actualDeparture ?? trip.scheduledDeparture;
   const arrIso = trip.actualArrival ?? trip.scheduledArrival;
   const depTimeText = formatTimeHm(depIso);
   const arrTimeText = formatTimeHm(arrIso);
   const inMin = formatMinutesUntilDep(depIso, nowMs);
 
-  // 3a. Scheduled trains: show empty carriages in muted gray (no Live tag, no green, identical height)
-  if (trip.status === "scheduled") {
-    const emptyCoaches = resolveEmptyCoaches(trip);
+  // 3a. Scheduled or running (without sensor): show muted-gray historical estimate when available
+  if (trip.status === "scheduled" || trip.status === "running") {
+    const loc = formatLocationText(trip.currentLocation);
+    const coachCount =
+      trip.historicalCoaches && trip.historicalCoaches.length > 0
+        ? trip.historicalCoaches.length
+        : trip.carriageCount;
     const statusText =
-      depTimeText !== "-"
-        ? `Scheduled · Departs ${depTimeText}${inMin ? ` (${inMin})` : ""}${
-            trip.depPlatform ? ` · Plat ${trip.depPlatform}` : ""
-          }`
-        : "Scheduled today";
+      trip.status === "running"
+        ? loc
+          ? `Running · ${loc}`
+          : "Running"
+        : depTimeText !== "-"
+          ? `Scheduled · Departs ${depTimeText}${inMin ? ` (${inMin})` : ""}${
+              trip.depPlatform ? ` · Plat ${trip.depPlatform}` : ""
+            }`
+          : "Scheduled today";
+    const rightText =
+      trip.status === "running"
+        ? (formatRelativeUpdated(trip.currentLocation?.timeIso, nowMs) ??
+          (coachCount ? `${coachCount} coaches` : null))
+        : coachCount
+          ? `${coachCount} coaches`
+          : null;
 
-    return (
-      <EmptyCarriagesDiagram
-        coaches={emptyCoaches}
-        statusText={statusText}
-        rightText={
-          trip.carriageCount ? `${trip.carriageCount} coaches` : null
-        }
-        isCompact={isCompact}
-        ariaLabel={`Scheduled service, ${emptyCoaches.length} carriages`}
-      />
-    );
+    if (trip.historicalCoaches && trip.historicalCoaches.length > 0) {
+      return (
+        <MutedCarriagesDiagram
+          coaches={trip.historicalCoaches}
+          statusText={statusText}
+          rightText={rightText}
+          isCompact={isCompact}
+          ariaLabel={`Typical crowding across ${trip.historicalCoaches.length} carriages`}
+        />
+      );
+    }
+
+    if (trip.historicalWholeTrainPct != null) {
+      return (
+        <MutedWholeTrainBar
+          pct={trip.historicalWholeTrainPct}
+          statusText={statusText}
+          rightText={rightText}
+          carriageCount={trip.carriageCount}
+          isCompact={isCompact}
+          ariaLabel={`Whole train typically ${trip.historicalWholeTrainPct}% full`}
+        />
+      );
+    }
+
+    if (trip.status === "scheduled") {
+      const emptyCoaches = resolveEmptyCoaches(trip);
+      return (
+        <EmptyCarriagesDiagram
+          coaches={emptyCoaches}
+          statusText={statusText}
+          rightText={
+            trip.carriageCount ? `${trip.carriageCount} coaches` : null
+          }
+          isCompact={isCompact}
+          ariaLabel={`Scheduled service, ${emptyCoaches.length} carriages`}
+        />
+      );
+    }
   }
 
   let badgeLabel = "Scheduled";

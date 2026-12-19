@@ -64,6 +64,19 @@ export function CrowdingLegendPopover() {
             </li>
             <li className="flex items-start gap-2">
               <span
+                className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--text-muted)]"
+                aria-hidden="true"
+              />
+              <span>
+                <strong className="font-medium text-[var(--text-primary)]">
+                  Historical
+                </strong>{" "}
+                — muted gray bars show typical crowding for this day and time of
+                year.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span
                 className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
                 style={{ backgroundColor: "var(--crowd-quiet)" }}
                 aria-hidden="true"

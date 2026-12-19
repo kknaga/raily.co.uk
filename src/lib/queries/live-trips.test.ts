@@ -281,6 +281,17 @@ test("computeLiveSnapshotHash and computeBatchHash are deterministic and change-
   assert.equal(h1, h2);
   assert.notEqual(h1, h3);
 
+  const h4 = computeLiveSnapshotHash({
+    ...base,
+    historicalWholeTrainPct: 42,
+  });
+  const h5 = computeLiveSnapshotHash({
+    ...base,
+    historicalCoaches: [{ coachNumber: "1", loadingPct: 38 }],
+  });
+  assert.notEqual(h1, h4);
+  assert.notEqual(h1, h5);
+
   const b1 = computeBatchHash([{ ...base, versionHash: h1 }]);
   const b2 = computeBatchHash([{ ...base, versionHash: h3 }]);
   assert.notEqual(b1, b2);

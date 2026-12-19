@@ -537,6 +537,12 @@ export function TripLiveAndHistoryView({
                               >
                                 {st.liveLoadingPct}%
                               </span>
+                            ) : !st.isCancelled &&
+                              !st.isPassed &&
+                              st.historicalLoadingPct != null ? (
+                              <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-[var(--text-muted)]">
+                                {st.historicalLoadingPct}%
+                              </span>
                             ) : null}
                           </div>
                         </li>

@@ -16,6 +16,10 @@ import {
   resolveStationFromQuery,
 } from "@/lib/rail/stations";
 import { savedTripKey } from "@/lib/saved-rail";
+import {
+  resolveHistoricalCrowdingBatch,
+  type HistoricalLookupTarget,
+} from "./historical-crowding";
 import { sqlExcludedTocs } from "./leaderboards";
 
 export type LiveTripStatus =
@@ -57,6 +61,8 @@ export interface LiveTripStop {
   inUserSegment: boolean;
   liveLoadingPct: number | null;
   liveCoaches?: LiveCoachReading[];
+  historicalLoadingPct?: number | null;
+  historicalCoaches?: LiveCoachReading[];
 }
 
 export interface LiveTripSnapshot {
@@ -87,6 +93,8 @@ export interface LiveTripSnapshot {
   liveUpdatedAt: string | null;
   liveCoaches: LiveCoachReading[];
   liveWholeTrainPct: number | null;
+  historicalCoaches?: LiveCoachReading[];
+  historicalWholeTrainPct?: number | null;
   stops?: LiveTripStop[];
   versionHash: string;
 }
@@ -135,6 +143,19 @@ function formatUkHm(dt: Date | string | null | undefined): string {
   }).format(d);
 }
 
+function getUkSlot30m(iso: string | null | undefined, fallbackHm?: string): number {
+  let hm = iso ? formatUkHm(iso) : "-";
+  if ((hm === "-" || !/^\d{2}:\d{2}$/.test(hm)) && fallbackHm && /^\d{2}:\d{2}$/.test(fallbackHm)) {
+    hm = fallbackHm;
+  }
+  if (!/^\d{2}:\d{2}$/.test(hm)) return 16;
+  const [rawH, rawM] = hm.split(":").map(Number);
+  const hh = rawH === 24 ? 0 : rawH;
+  const mm = rawM;
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return 16;
+  return Math.max(0, Math.min(47, hh * 2 + (mm >= 30 ? 1 : 0)));
+}
+
 function toIso(val: unknown): string | null {
   if (!val) return null;
   const d = val instanceof Date ? val : new Date(String(val));
@@ -161,6 +182,8 @@ export function computeLiveSnapshotHash(
     liveUpdatedAt: snap.liveUpdatedAt,
     liveCoaches: snap.liveCoaches,
     liveWholeTrainPct: snap.liveWholeTrainPct,
+    historicalCoaches: snap.historicalCoaches ?? [],
+    historicalWholeTrainPct: snap.historicalWholeTrainPct ?? null,
     stops: snap.stops?.map((s) => ({
       seq: s.stopSeq,
       act: s.actualTime,
@@ -168,6 +191,7 @@ export function computeLiveSnapshotHash(
       canc: s.isCancelled,
       cur: s.isCurrent,
       load: s.liveLoadingPct,
+      hist: s.historicalLoadingPct ?? null,
     })),
   };
   return crypto
@@ -708,7 +732,7 @@ export async function resolveLiveTripsBatch(
   if (uids.length > 0) {
     const runsRes = await db.execute(sql`
       SELECT
-        rid, uid, headcode, service_date, toc_code,
+        rid, uid, headcode, service_date, toc_code, route_id,
         origin_tiploc, dest_tiploc,
         scheduled_departure, scheduled_arrival, actual_departure, actual_arrival,
         delay_min, is_cancelled, is_part_cancelled,
@@ -744,7 +768,7 @@ export async function resolveLiveTripsBatch(
 
         const res = await db.execute(sql`
           SELECT
-            sr.rid, sr.uid, sr.headcode, sr.service_date, sr.toc_code,
+            sr.rid, sr.uid, sr.headcode, sr.service_date, sr.toc_code, sr.route_id,
             sr.origin_tiploc, sr.dest_tiploc,
             sr.scheduled_departure, sr.scheduled_arrival,
             sr.actual_departure, sr.actual_arrival,
@@ -788,7 +812,7 @@ export async function resolveLiveTripsBatch(
   );
   const stopsMap = await fetchStopsMapForRids(matchedRids);
 
-  return normalized.map((req) => {
+  const snapshots = normalized.map((req) => {
     const runRow = runsByUid.get(req.uid) ?? fallbackRunByKey.get(req.tripKey);
     if (!runRow) {
       const emptyBase: Omit<LiveTripSnapshot, "versionHash"> = {
@@ -821,8 +845,12 @@ export async function resolveLiveTripsBatch(
         liveWholeTrainPct: null,
       };
       return {
-        ...emptyBase,
-        versionHash: computeLiveSnapshotHash(emptyBase),
+        snapshot: {
+          ...emptyBase,
+          versionHash: computeLiveSnapshotHash(emptyBase),
+        },
+        runRow: null as Record<string, unknown> | null,
+        boardTiploc: null as string | null,
       };
     }
 
@@ -835,19 +863,71 @@ export async function resolveLiveTripsBatch(
         )
       : rawStops.find((s) => req.toTiplocs.has(s.tiploc));
 
-    return buildSnapshotFromRunAndStops({
-      tripKey: req.tripKey,
-      uid: String(runRow.uid ?? req.uid),
-      depTimeHm: req.depTimeHm,
-      fromInfo: req.fromInfo,
-      toInfo: req.toInfo,
+    return {
+      snapshot: buildSnapshotFromRunAndStops({
+        tripKey: req.tripKey,
+        uid: String(runRow.uid ?? req.uid),
+        depTimeHm: req.depTimeHm,
+        fromInfo: req.fromInfo,
+        toInfo: req.toInfo,
+        runRow,
+        rawStops,
+        fromSeq: fromStop?.stopSeq ?? null,
+        toSeq: toStop?.stopSeq ?? null,
+        includeStops,
+        now,
+      }),
       runRow,
-      rawStops,
-      fromSeq: fromStop?.stopSeq ?? null,
-      toSeq: toStop?.stopSeq ?? null,
-      includeStops,
-      now,
+      boardTiploc:
+        fromStop?.tiploc ??
+        rawStops[0]?.tiploc ??
+        (runRow.origin_tiploc ? String(runRow.origin_tiploc) : null),
+    };
+  });
+
+  const histTargets: HistoricalLookupTarget[] = [];
+  for (const item of snapshots) {
+    const { snapshot, runRow, boardTiploc } = item;
+    if (
+      !runRow ||
+      !boardTiploc ||
+      (snapshot.status !== "scheduled" && snapshot.status !== "running")
+    ) {
+      continue;
+    }
+    const coachMeta = Array.isArray(runRow.coach_meta)
+      ? (runRow.coach_meta as CoachMetaEntry[])
+      : [];
+    histTargets.push({
+      key: snapshot.tripKey,
+      serviceDate: snapshot.serviceDate,
+      slot30m: getUkSlot30m(snapshot.scheduledDeparture, snapshot.depTimeHm),
+      routeId: runRow.route_id != null ? Number(runRow.route_id) : null,
+      uid: snapshot.uid,
+      tocCode: snapshot.tocCode,
+      tiploc: boardTiploc,
+      preferredCoachCount: snapshot.carriageCount,
+      coachMeta,
     });
+  }
+
+  const histMap =
+    histTargets.length > 0
+      ? await resolveHistoricalCrowdingBatch(histTargets)
+      : new Map();
+
+  return snapshots.map(({ snapshot }) => {
+    const est = histMap.get(snapshot.tripKey);
+    if (!est) return snapshot;
+    const enriched: Omit<LiveTripSnapshot, "versionHash"> = {
+      ...snapshot,
+      historicalCoaches: est.coaches,
+      historicalWholeTrainPct: est.wholeTrainPct,
+    };
+    return {
+      ...enriched,
+      versionHash: computeLiveSnapshotHash(enriched),
+    };
   });
 }
 
@@ -863,7 +943,7 @@ export async function getLiveTripByRidOrUid(
 
   let res = await db.execute(sql`
     SELECT
-      rid, uid, headcode, service_date, toc_code,
+      rid, uid, headcode, service_date, toc_code, route_id,
       origin_tiploc, dest_tiploc,
       scheduled_departure, scheduled_arrival, actual_departure, actual_arrival,
       delay_min, is_cancelled, is_part_cancelled,
@@ -880,7 +960,7 @@ export async function getLiveTripByRidOrUid(
   if (res.rows.length === 0) {
     res = await db.execute(sql`
       SELECT
-        rid, uid, headcode, service_date, toc_code,
+        rid, uid, headcode, service_date, toc_code, route_id,
         origin_tiploc, dest_tiploc,
         scheduled_departure, scheduled_arrival, actual_departure, actual_arrival,
         delay_min, is_cancelled, is_part_cancelled,
@@ -958,7 +1038,7 @@ export async function getLiveTripByRidOrUid(
   );
   const uid = String(runRow.uid);
 
-  return buildSnapshotFromRunAndStops({
+  const snapshot = buildSnapshotFromRunAndStops({
     tripKey: savedTripKey({
       fromCode: fromInfo.code,
       toCode: toInfo.code,
@@ -976,6 +1056,84 @@ export async function getLiveTripByRidOrUid(
     includeStops: true,
     now,
   });
+
+  const routeId = runRow.route_id != null ? Number(runRow.route_id) : null;
+  const coachMeta = Array.isArray(runRow.coach_meta)
+    ? (runRow.coach_meta as CoachMetaEntry[])
+    : [];
+  const histTargets: HistoricalLookupTarget[] = [];
+  const boardTiploc =
+    fromStop?.tiploc ??
+    rawStops[0]?.tiploc ??
+    (runRow.origin_tiploc ? String(runRow.origin_tiploc) : null);
+
+  if (snapshot.stops) {
+    for (const st of snapshot.stops) {
+      if (st.isCancelled || st.liveLoadingPct != null || (st.liveCoaches && st.liveCoaches.length > 0)) {
+        continue;
+      }
+      histTargets.push({
+        key: `stop:${st.stopSeq}`,
+        serviceDate: snapshot.serviceDate,
+        slot30m: getUkSlot30m(st.scheduledTime, snapshot.depTimeHm),
+        routeId,
+        uid: snapshot.uid,
+        tocCode: snapshot.tocCode,
+        tiploc: st.tiploc,
+        preferredCoachCount: snapshot.carriageCount,
+        coachMeta,
+      });
+    }
+  }
+
+  const needBoardHist =
+    boardTiploc != null &&
+    (snapshot.status === "scheduled" || snapshot.status === "running");
+  const boardStopKey =
+    fromStop != null ? `stop:${fromStop.stopSeq}` : "board:top";
+  if (needBoardHist && !histTargets.some((t) => t.key === boardStopKey)) {
+    histTargets.push({
+      key: boardStopKey,
+      serviceDate: snapshot.serviceDate,
+      slot30m: getUkSlot30m(snapshot.scheduledDeparture, snapshot.depTimeHm),
+      routeId,
+      uid: snapshot.uid,
+      tocCode: snapshot.tocCode,
+      tiploc: boardTiploc,
+      preferredCoachCount: snapshot.carriageCount,
+      coachMeta,
+    });
+  }
+
+  if (histTargets.length === 0) return snapshot;
+
+  const histMap = await resolveHistoricalCrowdingBatch(histTargets);
+  const enrichedStops = snapshot.stops?.map((st) => {
+    const est = histMap.get(`stop:${st.stopSeq}`);
+    if (!est) return st;
+    return {
+      ...st,
+      historicalLoadingPct: est.summaryPct,
+      historicalCoaches: est.coaches,
+    };
+  });
+
+  const boardEst = needBoardHist ? histMap.get(boardStopKey) : undefined;
+  const enriched: Omit<LiveTripSnapshot, "versionHash"> = {
+    ...snapshot,
+    ...(boardEst
+      ? {
+          historicalCoaches: boardEst.coaches,
+          historicalWholeTrainPct: boardEst.wholeTrainPct,
+        }
+      : {}),
+    ...(enrichedStops ? { stops: enrichedStops } : {}),
+  };
+
+  return {
+    ...enriched,
+    versionHash: computeLiveSnapshotHash(enriched),
+  };
 }
 
 export interface CorridorLiveTripsResult {
@@ -1047,7 +1205,7 @@ export async function getCorridorLiveOnlyTrips({
   const res = await db.execute(sql`
     WITH matched AS (
       SELECT DISTINCT ON (sr.rid)
-        sr.rid, sr.uid, sr.headcode, sr.service_date, sr.toc_code,
+        sr.rid, sr.uid, sr.headcode, sr.service_date, sr.toc_code, sr.route_id,
         sr.origin_tiploc, sr.dest_tiploc,
         sr.scheduled_departure, sr.scheduled_arrival,
         sr.actual_departure, sr.actual_arrival,
@@ -1095,14 +1253,24 @@ export async function getCorridorLiveOnlyTrips({
     crs: toResolved.crs,
   };
 
-  const trips = rows.map((row) => {
+  const corridorRouteIds = Array.from(
+    new Set(
+      rows
+        .map((r) => (r.route_id != null ? Number(r.route_id) : null))
+        .filter((v): v is number => v != null && Number.isFinite(v)),
+    ),
+  );
+
+  const builtEntries = rows.map((row) => {
     const rid = String(row.rid);
     const uid = String(row.uid);
     const rawStops = stopsMap.get(rid) ?? [];
     const fromSeq = row.from_seq != null ? Number(row.from_seq) : null;
     const toSeq = row.to_seq != null ? Number(row.to_seq) : null;
+    const fromStop =
+      fromSeq != null ? rawStops.find((s) => s.stopSeq === fromSeq) : rawStops[0];
     const depHm = formatUkHm(toIso(row.dep_sched ?? row.dep_act));
-    return buildSnapshotFromRunAndStops({
+    const snapshot = buildSnapshotFromRunAndStops({
       tripKey: savedTripKey({ fromCode, toCode, depTimeHm: depHm, uid }),
       uid,
       depTimeHm: depHm,
@@ -1115,6 +1283,58 @@ export async function getCorridorLiveOnlyTrips({
       includeStops: false,
       now,
     });
+    return {
+      snapshot,
+      row,
+      boardTiploc:
+        fromStop?.tiploc ??
+        rawStops[0]?.tiploc ??
+        (row.origin_tiploc ? String(row.origin_tiploc) : null),
+    };
+  });
+
+  const histTargets: HistoricalLookupTarget[] = [];
+  for (const { snapshot, row, boardTiploc } of builtEntries) {
+    if (
+      !boardTiploc ||
+      (snapshot.status !== "scheduled" && snapshot.status !== "running")
+    ) {
+      continue;
+    }
+    const coachMeta = Array.isArray(row.coach_meta)
+      ? (row.coach_meta as CoachMetaEntry[])
+      : [];
+    histTargets.push({
+      key: snapshot.rid ?? snapshot.tripKey,
+      serviceDate: snapshot.serviceDate,
+      slot30m: getUkSlot30m(snapshot.scheduledDeparture, snapshot.depTimeHm),
+      routeId: row.route_id != null ? Number(row.route_id) : null,
+      uid: snapshot.uid,
+      tocCode: snapshot.tocCode,
+      tiploc: boardTiploc,
+      preferredCoachCount: snapshot.carriageCount,
+      coachMeta,
+      corridorRouteIds,
+    });
+  }
+
+  const histMap =
+    histTargets.length > 0
+      ? await resolveHistoricalCrowdingBatch(histTargets)
+      : new Map();
+
+  const trips = builtEntries.map(({ snapshot }) => {
+    const est = histMap.get(snapshot.rid ?? snapshot.tripKey);
+    if (!est) return snapshot;
+    const enriched: Omit<LiveTripSnapshot, "versionHash"> = {
+      ...snapshot,
+      historicalCoaches: est.coaches,
+      historicalWholeTrainPct: est.wholeTrainPct,
+    };
+    return {
+      ...enriched,
+      versionHash: computeLiveSnapshotHash(enriched),
+    };
   });
 
   return {
