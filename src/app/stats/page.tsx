@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { AdSlot } from "@/components/AdSlot";
+import { BusiestTrainsNowSection } from "@/components/BusiestTrainsNowSection";
 import { NetworkStatsExplorer } from "@/components/NetworkStatsExplorer";
+import { getBusiestTrainsNow } from "@/lib/queries/busiest-now";
 import { getNetworkCrowdingStats } from "@/lib/queries/stats";
+import { DEFAULT_CROWDING_CITY_ID } from "@/lib/rail/cities";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +23,10 @@ export const metadata: Metadata = {
 };
 
 export default async function NetworkStatsPage() {
-  const initialData = await getNetworkCrowdingStats();
+  const [initialData, initialBusiest] = await Promise.all([
+    getNetworkCrowdingStats(),
+    getBusiestTrainsNow(DEFAULT_CROWDING_CITY_ID, 6),
+  ]);
 
   const datasetLd = {
     "@context": "https://schema.org",
@@ -46,6 +52,8 @@ export default async function NetworkStatsPage() {
           Filterable metrics across operators, weekdays, hours of the day, and major stations.
         </p>
       </section>
+
+      <BusiestTrainsNowSection initialData={initialBusiest} />
 
       <NetworkStatsExplorer initialData={initialData} />
 

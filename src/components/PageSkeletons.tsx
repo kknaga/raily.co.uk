@@ -238,6 +238,27 @@ export function NetworkStatsSkeleton() {
         <div className="raily-skeleton-bar h-8 w-64 max-w-full" />
         <div className="raily-skeleton-bar h-3.5 w-80 max-w-full" />
       </div>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="raily-skeleton-bar h-5 w-44" />
+          <div className="raily-skeleton-block h-8 w-28" />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              className="raily-skeleton-surface space-y-2.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="raily-skeleton-bar h-4 w-36" />
+                <div className="raily-skeleton-bar h-4 w-10" />
+              </div>
+              <div className="raily-skeleton-bar h-3 w-28" />
+              <div className="raily-skeleton-block h-7 w-full" />
+            </div>
+          ))}
+        </div>
+      </div>
       <div className="flex flex-wrap gap-2">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="raily-skeleton-block h-9 w-28" />
