@@ -18,13 +18,63 @@ import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
+const TRAIN_PROFILE_TTL_MS = 120_000;
+const TRIP_HISTORY_TTL_MS = 300_000;
+const MAX_CACHE_ENTRIES = 500;
+
+type CacheBox<T> = { value: T; expiresAt: number };
+const gTrain = globalThis as unknown as {
+  __railyTrainProfileCache?: Map<string, CacheBox<Awaited<ReturnType<typeof getTrainProfile>>>>;
+  __railyTripHistoryCache?: Map<string, CacheBox<Awaited<ReturnType<typeof getTripCrowdingHistory>>>>;
+};
+
+function pruneMap<T>(map: Map<string, CacheBox<T>>) {
+  if (map.size <= MAX_CACHE_ENTRIES) return;
+  const now = Date.now();
+  for (const [k, v] of map) {
+    if (v.expiresAt <= now) map.delete(k);
+  }
+  while (map.size > MAX_CACHE_ENTRIES) {
+    const first = map.keys().next().value;
+    if (first === undefined) break;
+    map.delete(first);
+  }
+}
+
+async function getCachedTrainProfile(
+  id: string,
+): Promise<Awaited<ReturnType<typeof getTrainProfile>>> {
+  const map = (gTrain.__railyTrainProfileCache ||= new Map());
+  const now = Date.now();
+  const hit = map.get(id);
+  if (hit && hit.expiresAt > now) return hit.value;
+  const value = await getTrainProfile(id);
+  pruneMap(map);
+  map.set(id, { value, expiresAt: now + TRAIN_PROFILE_TTL_MS });
+  return value;
+}
+
+async function getCachedTripHistory(
+  args: Parameters<typeof getTripCrowdingHistory>[0],
+): Promise<Awaited<ReturnType<typeof getTripCrowdingHistory>>> {
+  const map = (gTrain.__railyTripHistoryCache ||= new Map());
+  const key = `${args.uid}|${args.fromCode}|${args.toCode}|${args.depTimeHm}`;
+  const now = Date.now();
+  const hit = map.get(key);
+  if (hit && hit.expiresAt > now) return hit.value;
+  const value = await getTripCrowdingHistory(args);
+  pruneMap(map);
+  map.set(key, { value, expiresAt: now + TRIP_HISTORY_TTL_MS });
+  return value;
+}
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const profile = await getTrainProfile(id);
+  const profile = await getCachedTrainProfile(id);
   if (!profile) return { title: "Train Service Not Found" };
 
   const depTime = formatTimeHm(profile.latestRun.scheduledDeparture);
@@ -53,7 +103,7 @@ export default async function TrainProfilePage({
     searchParams,
   ]);
 
-  const profile = await getTrainProfile(id);
+  const profile = await getCachedTrainProfile(id);
   if (!profile) notFound();
 
   const fromCode = rawFrom?.trim() || profile.originCrs || profile.originTiploc;
@@ -61,7 +111,7 @@ export default async function TrainProfilePage({
 
   const [liveTrip, tripHistory] = await Promise.all([
     getLiveTripByRidOrUid(id, { fromCode, toCode }),
-    getTripCrowdingHistory({
+    getCachedTripHistory({
       uid: profile.uid,
       fromCode,
       toCode,
