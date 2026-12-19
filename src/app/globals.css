@@ -685,3 +685,21 @@
     forced-color-adjust: none;
   }
 }
+
+/* Soften transparent AdSense iframe fallback backdrop in dark mode */
+ins.adsbygoogle[data-ad-status="filled"] iframe {
+  background-color: #ffffff;
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"])
+  ins.adsbygoogle[data-ad-status="filled"] iframe {
+  background-color: #e4e9ef;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"]))
+    ins.adsbygoogle[data-ad-status="filled"] iframe {
+    background-color: #e4e9ef;
+  }
+}
