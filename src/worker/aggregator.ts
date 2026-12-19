@@ -1217,9 +1217,23 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
     });
   }
 
-  // Refresh rolling 90-day per-UID profiles in 7-day chunks to cap peak heap
+  // Refresh rolling 90-day per-UID profiles partitioned by TOC in 7-day chunks to cap peak heap
   const todayUk = getTodayUkDateStr();
   const cutoff90d = addCalendarDays(todayUk, -90);
+
+  const tocRes = await db.execute(sql`
+    SELECT DISTINCT sr.toc_code
+    FROM service_stops st
+    INNER JOIN service_runs sr ON sr.rid = st.rid
+    WHERE st.service_date >= ${cutoff90d}
+      AND (st.loading_pct IS NOT NULL OR st.coach_loadings IS NOT NULL)
+      AND NOT sr.is_cancelled
+      AND NOT st.is_cancelled
+      AND sr.toc_code NOT IN (${excludedTocsSql})
+  `);
+  const activeTocs = (tocRes.rows as Array<{ toc_code?: unknown }>)
+    .map((r) => String(r.toc_code ?? "").trim())
+    .filter(Boolean);
 
   type UidBucket = {
     uid: string;
@@ -1232,35 +1246,37 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
     coachLists: number[][];
   };
 
-  const uidMap = new Map<string, UidBucket>();
-  for (
-    let chunkStart = cutoff90d;
-    chunkStart <= todayUk;
-    chunkStart = addCalendarDays(chunkStart, 7)
-  ) {
-    const chunkEnd = addCalendarDays(chunkStart, 7);
-    const uidRes = await db.execute(sql`
-      SELECT
-        sr.uid,
-        st.tiploc,
-        sr.toc_code,
-        COALESCE(sr.carriage_count, array_length(st.coach_loadings, 1), 0)::int AS coach_count,
-        COALESCE(st.scheduled_dep, st.scheduled_arr) AS sched_ts,
-        st.loading_pct,
-        st.coach_labels,
-        st.coach_loadings
-      FROM service_stops st
-      INNER JOIN service_runs sr ON sr.rid = st.rid
-      WHERE st.service_date >= ${chunkStart}
-        AND st.service_date < ${chunkEnd}
-        AND (st.loading_pct IS NOT NULL OR st.coach_loadings IS NOT NULL)
-        AND NOT sr.is_cancelled
-        AND NOT st.is_cancelled
-        AND sr.toc_code NOT IN (${excludedTocsSql})
-        AND COALESCE(st.scheduled_dep, st.scheduled_arr) IS NOT NULL
-    `);
+  for (const activeToc of activeTocs) {
+    const uidMap = new Map<string, UidBucket>();
+    for (
+      let chunkStart = cutoff90d;
+      chunkStart <= todayUk;
+      chunkStart = addCalendarDays(chunkStart, 7)
+    ) {
+      const chunkEnd = addCalendarDays(chunkStart, 7);
+      const uidRes = await db.execute(sql`
+        SELECT
+          sr.uid,
+          st.tiploc,
+          sr.toc_code,
+          COALESCE(sr.carriage_count, array_length(st.coach_loadings, 1), 0)::int AS coach_count,
+          COALESCE(st.scheduled_dep, st.scheduled_arr) AS sched_ts,
+          st.loading_pct,
+          st.coach_labels,
+          st.coach_loadings
+        FROM service_stops st
+        INNER JOIN service_runs sr ON sr.rid = st.rid
+        WHERE st.service_date >= ${chunkStart}
+          AND st.service_date < ${chunkEnd}
+          AND sr.toc_code = ${activeToc}
+          AND (st.loading_pct IS NOT NULL OR st.coach_loadings IS NOT NULL)
+          AND NOT sr.is_cancelled
+          AND NOT st.is_cancelled
+          AND sr.toc_code NOT IN (${excludedTocsSql})
+          AND COALESCE(st.scheduled_dep, st.scheduled_arr) IS NOT NULL
+      `);
 
-    for (const row of uidRes.rows as Array<Record<string, unknown>>) {
+      for (const row of uidRes.rows as Array<Record<string, unknown>>) {
     const schedRaw = row.sched_ts;
     const dt = schedRaw instanceof Date ? schedRaw : new Date(String(schedRaw));
     if (Number.isNaN(dt.getTime())) continue;
@@ -1356,27 +1372,31 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
     };
   });
 
-  for (let i = 0; i < uidRows.length; i += 300) {
-    await db
-      .insert(crowdingUidProfiles)
-      .values(uidRows.slice(i, i + 300))
-      .onConflictDoUpdate({
-        target: [
-          crowdingUidProfiles.uid,
-          crowdingUidProfiles.tiploc,
-          crowdingUidProfiles.dowGroup,
-        ],
-        set: {
-          tocCode: sql`excluded.toc_code`,
-          coachCount: sql`excluded.coach_count`,
-          sampleCount: sql`excluded.sample_count`,
-          avgPct: sql`excluded.avg_pct`,
-          p90Pct: sql`excluded.p90_pct`,
-          coachLabels: sql`excluded.coach_labels`,
-          coachAvgPct: sql`excluded.coach_avg_pct`,
-          coachP90Pct: sql`excluded.coach_p90_pct`,
-          updatedAt: new Date(),
-        },
-      });
+    for (let i = 0; i < uidRows.length; i += 300) {
+      await db
+        .insert(crowdingUidProfiles)
+        .values(uidRows.slice(i, i + 300))
+        .onConflictDoUpdate({
+          target: [
+            crowdingUidProfiles.uid,
+            crowdingUidProfiles.tiploc,
+            crowdingUidProfiles.dowGroup,
+          ],
+          set: {
+            tocCode: sql`excluded.toc_code`,
+            coachCount: sql`excluded.coach_count`,
+            sampleCount: sql`excluded.sample_count`,
+            avgPct: sql`excluded.avg_pct`,
+            p90Pct: sql`excluded.p90_pct`,
+            coachLabels: sql`excluded.coach_labels`,
+            coachAvgPct: sql`excluded.coach_avg_pct`,
+            coachP90Pct: sql`excluded.coach_p90_pct`,
+            updatedAt: new Date(),
+          },
+        });
+      if ((i / 300) % 5 === 4) {
+        await new Promise<void>((r) => setImmediate(r));
+      }
+    }
   }
 }
