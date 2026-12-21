@@ -1,18 +1,16 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/seo";
 
-const BLOCKED_BOTS = [
-  // Blocked AI crawlers (Google, Claude, ChatGPT, and search engines allowed)
+// Secondary AI crawlers — bounded discovery ONLY (cheap overview pages + Crawl-delay: 30).
+// PERMANENT POLICY (do NOT revert to Disallow: / or full Allow: / — see ~/kkops/kktrace/BOT_POLICY_AND_AUDIT_LOG.md):
+// Tier-1 allowed crawlers (Google, Bing/Azure, OpenAI/ChatGPT, Claude, Meta/Muse) inherit User-agent: *.
+const SECONDARY_AI_BOTS = [
   "PerplexityBot",
   "Perplexity-User",
   "ExaSearchBot",
   "ExaUser",
   "Bytespider",
   "CCBot",
-  "Meta-ExternalAgent",
-  "Meta-ExternalFetcher",
-  "meta-webindexer",
-  "FacebookBot",
   "Amazonbot",
   "Amzn-SearchBot",
   "Applebot-Extended",
@@ -35,14 +33,40 @@ const BLOCKED_BOTS = [
   "GrokBot",
   "xAI-Bot",
   "MistralAI-User",
-  "PetalBot",
   "Omgilibot",
   "Omgili",
   "Webzio-Extended",
   "img2dataset",
   "PanguBot",
   "Kangaroo Bot",
-  // Blocked SEO, ad-verification, and scraper bots
+  "GeneralRetrievalBot",
+  "FreeSerpAIBot",
+  "TokenFoundryBot",
+  "AIWebIndex",
+  "Aranet-SearchBot",
+  "pplx-trust-judge",
+  "AICrawler.store",
+  "deepseek-harness",
+  "DeepSeekBot",
+];
+
+// Blocked SEO, ad-verification, and scraper bots
+const BLOCKED_BOTS = [
+  "PetalBot",
+  "YisouSpider",
+  "Sogou web spider",
+  "Sogou inst spider",
+  "Sogou News Spider",
+  "TTD-Content",
+  "ABEvalBot",
+  "CMS-Checker",
+  "AwarioBot",
+  "SEOJuice-SearchBot",
+  "PubSleuthBot",
+  "Cortex-Xpanse",
+  "ias-va",
+  "ias-ie",
+  "ias-or",
   "AhrefsBot",
   "AhrefsSiteAudit",
   "SemrushBot",
@@ -120,6 +144,22 @@ export default function robots(): MetadataRoute.Robots {
           "/trains?*",
           "/crowding?*",
         ],
+      },
+      {
+        userAgent: SECONDARY_AI_BOTS,
+        allow: [
+          "/$",
+          "/about$",
+          "/operators$",
+          "/stations$",
+          "/stats$",
+          "/reliability$",
+          "/punctuality$",
+          "/delay-repay$",
+          "/guides$",
+        ],
+        disallow: "/",
+        crawlDelay: 30,
       },
       {
         userAgent: BLOCKED_BOTS,
