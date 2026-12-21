@@ -3,145 +3,10 @@
 import Link from "next/link";
 import { Compass, MapPin } from "lucide-react";
 import { formatTimeHm } from "@/lib/format";
-import type {
-  BusiestTrainItem,
-  BusiestTrainsNowResult,
-} from "@/lib/queries/busiest-now";
+import type { BusiestTrainsNowResult } from "@/lib/queries/busiest-now";
 import { ALL_UK_CITY_ID, requestOpenCityPicker } from "@/lib/rail/city-catalog";
 import { OperatorLogo } from "./OperatorLogo";
-
-function getCapacityTone(pct: number): {
-  barVar: string;
-  textVar: string;
-  label: string;
-} {
-  if (pct < 50) {
-    return {
-      barVar: "var(--crowd-quiet)",
-      textVar: "var(--crowd-quiet)",
-      label: "Seats free",
-    };
-  }
-  if (pct < 75) {
-    return {
-      barVar: "var(--crowd-moderate)",
-      textVar: "var(--crowd-moderate)",
-      label: "Moderate",
-    };
-  }
-  if (pct < 90) {
-    return {
-      barVar: "var(--crowd-busy)",
-      textVar: "var(--crowd-busy)",
-      label: "Busy",
-    };
-  }
-  return {
-    barVar: "var(--crowd-very-busy)",
-    textVar: "var(--crowd-very-busy)",
-    label: "Very crowded",
-  };
-}
-
-function CompactTrainDiagram({ train }: { train: BusiestTrainItem }) {
-  if (train.coaches.length > 0) {
-    const coaches = train.coaches;
-    const showPercentSign = coaches.length <= 6;
-    const gridStyle = {
-      gridTemplateColumns: `repeat(${coaches.length}, minmax(0, 1fr))`,
-    };
-
-    return (
-      <div
-        className="space-y-1"
-        role="img"
-        aria-label={`${coaches.length} carriages, ${train.loadingPct}% overall`}
-      >
-        <div className="relative pb-[2px]">
-          <div className="grid items-end gap-[2px]" style={gridStyle}>
-            {coaches.map((c, idx) => {
-              const pct = Math.max(0, Math.min(100, c.loadingPct));
-              const tone = getCapacityTone(pct);
-              const isFirst = idx === 0;
-              const isLast = idx === coaches.length - 1 && coaches.length > 1;
-              const shapeClass = isFirst
-                ? "rounded-tl-[11px] rounded-bl-[2px] rounded-tr-[2px] rounded-br-[2px]"
-                : isLast
-                  ? "rounded-tr-[7px] rounded-br-[2px] rounded-tl-[2px] rounded-bl-[2px]"
-                  : "rounded-[2px]";
-
-              return (
-                <div
-                  key={`${c.coachNumber}-${idx}`}
-                  className={`relative flex h-7 w-full items-end overflow-hidden border border-[var(--train-border)] bg-[var(--bg-page)] ${shapeClass}`}
-                  title={`Coach ${c.coachNumber}: ${pct}% (${tone.label})`}
-                >
-                  <div
-                    className="w-full"
-                    style={{
-                      height: pct === 0 ? "0%" : `${Math.max(5, pct)}%`,
-                      backgroundColor: tone.barVar,
-                    }}
-                  />
-                </div>
-              );
-            })}
-          </div>
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/35"
-            aria-hidden="true"
-          />
-        </div>
-
-        <div className="grid gap-[2px]" style={gridStyle}>
-          {coaches.map((c, idx) => {
-            const pct = Math.max(0, Math.min(100, c.loadingPct));
-            return (
-              <span
-                key={`pct-${c.coachNumber}-${idx}`}
-                className="truncate text-center font-mono text-[9px] leading-none tabular-nums text-[var(--text-muted)]"
-              >
-                {showPercentSign ? `${pct}%` : pct}
-              </span>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
-  const pct = Math.max(0, Math.min(100, train.loadingPct));
-  const tone = getCapacityTone(pct);
-
-  return (
-    <div
-      className="space-y-1"
-      role="img"
-      aria-label={`Whole train ${pct}% full, ${tone.label}`}
-    >
-      <div className="relative pb-[2px]">
-        <div className="flex h-7 w-full items-end overflow-hidden rounded-tl-[11px] rounded-bl-[2px] rounded-tr-[7px] rounded-br-[2px] border border-[var(--train-border)] bg-[var(--bg-page)]">
-          <div
-            className="w-full"
-            style={{
-              height: pct === 0 ? "0%" : `${Math.max(5, pct)}%`,
-              backgroundColor: tone.barVar,
-            }}
-          />
-        </div>
-        <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/35"
-          aria-hidden="true"
-        />
-      </div>
-      <p className="font-mono text-[10px] leading-none text-[var(--text-muted)]">
-        {train.carriageCount
-          ? `${train.carriageCount} coaches · whole train`
-          : "Whole train"}
-      </p>
-    </div>
-  );
-}
+import { getCapacityTone, TrainSilhouette } from "./TrainSilhouette";
 
 export function BusiestTrainsNowSection({
   initialData,
@@ -225,7 +90,13 @@ export function BusiestTrainsNowSection({
                       : ""}
                   </p>
 
-                  <CompactTrainDiagram train={train} />
+                  <TrainSilhouette
+                    coaches={train.coaches}
+                    overallPct={train.loadingPct}
+                    carriageCount={train.carriageCount}
+                    palette="capacity"
+                    size="xs"
+                  />
                 </article>
               </Link>
             );

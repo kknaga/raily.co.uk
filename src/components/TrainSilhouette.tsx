@@ -1,83 +1,268 @@
-import type { CoachCrowdingPoint } from "@/lib/queries/crowding";
+import type { ReactNode } from "react";
+
+export type TrainSilhouetteCoach = {
+  coachNumber: string;
+  loadingPct: number | null;
+  typicalPct?: number | null;
+  coachClass?: string | null;
+  toiletType?: string | null;
+  toiletStatus?: string | null;
+};
+
+export type TrainSilhouettePalette = "monochrome" | "capacity" | "muted";
+export type TrainSilhouetteSize = "xs" | "sm" | "md";
+
+export function getCapacityTone(pct: number): {
+  barVar: string;
+  textVar: string;
+  label: string;
+} {
+  if (pct < 50) {
+    return {
+      barVar: "var(--crowd-quiet)",
+      textVar: "var(--crowd-quiet)",
+      label: "Seats free",
+    };
+  }
+  if (pct < 75) {
+    return {
+      barVar: "var(--crowd-moderate)",
+      textVar: "var(--crowd-moderate)",
+      label: "Moderate",
+    };
+  }
+  if (pct < 90) {
+    return {
+      barVar: "var(--crowd-busy)",
+      textVar: "var(--crowd-busy)",
+      label: "Busy",
+    };
+  }
+  return {
+    barVar: "var(--crowd-very-busy)",
+    textVar: "var(--crowd-very-busy)",
+    label: "Very crowded",
+  };
+}
+
+function getBorderColorClass(palette: TrainSilhouettePalette): string {
+  return palette === "muted"
+    ? "border-[var(--train-muted-border)]"
+    : "border-[var(--train-border)]";
+}
+
+function getEmptyBgClass(palette: TrainSilhouettePalette): string {
+  return palette === "monochrome"
+    ? "bg-[var(--train-empty)]"
+    : "bg-[var(--bg-page)]";
+}
+
+function getTrackLineClass(
+  palette: TrainSilhouettePalette,
+  isEmptyOrCancelled: boolean,
+): string {
+  if (palette === "muted") return "bg-[var(--train-muted-border)]/35";
+  return isEmptyOrCancelled
+    ? "bg-[var(--train-border)]/25"
+    : "bg-[var(--train-border)]/35";
+}
 
 /**
- * Monochrome UK platform-screen train/carriage capacity silhouette.
- * Carriage fills use `--train-fill` (slightly distinct cool steel-slate/silver)
- * inside `--train-border` structure to avoid the "green = empty" traffic-light
- * conflict; `--live-ink` is reserved for the explicit live indicator dot/status text.
+ * Shared UK platform-screen train/carriage capacity silhouette.
+ *
+ * Guarantees identical vertical height and geometry across whole-train,
+ * per-carriage, empty, and cancelled states for any given `size` so switching
+ * between states (e.g. hovering calling points) produces zero layout shift.
  */
 export function TrainSilhouette({
   coaches,
-  overallPct,
+  overallPct = null,
   typicalOverallPct = null,
   carriageCount = null,
   isTypical = false,
   isCancelled = false,
+  palette = "monochrome",
   size = "md",
-  showDirection = true,
+  showDirection,
+  showCoachLabels,
+  topLabel,
+  footerLabel,
+  pctPrefix,
+  tooltipSuffix,
+  ariaLabel,
 }: {
-  coaches: CoachCrowdingPoint[];
-  overallPct: number | null;
+  coaches: TrainSilhouetteCoach[];
+  overallPct?: number | null;
   typicalOverallPct?: number | null;
   carriageCount?: number | null;
   isTypical?: boolean;
   isCancelled?: boolean;
-  size?: "sm" | "md";
+  palette?: TrainSilhouettePalette;
+  size?: TrainSilhouetteSize;
   showDirection?: boolean;
+  showCoachLabels?: boolean;
+  topLabel?: string;
+  footerLabel?: ReactNode;
+  pctPrefix?: string;
+  tooltipSuffix?: string;
+  ariaLabel?: string;
 }) {
-  const boxHeight = size === "sm" ? "h-8 sm:h-9" : "h-10 sm:h-11";
-  const fillBg = "bg-[var(--train-fill)] forced-colors:bg-[Highlight]";
-  const pctText = "text-[var(--text-primary)]";
+  const isXs = size === "xs";
+  const resolvedShowDirection = showDirection ?? !isXs;
+  const resolvedShowCoachLabels = showCoachLabels ?? !isXs;
 
-  if (isCancelled || (coaches.length === 0 && overallPct == null)) {
+  const boxHeight = isXs
+    ? "h-7"
+    : size === "sm"
+      ? "h-9 sm:h-10"
+      : "h-11 sm:h-12";
+  const borderWidth = isXs ? "border" : "border-[1.5px]";
+  const borderColor = getBorderColorClass(palette);
+  const emptyBg = getEmptyBgClass(palette);
+  const trackPb = isXs ? "pb-[2px]" : "pb-[3px]";
+  const gapClass = isXs ? "gap-[2px]" : "gap-1";
+  const stackGap = isXs ? "space-y-1" : "space-y-1.5";
+  const couplerBg =
+    palette === "muted"
+      ? "bg-[var(--train-muted-border)]"
+      : "bg-[var(--train-border)]";
+
+  const wholeShape = isXs
+    ? "rounded-tl-[11px] rounded-bl-[2px] rounded-tr-[7px] rounded-br-[2px]"
+    : "rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px]";
+  const firstShape = isXs
+    ? "rounded-tl-[11px] rounded-bl-[2px] rounded-tr-[2px] rounded-br-[2px]"
+    : "rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[3px] rounded-br-[3px]";
+  const lastShape = isXs
+    ? "rounded-tr-[7px] rounded-br-[2px] rounded-tl-[2px] rounded-bl-[2px]"
+    : "rounded-tr-[10px] rounded-br-[3px] rounded-tl-[3px] rounded-bl-[3px]";
+  const midShape = isXs ? "rounded-[2px]" : "rounded-[3px]";
+
+  const minFillPct = isXs ? 5 : 4;
+  const hasCoaches = coaches.length > 0;
+  const isEmptyOrCancelled = isCancelled || (!hasCoaches && overallPct == null);
+  const trackLineClass = getTrackLineClass(palette, isEmptyOrCancelled);
+  const isWide = !isXs && coaches.length > 10;
+
+  const fillBgClass =
+    palette === "muted"
+      ? "bg-[var(--train-muted-fill)] forced-colors:bg-[GrayText]"
+      : palette === "monochrome"
+        ? "bg-[var(--train-fill)] forced-colors:bg-[Highlight]"
+        : "";
+
+  const defaultTopLabel =
+    topLabel ??
+    (carriageCount
+      ? `Whole train · ${carriageCount} coaches`
+      : "Whole train");
+
+  const renderDirectionRow = () =>
+    resolvedShowDirection ? (
+      <div className="flex h-3 items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
+        <span>← Front</span>
+        <span>Rear →</span>
+      </div>
+    ) : null;
+
+  // Empty / cancelled whole-train state
+  if (isCancelled || (!hasCoaches && overallPct == null)) {
+    const fallbackLabel = isCancelled
+      ? "Cancelled"
+      : carriageCount
+        ? `${carriageCount} carriages · no crowding data`
+        : "No crowding data";
+    const resolvedAria =
+      ariaLabel ?? (isCancelled ? "Cancelled train" : fallbackLabel);
+    const bodyBorder =
+      palette === "muted"
+        ? `${borderWidth} border-dashed border-[var(--train-muted-border)] bg-[var(--bg-page)]`
+        : `${borderWidth} border-dashed border-[var(--border-control)] bg-transparent`;
+
     return (
-      <div className="space-y-1.5">
-        <div className="relative pb-[3px]">
+      <div className={stackGap} role="img" aria-label={resolvedAria}>
+        {renderDirectionRow()}
+
+        {resolvedShowCoachLabels ? (
+          <div className="flex h-3.5 items-center justify-center truncate font-mono text-[10px] leading-none text-[var(--text-muted)]">
+            {defaultTopLabel}
+          </div>
+        ) : null}
+
+        <div className={`relative ${trackPb}`}>
           <div
-            className={`w-full rounded-tl-[18px] rounded-bl-[3px] rounded-tr-[8px] rounded-br-[3px] border-[1.5px] border-dashed border-[var(--border-control)] bg-transparent ${boxHeight}`}
+            className={`w-full ${wholeShape} ${bodyBorder} ${boxHeight}`}
             aria-hidden="true"
           />
           <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/25"
+            className={`pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] ${trackLineClass}`}
             aria-hidden="true"
           />
         </div>
-        <p className="font-mono text-[11px] text-[var(--text-muted)]">
-          {isCancelled
-            ? "Cancelled"
-            : carriageCount
-              ? `${carriageCount} carriages · no crowding data`
-              : "No crowding data"}
-        </p>
+
+        {isXs ? (
+          <div className="flex h-3 items-center justify-center truncate font-mono text-[10px] leading-none text-[var(--text-muted)]">
+            {footerLabel ??
+              (isCancelled
+                ? "Cancelled"
+                : carriageCount
+                  ? `${carriageCount} coaches · no data`
+                  : "No crowding data")}
+          </div>
+        ) : footerLabel != null ? (
+          <div className="flex h-4 items-center justify-center truncate pt-0.5 text-center font-mono text-xs leading-none text-[var(--text-muted)]">
+            {footerLabel}
+          </div>
+        ) : (
+          <div className="flex h-4 items-center truncate pt-0.5 font-mono text-[11px] leading-none text-[var(--text-muted)]">
+            {fallbackLabel}
+          </div>
+        )}
       </div>
     );
   }
 
-  // Whole-train fallback
-  if (coaches.length === 0 && overallPct != null) {
+  // Whole-train filled state
+  if (!hasCoaches && overallPct != null) {
     const clamped = Math.max(0, Math.min(100, overallPct));
+    const tone = getCapacityTone(clamped);
     const typicalClamped =
       !isTypical && typicalOverallPct != null
         ? Math.max(0, Math.min(100, typicalOverallPct))
         : null;
+    const resolvedAria =
+      ariaLabel ??
+      (palette === "capacity"
+        ? `Whole train ${clamped}% full, ${tone.label}`
+        : `Whole train ${clamped}%${isTypical ? " usual" : " live"}${typicalClamped != null ? `, usually ${typicalClamped}%` : ""}`);
 
     return (
-      <div className="space-y-1.5">
-        <div
-          className="relative pb-[3px]"
-          role="img"
-          aria-label={`Whole train ${clamped}%${isTypical ? " usual" : " live"}${typicalClamped != null ? `, usually ${typicalClamped}%` : ""}`}
-        >
+      <div className={stackGap} role="img" aria-label={resolvedAria}>
+        {renderDirectionRow()}
+
+        {resolvedShowCoachLabels ? (
+          <div className="flex h-3.5 items-center justify-center truncate font-mono text-[10px] leading-none text-[var(--text-muted)]">
+            {defaultTopLabel}
+          </div>
+        ) : null}
+
+        <div className={`relative ${trackPb}`}>
           <div
-            className={`relative flex w-full items-end overflow-hidden rounded-tl-[18px] rounded-bl-[3px] rounded-tr-[8px] rounded-br-[3px] border-[1.5px] border-[var(--train-border)] bg-[var(--train-empty)] ${boxHeight}`}
+            className={`relative flex w-full items-end overflow-hidden ${wholeShape} ${borderWidth} ${borderColor} ${emptyBg} ${boxHeight}`}
           >
             <div
-              className={`w-full transition-[height] duration-200 ${fillBg}`}
+              className={`w-full transition-[height] duration-200 ${fillBgClass}`}
               style={{
-                height: clamped === 0 ? "0%" : `${Math.max(3, clamped)}%`,
+                height:
+                  clamped === 0 ? "0%" : `${Math.max(minFillPct, clamped)}%`,
+                ...(palette === "capacity"
+                  ? { backgroundColor: tone.barVar }
+                  : {}),
               }}
             />
-            {typicalClamped != null && typicalClamped >= 6 ? (
+            {palette !== "muted" &&
+            typicalClamped != null &&
+            typicalClamped >= 6 ? (
               <div
                 className={`pointer-events-none absolute inset-x-0 border-t border-dashed ${
                   clamped >= typicalClamped
@@ -89,94 +274,161 @@ export function TrainSilhouette({
             ) : null}
           </div>
           <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/35"
+            className={`pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] ${trackLineClass}`}
             aria-hidden="true"
           />
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
-          <span className={`font-semibold ${pctText}`}>{clamped}%</span>
-          <span className="text-[var(--text-muted)]">
-            {isTypical ? (
-              "usual"
-            ) : (
-              <span className="inline-flex items-center gap-1">
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-                  aria-hidden="true"
-                />
-                <span className="font-medium text-[var(--live-ink)]">live</span>
-                {typicalClamped != null ? (
-                  <span className="text-[var(--text-muted)]">
-                    · usual {typicalClamped}%
+        {isXs ? (
+          <div className="flex h-3 items-center truncate font-mono text-[10px] leading-none text-[var(--text-muted)]">
+            {footerLabel ??
+              (carriageCount
+                ? `${carriageCount} coaches · whole train`
+                : "Whole train")}
+          </div>
+        ) : footerLabel != null ? (
+          <div className="flex h-4 items-center justify-center truncate pt-0.5 text-center font-mono text-xs leading-none text-[var(--text-muted)]">
+            {footerLabel}
+          </div>
+        ) : palette === "capacity" ? (
+          <div className="flex h-4 items-center justify-center gap-1.5 pt-0.5 font-mono text-xs leading-none tabular-nums">
+            <span className="font-semibold text-[var(--text-primary)]">
+              {pctPrefix ? `${pctPrefix} ` : ""}
+              {clamped}%
+            </span>
+            <span
+              className="font-sans text-[11px] font-medium"
+              style={{ color: tone.textVar }}
+            >
+              · {tone.label}
+            </span>
+          </div>
+        ) : palette === "muted" ? (
+          <div className="flex h-4 items-center justify-center pt-0.5 text-center font-mono text-xs font-semibold leading-none tabular-nums text-[var(--text-muted)]">
+            {pctPrefix ? `${pctPrefix} ` : ""}
+            {clamped}%
+          </div>
+        ) : (
+          <div className="flex h-4 items-center gap-2 pt-0.5 font-mono text-[11px] leading-none tabular-nums">
+            <span className="font-semibold text-[var(--text-primary)]">
+              {pctPrefix ? `${pctPrefix} ` : ""}
+              {clamped}%
+            </span>
+            <span className="text-[var(--text-muted)]">
+              {isTypical ? (
+                "usual"
+              ) : (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                    aria-hidden="true"
+                  />
+                  <span className="font-medium text-[var(--live-ink)]">
+                    live
                   </span>
-                ) : null}
-              </span>
-            )}
-          </span>
-        </div>
+                  {typicalClamped != null ? (
+                    <span className="text-[var(--text-muted)]">
+                      · usual {typicalClamped}%
+                    </span>
+                  ) : null}
+                </span>
+              )}
+            </span>
+          </div>
+        )}
       </div>
     );
   }
 
-  // Per-carriage segmented silhouette
-  const isWide = coaches.length > 10;
+  // Per-carriage segmented silhouette (supports both filled and empty/null coaches)
   const gridStyle = {
     gridTemplateColumns: isWide
-      ? `repeat(${coaches.length}, minmax(32px, 1fr))`
+      ? `repeat(${coaches.length}, minmax(34px, 1fr))`
       : `repeat(${coaches.length}, minmax(0, 1fr))`,
   };
+  const showPercentSign = !isXs || coaches.length <= 6;
+  const resolvedAria =
+    ariaLabel ??
+    (overallPct != null
+      ? `${coaches.length} carriages, ${overallPct}% overall`
+      : `All ${coaches.length} carriages crowding`);
 
   const innerTrain = (
-    <div className={isWide ? "min-w-max space-y-1" : "w-full space-y-1"}>
-      {showDirection && coaches.length > 1 ? (
-        <div className="flex items-center justify-between font-mono text-[9px] leading-none text-[var(--text-muted)]">
-          <span>← Front</span>
-          <span>Rear →</span>
+    <div
+      className={
+        isWide ? `min-w-max ${stackGap}` : `w-full ${stackGap}`
+      }
+    >
+      {renderDirectionRow()}
+
+      {/* Coach labels */}
+      {resolvedShowCoachLabels ? (
+        <div
+          className={`grid h-3.5 items-center ${gapClass}`}
+          style={gridStyle}
+        >
+          {coaches.map((c, idx) => {
+            const isFirstClass =
+              palette !== "monochrome" &&
+              Boolean(
+                c.coachClass && c.coachClass.toLowerCase().includes("first"),
+              );
+            return (
+              <span
+                key={`lbl-${c.coachNumber}-${idx}`}
+                className="truncate text-center font-mono text-[10px] leading-none text-[var(--text-muted)]"
+              >
+                {c.coachNumber}
+                {isFirstClass ? " · 1st" : ""}
+              </span>
+            );
+          })}
         </div>
       ) : null}
 
-      {/* Coach numbers */}
-      <div className="grid gap-[4px]" style={gridStyle}>
-        {coaches.map((c, idx) => (
-          <span
-            key={`lbl-${c.coachNumber}-${idx}`}
-            className="truncate text-center font-mono text-[10px] leading-none text-[var(--text-muted)]"
-          >
-            {c.coachNumber}
-          </span>
-        ))}
-      </div>
-
       {/* Train silhouette sitting on track */}
-      <div className="relative pb-[3px]">
-        <div className="grid items-end gap-[4px]" style={gridStyle}>
+      <div className={`relative ${trackPb}`}>
+        <div className={`grid items-end ${gapClass}`} style={gridStyle}>
           {coaches.map((c, idx) => {
-            const clamped = Math.max(0, Math.min(100, c.loadingPct));
+            const hasReading = c.loadingPct != null;
+            const clamped = hasReading
+              ? Math.max(0, Math.min(100, c.loadingPct!))
+              : 0;
+            const tone = hasReading ? getCapacityTone(clamped) : null;
             const typicalClamped =
-              !isTypical && c.typicalPct != null
+              hasReading && !isTypical && c.typicalPct != null
                 ? Math.max(0, Math.min(100, c.typicalPct))
                 : null;
+            const isSingle = coaches.length === 1;
             const isFirst = idx === 0;
             const isLast = idx === coaches.length - 1 && coaches.length > 1;
-            const shapeClass = isFirst
-              ? "rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[2px] rounded-br-[2px]"
-              : isLast
-                ? "rounded-tr-[8px] rounded-br-[3px] rounded-tl-[2px] rounded-bl-[2px]"
-                : "rounded-[2px]";
+            const shapeClass = isSingle
+              ? wholeShape
+              : isFirst
+                ? firstShape
+                : isLast
+                  ? lastShape
+                  : midShape;
             const isFirstClass =
               c.coachClass && c.coachClass.toLowerCase().includes("first");
             const hasAccToilet =
               c.toiletType && c.toiletType.toLowerCase().includes("access");
-            const titleText = `Coach ${c.coachNumber}: ${c.loadingPct}%${
-              isTypical
-                ? " usual"
-                : c.typicalPct != null
-                  ? ` live (usual ${c.typicalPct}%)`
-                  : " live"
-            }${isFirstClass ? " · First Class" : ""}${
-              hasAccToilet ? " · Accessible WC" : ""
-            }`;
+
+            const titleText = !hasReading
+              ? `Coach ${c.coachNumber}: no reading${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
+              : palette === "capacity" && tone
+                ? `Coach ${c.coachNumber}: ${clamped}% (${tone.label})${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
+                : palette === "muted"
+                  ? `Coach ${c.coachNumber}: ${clamped}%${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
+                  : `Coach ${c.coachNumber}: ${c.loadingPct}%${
+                      isTypical
+                        ? " usual"
+                        : c.typicalPct != null
+                          ? ` live (usual ${c.typicalPct}%)`
+                          : " live"
+                    }${isFirstClass ? " · First Class" : ""}${
+                      hasAccToilet ? " · Accessible WC" : ""
+                    }${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`;
 
             return (
               <div
@@ -185,15 +437,25 @@ export function TrainSilhouette({
                 title={titleText}
               >
                 <div
-                  className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--train-border)] bg-[var(--train-empty)] ${shapeClass} ${boxHeight}`}
+                  className={`relative flex w-full items-end overflow-hidden ${borderWidth} ${borderColor} ${emptyBg} ${shapeClass} ${boxHeight}`}
                 >
-                  <div
-                    className={`w-full transition-[height] duration-200 ${fillBg}`}
-                    style={{
-                      height: clamped === 0 ? "0%" : `${Math.max(3, clamped)}%`,
-                    }}
-                  />
-                  {typicalClamped != null && typicalClamped >= 6 ? (
+                  {hasReading ? (
+                    <div
+                      className={`w-full transition-[height] duration-200 ${fillBgClass}`}
+                      style={{
+                        height:
+                          clamped === 0
+                            ? "0%"
+                            : `${Math.max(minFillPct, clamped)}%`,
+                        ...(palette === "capacity" && tone
+                          ? { backgroundColor: tone.barVar }
+                          : {}),
+                      }}
+                    />
+                  ) : null}
+                  {palette !== "muted" &&
+                  typicalClamped != null &&
+                  typicalClamped >= 6 ? (
                     <div
                       className={`pointer-events-none absolute inset-x-0 border-t border-dashed ${
                         clamped >= typicalClamped
@@ -204,9 +466,9 @@ export function TrainSilhouette({
                     />
                   ) : null}
                 </div>
-                {idx < coaches.length - 1 ? (
+                {!isXs && idx < coaches.length - 1 ? (
                   <span
-                    className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--train-border)]"
+                    className={`pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 ${couplerBg}`}
                     aria-hidden="true"
                   />
                 ) : null}
@@ -215,33 +477,77 @@ export function TrainSilhouette({
           })}
         </div>
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-border)]/35"
+          className={`pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] ${trackLineClass}`}
           aria-hidden="true"
         />
       </div>
 
-      {/* Exact numeric percentage per carriage */}
-      <div className="grid gap-[4px] pt-0.5" style={gridStyle}>
-        {coaches.map((c, idx) => (
-          <span
-            key={`pct-${c.coachNumber}-${idx}`}
-            className={`text-center font-mono text-[11px] font-semibold leading-none tabular-nums ${pctText}`}
-          >
-            {c.loadingPct}%
-          </span>
-        ))}
-      </div>
+      {/* Exact numeric percentage per carriage (or footerLabel override) */}
+      {isXs ? (
+        footerLabel != null ? (
+          <div className="flex h-3 items-center justify-center truncate font-mono text-[10px] leading-none text-[var(--text-muted)]">
+            {footerLabel}
+          </div>
+        ) : (
+          <div className={`grid h-3 items-center ${gapClass}`} style={gridStyle}>
+            {coaches.map((c, idx) => {
+              const hasReading = c.loadingPct != null;
+              const clamped = hasReading
+                ? Math.max(0, Math.min(100, c.loadingPct!))
+                : 0;
+              return (
+                <span
+                  key={`pct-${c.coachNumber}-${idx}`}
+                  className="truncate text-center font-mono text-[9px] leading-none tabular-nums text-[var(--text-muted)]"
+                >
+                  {hasReading ? (showPercentSign ? `${clamped}%` : clamped) : "—"}
+                </span>
+              );
+            })}
+          </div>
+        )
+      ) : footerLabel != null ? (
+        <div className="flex h-4 items-center justify-center truncate pt-0.5 text-center font-mono text-xs leading-none text-[var(--text-muted)]">
+          {footerLabel}
+        </div>
+      ) : (
+        <div
+          className={`grid h-4 items-center pt-0.5 ${gapClass}`}
+          style={gridStyle}
+        >
+          {coaches.map((c, idx) => {
+            const hasReading = c.loadingPct != null;
+            const clamped = hasReading
+              ? Math.max(0, Math.min(100, c.loadingPct!))
+              : 0;
+            const numColor =
+              !hasReading || palette === "muted"
+                ? "text-[var(--text-muted)]"
+                : "text-[var(--text-primary)]";
+            const fontSize =
+              palette === "monochrome" ? "text-[11px]" : "text-xs";
+            return (
+              <span
+                key={`pct-${c.coachNumber}-${idx}`}
+                className={`text-center font-mono ${fontSize} font-semibold leading-none tabular-nums ${numColor}`}
+              >
+                {hasReading ? `${clamped}%` : "—"}
+              </span>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 
   return (
-    <div aria-label={`All ${coaches.length} carriages crowding`}>
+    <div aria-label={resolvedAria}>
       {isWide ? (
         <div
           tabIndex={0}
           role="region"
-          aria-label={`All ${coaches.length} carriages crowding`}
-          className="no-scrollbar overflow-x-auto pb-1"
+          aria-label={resolvedAria}
+          className="no-scrollbar overflow-x-auto"
         >
           {innerTrain}
         </div>
