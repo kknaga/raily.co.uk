@@ -133,16 +133,31 @@ function parsePgTextArray(val: unknown): string[] | null {
   return null;
 }
 
+const UK_DATE_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/London",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function formatUkDate(dt: Date | string | null | undefined): string {
+  if (!dt) return getTodayUkDateStr();
+  const d = dt instanceof Date ? dt : new Date(dt);
+  if (Number.isNaN(d.getTime())) return getTodayUkDateStr();
+  return UK_DATE_FMT.format(d);
+}
+
 function formatUkHm(dt: Date | string | null | undefined): string {
   if (!dt) return "-";
   const d = dt instanceof Date ? dt : new Date(dt);
   if (Number.isNaN(d.getTime())) return "-";
-  return new Intl.DateTimeFormat("en-GB", {
+  const formatted = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/London",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   }).format(d);
+  return formatted.startsWith("24:") ? `00:${formatted.slice(3)}` : formatted;
 }
 
 function getUkSlot30m(iso: string | null | undefined, fallbackHm?: string): number {
@@ -1318,6 +1333,9 @@ export async function getLiveTripByRidOrUid(
   };
 }
 
+export type CorridorWindowMode = "upcoming" | "block";
+export type CorridorBlockAnchor = "center" | "before" | "after";
+
 export interface CorridorLiveTripsResult {
   from: { code: string; tiploc: string; name: string; crs: string | null };
   to: { code: string; tiploc: string; name: string; crs: string | null };
@@ -1328,6 +1346,116 @@ export interface CorridorLiveTripsResult {
   isNowMode: boolean;
   trips: LiveTripSnapshot[];
   hash: string;
+  windowMode?: CorridorWindowMode;
+  blockAnchor?: CorridorBlockAnchor;
+  windowStartIso?: string;
+  windowEndIso?: string;
+  windowStartDate?: string;
+  windowStartHm?: string;
+  windowEndDate?: string;
+  windowEndHm?: string;
+  windowDurationMin?: number;
+}
+
+const BLOCK_CANDIDATE_SPANS_MIN = [360, 240, 180, 120, 60, 30] as const;
+
+export function selectCorridorBlockWindow<
+  T extends { depMs: number; barKey: string },
+>({
+  items,
+  targetMs,
+  anchor,
+  maxBars = 20,
+  maxTrips = 36,
+}: {
+  items: ReadonlyArray<T>;
+  targetMs: number;
+  anchor: CorridorBlockAnchor;
+  maxBars?: number;
+  maxTrips?: number;
+}): {
+  selected: T[];
+  windowStartMs: number;
+  windowEndMs: number;
+  durationMin: number;
+} {
+  const boundsForSpan = (spanMin: number): [number, number] => {
+    const spanMs = spanMin * 60_000;
+    if (anchor === "before") {
+      return [targetMs - spanMs, targetMs];
+    }
+    if (anchor === "after") {
+      return [targetMs, targetMs + spanMs];
+    }
+    const half = Math.round(spanMs / 2);
+    return [targetMs - half, targetMs + half];
+  };
+
+  if (items.length === 0) {
+    const [windowStartMs, windowEndMs] = boundsForSpan(360);
+    return { selected: [], windowStartMs, windowEndMs, durationMin: 360 };
+  }
+
+  for (const spanMin of BLOCK_CANDIDATE_SPANS_MIN) {
+    const [startMs, endMs] = boundsForSpan(spanMin);
+    const inRange = items.filter(
+      (item) => item.depMs >= startMs && item.depMs < endMs,
+    );
+    const distinctBars = new Set(inRange.map((item) => item.barKey)).size;
+    if (distinctBars <= maxBars && inRange.length <= maxTrips) {
+      return {
+        selected: inRange,
+        windowStartMs: startMs,
+        windowEndMs: endMs,
+        durationMin: spanMin,
+      };
+    }
+  }
+
+  // Fallback for ultra-dense corridors where even 30m exceeds maxBars/maxTrips
+  const [fallbackStart, fallbackEnd] = boundsForSpan(30);
+  const in30 = items
+    .filter((item) => item.depMs >= fallbackStart && item.depMs < fallbackEnd)
+    .sort((a, b) => a.depMs - b.depMs);
+
+  if (in30.length <= maxTrips) {
+    return {
+      selected: in30,
+      windowStartMs: fallbackStart,
+      windowEndMs: fallbackEnd,
+      durationMin: 30,
+    };
+  }
+
+  let selected: T[];
+  let windowStartMs = fallbackStart;
+  let windowEndMs = fallbackEnd;
+
+  if (anchor === "after") {
+    selected = in30.slice(0, maxTrips);
+    windowEndMs = selected[selected.length - 1].depMs + 60_000;
+  } else if (anchor === "before") {
+    selected = in30.slice(in30.length - maxTrips);
+    windowStartMs = selected[0].depMs;
+  } else {
+    const closest = [...in30]
+      .sort(
+        (a, b) =>
+          Math.abs(a.depMs - targetMs) - Math.abs(b.depMs - targetMs) ||
+          a.depMs - b.depMs,
+      )
+      .slice(0, maxTrips)
+      .sort((a, b) => a.depMs - b.depMs);
+    selected = closest;
+    windowStartMs = selected[0].depMs;
+    windowEndMs = selected[selected.length - 1].depMs + 60_000;
+  }
+
+  const durationMin = Math.max(
+    1,
+    Math.round((windowEndMs - windowStartMs) / 60_000),
+  );
+  return { selected, windowStartMs, windowEndMs, durationMin };
 }
 
 export async function getCorridorLiveOnlyTrips({
@@ -1336,12 +1464,16 @@ export async function getCorridorLiveOnlyTrips({
   date,
   atTime,
   limit = 14,
+  windowMode = "upcoming",
+  blockAnchor = "center",
 }: {
   fromQuery: string;
   toQuery: string;
   date?: string | null;
   atTime?: string | null;
   limit?: number;
+  windowMode?: CorridorWindowMode;
+  blockAnchor?: CorridorBlockAnchor;
 }): Promise<CorridorLiveTripsResult | null> {
   const fromResolved = resolveStationFromQuery(fromQuery);
   const toResolved = resolveStationFromQuery(toQuery);
@@ -1363,14 +1495,7 @@ export async function getCorridorLiveOnlyTrips({
 
   const targetInstant =
     parseDarwinTime(effectiveDate, effectiveAtTime) ?? now;
-  const isNowMode =
-    effectiveDate === todayUk &&
-    Math.abs(targetInstant.getTime() - now.getTime()) < 20 * 60_000;
-
-  const windowStart = new Date(targetInstant.getTime() - 5 * 60_000);
-  const windowEnd = new Date(targetInstant.getTime() + 18 * 60 * 60_000);
-  const prevDate = addCalendarDays(effectiveDate, -1);
-  const nextDate = addCalendarDays(effectiveDate, 1);
+  const isBlockMode = windowMode === "block";
 
   const fromTiplocs = getTiplocsForStationCode(fromCode);
   const toTiplocs = getTiplocsForStationCode(toCode);
@@ -1384,43 +1509,173 @@ export async function getCorridorLiveOnlyTrips({
   );
   const excludedTocs = sqlExcludedTocs();
 
-  const res = await db.execute(sql`
-    WITH matched AS (
-      SELECT DISTINCT ON (sr.rid)
-        sr.rid, sr.uid, sr.headcode, sr.service_date, sr.toc_code, sr.route_id,
-        sr.origin_tiploc, sr.dest_tiploc,
-        sr.scheduled_departure, sr.scheduled_arrival,
-        sr.actual_departure, sr.actual_arrival,
-        sr.delay_min, sr.is_cancelled, sr.is_part_cancelled,
-        sr.cancel_reason_code, sr.late_reason_code,
-        sr.carriage_count, sr.train_class, sr.coach_meta,
-        sr.live_loading_pct, sr.live_loading_coaches, sr.live_loading_tiploc,
-        sr.live_loading_updated_at, sr.status,
-        s1.stop_seq AS from_seq,
-        s2.stop_seq AS to_seq,
-        COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_sched,
-        COALESCE(s1.actual_dep, s1.actual_arr) AS dep_act
-      FROM service_stops s1
-      INNER JOIN service_stops s2
-        ON s2.rid = s1.rid
-        AND s2.stop_seq > s1.stop_seq
-        AND s2.service_date = s1.service_date
-      INNER JOIN service_runs sr ON sr.rid = s1.rid
-      WHERE s1.tiploc IN (${fromTiplocSql})
-        AND s2.tiploc IN (${toTiplocSql})
-        AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
-        AND sr.toc_code NOT IN (${excludedTocs})
-        AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) >= ${windowStart}
-        AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) < ${windowEnd}
-      ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
-    )
-    SELECT *
-    FROM matched
-    ORDER BY COALESCE(dep_sched, dep_act) ASC NULLS LAST
-    LIMIT ${limit}
-  `);
+  let rows: Array<Record<string, unknown>>;
+  let blockMeta:
+    | {
+        windowStartMs: number;
+        windowEndMs: number;
+        durationMin: number;
+        resultDate: string;
+        resultAtTime: string;
+        isNowMode: boolean;
+      }
+    | null = null;
 
-  const rows = res.rows as Array<Record<string, unknown>>;
+  if (isBlockMode) {
+    const targetMs = targetInstant.getTime();
+    const maxSpanMs = 360 * 60_000;
+    const searchStart =
+      blockAnchor === "before"
+        ? new Date(targetMs - maxSpanMs)
+        : blockAnchor === "after"
+          ? new Date(targetMs)
+          : new Date(targetMs - Math.round(maxSpanMs / 2));
+    const searchEnd =
+      blockAnchor === "before"
+        ? new Date(targetMs)
+        : blockAnchor === "after"
+          ? new Date(targetMs + maxSpanMs)
+          : new Date(targetMs + Math.round(maxSpanMs / 2));
+
+    const startDateCandidate = addCalendarDays(formatUkDate(searchStart), -1);
+    const endDateCandidate = addCalendarDays(formatUkDate(searchEnd), 1);
+    const serviceDates = Array.from(
+      new Set([
+        startDateCandidate,
+        addCalendarDays(effectiveDate, -1),
+        effectiveDate,
+        addCalendarDays(effectiveDate, 1),
+        endDateCandidate,
+      ]),
+    );
+    const serviceDatesSql = sql.join(
+      serviceDates.map((d) => sql`${d}`),
+      sql`, `,
+    );
+
+    const res = await db.execute(sql`
+      WITH matched AS (
+        SELECT DISTINCT ON (sr.rid)
+          sr.rid, sr.uid, sr.headcode, sr.service_date, sr.toc_code, sr.route_id,
+          sr.origin_tiploc, sr.dest_tiploc,
+          sr.scheduled_departure, sr.scheduled_arrival,
+          sr.actual_departure, sr.actual_arrival,
+          sr.delay_min, sr.is_cancelled, sr.is_part_cancelled,
+          sr.cancel_reason_code, sr.late_reason_code,
+          sr.carriage_count, sr.train_class, sr.coach_meta,
+          sr.live_loading_pct, sr.live_loading_coaches, sr.live_loading_tiploc,
+          sr.live_loading_updated_at, sr.status,
+          s1.stop_seq AS from_seq,
+          s2.stop_seq AS to_seq,
+          COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_sched,
+          COALESCE(s1.actual_dep, s1.actual_arr) AS dep_act
+        FROM service_stops s1
+        INNER JOIN service_stops s2
+          ON s2.rid = s1.rid
+          AND s2.stop_seq > s1.stop_seq
+          AND s2.service_date = s1.service_date
+        INNER JOIN service_runs sr ON sr.rid = s1.rid
+        WHERE s1.tiploc IN (${fromTiplocSql})
+          AND s2.tiploc IN (${toTiplocSql})
+          AND s1.service_date IN (${serviceDatesSql})
+          AND sr.toc_code NOT IN (${excludedTocs})
+          AND COALESCE(s1.scheduled_dep, s1.scheduled_arr, s1.actual_dep, s1.actual_arr) >= ${searchStart}
+          AND COALESCE(s1.scheduled_dep, s1.scheduled_arr, s1.actual_dep, s1.actual_arr) < ${searchEnd}
+        ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
+      )
+      SELECT *
+      FROM matched
+      ORDER BY COALESCE(dep_sched, dep_act) ASC NULLS LAST
+      LIMIT 300
+    `);
+
+    const candidates: Array<{
+      row: Record<string, unknown>;
+      depMs: number;
+      barKey: string;
+    }> = [];
+    for (const row of res.rows as Array<Record<string, unknown>>) {
+      const depIso = toIso(row.dep_sched ?? row.dep_act);
+      const depMs = depIso ? Date.parse(depIso) : Number.NaN;
+      if (!Number.isFinite(depMs)) continue;
+      candidates.push({
+        row,
+        depMs,
+        barKey: `${formatUkDate(depIso)}|${formatUkHm(depIso)}`,
+      });
+    }
+
+    const picked = selectCorridorBlockWindow({
+      items: candidates,
+      targetMs,
+      anchor: blockAnchor,
+    });
+    rows = picked.selected.map((c) => c.row);
+
+    const midMs = Math.round((picked.windowStartMs + picked.windowEndMs) / 2);
+    const midInstant = new Date(midMs);
+    const resultDate =
+      blockAnchor === "center" ? effectiveDate : formatUkDate(midInstant);
+    const resultAtTime =
+      blockAnchor === "center" ? effectiveAtTime : formatUkHm(midInstant);
+    const resultTargetMs =
+      blockAnchor === "center" ? targetMs : midMs;
+
+    blockMeta = {
+      windowStartMs: picked.windowStartMs,
+      windowEndMs: picked.windowEndMs,
+      durationMin: picked.durationMin,
+      resultDate,
+      resultAtTime,
+      isNowMode:
+        resultDate === todayUk &&
+        Math.abs(resultTargetMs - now.getTime()) < 20 * 60_000,
+    };
+  } else {
+    const windowStart = new Date(targetInstant.getTime() - 5 * 60_000);
+    const windowEnd = new Date(targetInstant.getTime() + 18 * 60 * 60_000);
+    const prevDate = addCalendarDays(effectiveDate, -1);
+    const nextDate = addCalendarDays(effectiveDate, 1);
+
+    const res = await db.execute(sql`
+      WITH matched AS (
+        SELECT DISTINCT ON (sr.rid)
+          sr.rid, sr.uid, sr.headcode, sr.service_date, sr.toc_code, sr.route_id,
+          sr.origin_tiploc, sr.dest_tiploc,
+          sr.scheduled_departure, sr.scheduled_arrival,
+          sr.actual_departure, sr.actual_arrival,
+          sr.delay_min, sr.is_cancelled, sr.is_part_cancelled,
+          sr.cancel_reason_code, sr.late_reason_code,
+          sr.carriage_count, sr.train_class, sr.coach_meta,
+          sr.live_loading_pct, sr.live_loading_coaches, sr.live_loading_tiploc,
+          sr.live_loading_updated_at, sr.status,
+          s1.stop_seq AS from_seq,
+          s2.stop_seq AS to_seq,
+          COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_sched,
+          COALESCE(s1.actual_dep, s1.actual_arr) AS dep_act
+        FROM service_stops s1
+        INNER JOIN service_stops s2
+          ON s2.rid = s1.rid
+          AND s2.stop_seq > s1.stop_seq
+          AND s2.service_date = s1.service_date
+        INNER JOIN service_runs sr ON sr.rid = s1.rid
+        WHERE s1.tiploc IN (${fromTiplocSql})
+          AND s2.tiploc IN (${toTiplocSql})
+          AND s1.service_date IN (${prevDate}, ${effectiveDate}, ${nextDate})
+          AND sr.toc_code NOT IN (${excludedTocs})
+          AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) >= ${windowStart}
+          AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) < ${windowEnd}
+        ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
+      )
+      SELECT *
+      FROM matched
+      ORDER BY COALESCE(dep_sched, dep_act) ASC NULLS LAST
+      LIMIT ${limit}
+    `);
+
+    rows = res.rows as Array<Record<string, unknown>>;
+  }
+
   const rids = rows.map((r) => String(r.rid));
   const stopsMap = await fetchStopsMapForRids(rids);
 
@@ -1518,6 +1773,45 @@ export async function getCorridorLiveOnlyTrips({
       versionHash: computeLiveSnapshotHash(enriched),
     };
   });
+
+  if (blockMeta) {
+    const startDt = new Date(blockMeta.windowStartMs);
+    const endDt = new Date(blockMeta.windowEndMs);
+    return {
+      from: {
+        code: fromCode,
+        tiploc: fromResolved.tiploc,
+        name: fromResolved.name,
+        crs: fromResolved.crs,
+      },
+      to: {
+        code: toCode,
+        tiploc: toResolved.tiploc,
+        name: toResolved.name,
+        crs: toResolved.crs,
+      },
+      date: blockMeta.resultDate,
+      todayUk,
+      atTime: blockMeta.resultAtTime,
+      nowIso: now.toISOString(),
+      isNowMode: blockMeta.isNowMode,
+      trips,
+      hash: computeBatchHash(trips),
+      windowMode: "block",
+      blockAnchor,
+      windowStartIso: startDt.toISOString(),
+      windowEndIso: endDt.toISOString(),
+      windowStartDate: formatUkDate(startDt),
+      windowStartHm: formatUkHm(startDt),
+      windowEndDate: formatUkDate(endDt),
+      windowEndHm: formatUkHm(endDt),
+      windowDurationMin: blockMeta.durationMin,
+    };
+  }
+
+  const isNowMode =
+    effectiveDate === todayUk &&
+    Math.abs(targetInstant.getTime() - now.getTime()) < 20 * 60_000;
 
   return {
     from: {

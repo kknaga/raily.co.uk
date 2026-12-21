@@ -154,6 +154,15 @@ test("buildTopicKey normalizes trips, trip, and corridor topics", () => {
   );
   assert.equal(
     buildTopicKey({
+      kind: "corridor",
+      fromCode: "pad",
+      toCode: "rdg",
+      mode: "block",
+    }),
+    "corridor-block:PAD:RDG",
+  );
+  assert.equal(
+    buildTopicKey({
       kind: "trip",
       ridOrUid: "202612210001",
       fromCode: "kgx",

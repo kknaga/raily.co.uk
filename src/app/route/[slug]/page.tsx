@@ -72,9 +72,9 @@ export default async function RouteProfilePage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ window?: string; date?: string }>;
+  searchParams: Promise<{ window?: string; date?: string; at?: string }>;
 }) {
-  const [{ slug }, { window: rawWindow, date: rawDate }, cookieStore] =
+  const [{ slug }, { window: rawWindow, date: rawDate, at }, cookieStore] =
     await Promise.all([params, searchParams, cookies()]);
   const window = parseTimeWindow(rawWindow);
   const [profile, archiveCoverage] = await Promise.all([
@@ -111,7 +111,9 @@ export default async function RouteProfilePage({
         getCorridorLiveOnlyTrips({
           fromQuery: originCode,
           toQuery: destCode,
-          limit: 12,
+          date: rawDate ?? null,
+          atTime: at ?? null,
+          windowMode: "block",
         }),
         routeSpecs.length > 0
           ? resolveLiveTripsBatch(routeSpecs)
@@ -277,6 +279,8 @@ export default async function RouteProfilePage({
         <CorridorLivePicker
           initialCorridor={liveCrowding}
           initialPinnedTrips={initialPinnedTrips}
+          initialDate={rawDate ?? null}
+          initialAtTime={at ?? null}
         />
       ) : null}
 

@@ -96,6 +96,7 @@ export default async function JourneyPage({
     from?: string;
     to?: string;
     date?: string;
+    at?: string;
     window?: string;
     dr?: string;
   }>;
@@ -105,6 +106,7 @@ export default async function JourneyPage({
       from: rawFrom = "",
       to: rawTo = "",
       date: rawDate = "",
+      at: rawAt = "",
       window: rawWindow,
       dr: rawDr,
     },
@@ -142,7 +144,8 @@ export default async function JourneyPage({
             fromQuery: rawFrom,
             toQuery: rawTo,
             date: validDate ?? undefined,
-            limit: 12,
+            atTime: rawAt.trim() || null,
+            windowMode: "block",
           }),
           routeSpecs.length > 0
             ? resolveLiveTripsBatch(routeSpecs)
@@ -275,9 +278,11 @@ export default async function JourneyPage({
           {/* Live Trips & Carriage View */}
           {liveCrowding ? (
             <CorridorLivePicker
+              key={`${liveCrowding.from.code}:${liveCrowding.to.code}`}
               initialCorridor={liveCrowding}
               initialPinnedTrips={initialPinnedTrips}
               initialDate={validDate ?? null}
+              initialAtTime={rawAt.trim() || null}
             />
           ) : null}
 

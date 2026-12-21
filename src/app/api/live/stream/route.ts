@@ -25,7 +25,10 @@ function parseSpec(searchParams: URLSearchParams): LiveTopicSpec | null {
   if (corridor && corridor.includes(":")) {
     const [fromCode, toCode] = corridor.split(":").map((s) => s.trim());
     if (fromCode && toCode) {
-      return { kind: "corridor", fromCode, toCode };
+      const mode = searchParams.get("mode")?.trim() === "block" ? "block" : undefined;
+      return mode
+        ? { kind: "corridor", fromCode, toCode, mode }
+        : { kind: "corridor", fromCode, toCode };
     }
   }
   return null;

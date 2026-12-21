@@ -18,9 +18,16 @@ import {
   subscribeSavedStore,
   type SavedTripSpec,
 } from "@/lib/saved-rail";
+import {
+  buildCorridorTimeBars,
+  selectVisibleBlockTrips,
+} from "@/lib/corridor-timeline";
 import { LiveRefreshButton } from "./LiveRefreshButton";
 import { LiveTripCard } from "./LiveTrainView";
-import { TimeScrubber, type TimeSelection } from "./TimeScrubber";
+import {
+  CorridorTimeBarChart,
+  type CorridorBlockSelection,
+} from "./CorridorTimeBarChart";
 import { useLiveStream } from "./useLiveStream";
 
 function shouldStreamLiveTrips(
@@ -91,17 +98,27 @@ export function CorridorLivePicker({
   showHistoryLink?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const reqSeqRef = useRef(0);
+  const fetchAbortRef = useRef<AbortController | null>(null);
   const [corridor, setCorridor] =
     useState<CorridorLiveTripsResult>(initialCorridor);
   const [loading, setLoading] = useState(false);
   const [isNowMode, setIsNowMode] = useState(!initialDate && !initialAtTime);
-  const [visibleCount, setVisibleCount] = useState(8);
+  const [selectedBarKey, setSelectedBarKey] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(12);
   const [mountTimeMs] = useState(() => Date.now());
   const [fetchedPinnedBundle, setFetchedPinnedBundle] = useState<{
     key: string;
     trips: LiveTripSnapshot[];
     hash: string;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
+    };
+  }, []);
 
   const store = useSyncExternalStore(
     subscribeSavedStore,
@@ -134,7 +151,7 @@ export function CorridorLivePicker({
   } = useLiveStream<{ corridor: CorridorLiveTripsResult; hash: string }>({
     url: `/api/live/stream?corridor=${encodeURIComponent(
       `${corridor.from.code}:${corridor.to.code}`,
-    )}`,
+    )}&mode=block`,
     initialData: streamInitial,
     initialHash: corridor.hash,
     enabled: shouldStream,
@@ -363,7 +380,14 @@ export function CorridorLivePicker({
     );
   }, [activeCorridor.trips, pinnedRouteTrips]);
 
-  async function handleTimeChange(next: TimeSelection) {
+  async function handleBlockChange(next: CorridorBlockSelection) {
+    const seq = ++reqSeqRef.current;
+    fetchAbortRef.current?.abort();
+    const ac = new AbortController();
+    fetchAbortRef.current = ac;
+
+    setSelectedBarKey(null);
+    setVisibleCount(12);
     setLoading(true);
     try {
       const sp = new URLSearchParams({
@@ -371,14 +395,17 @@ export function CorridorLivePicker({
         to: corridor.to.code,
         date: next.date,
         at: next.atTime,
-        limit: "18",
+        mode: "block",
+        anchor: next.anchor,
       });
-      const res = await fetch(`/api/live/corridor?${sp.toString()}`);
-      if (res.ok) {
+      const res = await fetch(`/api/live/corridor?${sp.toString()}`, {
+        signal: ac.signal,
+      });
+      if (res.ok && seq === reqSeqRef.current) {
         const json = (await res.json()) as CorridorLiveTripsResult;
         setCorridor(json);
         setIsNowMode(next.mode === "now");
-        setVisibleCount(8);
+        setVisibleCount(12);
 
         if (typeof window !== "undefined") {
           const url = new URL(window.location.href);
@@ -392,8 +419,12 @@ export function CorridorLivePicker({
           window.history.replaceState(null, "", url.toString());
         }
       }
+    } catch {
+      // Ignore aborted/transient network errors
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -411,59 +442,124 @@ export function CorridorLivePicker({
     );
   }
 
-  const visibleTrips = regularTrips.slice(0, visibleCount);
-  const hasMore = regularTrips.length > visibleCount;
+  const bars = useMemo(
+    () => buildCorridorTimeBars(activeCorridor.trips),
+    [activeCorridor.trips],
+  );
+  const selectedBar = useMemo(
+    () =>
+      selectedBarKey ? bars.find((b) => b.key === selectedBarKey) ?? null : null,
+    [bars, selectedBarKey],
+  );
+  const blockAnchor = activeCorridor.blockAnchor ?? "center";
+  const targetMs = useMemo(() => {
+    if (isNowMode) {
+      const serverNow = Date.parse(activeCorridor.nowIso);
+      return Number.isFinite(nowMs) && nowMs > 0
+        ? nowMs
+        : Number.isFinite(serverNow)
+          ? serverNow
+          : null;
+    }
+    if (activeCorridor.windowStartIso && activeCorridor.windowEndIso) {
+      const ws = Date.parse(activeCorridor.windowStartIso);
+      const we = Date.parse(activeCorridor.windowEndIso);
+      if (Number.isFinite(ws) && Number.isFinite(we)) {
+        return Math.round((ws + we) / 2);
+      }
+    }
+    const serverNow = Date.parse(activeCorridor.nowIso);
+    return Number.isFinite(serverNow) ? serverNow : null;
+  }, [
+    activeCorridor.nowIso,
+    activeCorridor.windowEndIso,
+    activeCorridor.windowStartIso,
+    isNowMode,
+    nowMs,
+  ]);
+
+  const { isBarFiltered, showPinnedSection, primaryTrips, earlierTrips } =
+    useMemo(
+      () =>
+        selectVisibleBlockTrips({
+          allTrips: activeCorridor.trips,
+          regularTrips,
+          selectedBar,
+          blockAnchor,
+          targetMs,
+        }),
+      [activeCorridor.trips, blockAnchor, regularTrips, selectedBar, targetMs],
+    );
+
+  const visiblePrimaryTrips = isBarFiltered
+    ? primaryTrips
+    : primaryTrips.slice(0, visibleCount);
+  const remainingSlots = Math.max(0, visibleCount - visiblePrimaryTrips.length);
+  const visibleEarlierTrips = isBarFiltered
+    ? []
+    : earlierTrips.slice(0, remainingSlots);
+  const totalRegularCount = primaryTrips.length + earlierTrips.length;
+  const hasMore = !isBarFiltered && totalRegularCount > visibleCount;
   const tomorrowUk = addCalendarDays(activeCorridor.todayUk, 1);
   const corridorSlug = buildCorridorSlug(
     activeCorridor.from.name,
     activeCorridor.to.name,
   );
 
+  const liveStatusSlot = isNowMode ? (
+    <div className="inline-flex items-center gap-1">
+      {anyConnected ? (
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+            aria-hidden="true"
+          />
+          Live
+        </span>
+      ) : anyStreamEnabled && anyPaused ? (
+        <span className="font-mono text-[11px] text-[var(--text-muted)]">
+          Paused
+        </span>
+      ) : anyStreamEnabled ? (
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
+            aria-hidden="true"
+          />
+          Live
+        </span>
+      ) : null}
+      <LiveRefreshButton
+        refreshing={anyRefreshing}
+        onRefresh={handleRefresh}
+        label="Refresh live departures"
+      />
+    </div>
+  ) : null;
+
   return (
     <div ref={containerRef} className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <TimeScrubber
-          todayUk={activeCorridor.todayUk}
-          selectedDate={activeCorridor.date}
-          selectedTime={activeCorridor.atTime}
-          isNowMode={isNowMode}
-          onSelect={(next) => void handleTimeChange(next)}
-          loading={loading}
-        />
+      <CorridorTimeBarChart
+        todayUk={activeCorridor.todayUk}
+        selectedDate={activeCorridor.date}
+        selectedTime={activeCorridor.atTime}
+        isNowMode={isNowMode}
+        windowStartDate={activeCorridor.windowStartDate}
+        windowStartHm={activeCorridor.windowStartHm}
+        windowEndDate={activeCorridor.windowEndDate}
+        windowEndHm={activeCorridor.windowEndHm}
+        windowStartIso={activeCorridor.windowStartIso}
+        windowEndIso={activeCorridor.windowEndIso}
+        bars={bars}
+        selectedBarKey={selectedBar?.key ?? null}
+        onSelectBar={setSelectedBarKey}
+        onSelectBlock={(next) => void handleBlockChange(next)}
+        nowMs={nowMs}
+        loading={loading}
+        rightSlot={liveStatusSlot}
+      />
 
-        {isNowMode ? (
-          <div className="inline-flex items-center gap-1">
-            {anyConnected ? (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-                  aria-hidden="true"
-                />
-                Live
-              </span>
-            ) : anyStreamEnabled && anyPaused ? (
-              <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                Paused
-              </span>
-            ) : anyStreamEnabled ? (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
-                  aria-hidden="true"
-                />
-                Live
-              </span>
-            ) : null}
-            <LiveRefreshButton
-              refreshing={anyRefreshing}
-              onRefresh={handleRefresh}
-              label="Refresh live departures"
-            />
-          </div>
-        ) : null}
-      </div>
-
-      {pinnedRouteTrips.length > 0 ? (
+      {showPinnedSection && pinnedRouteTrips.length > 0 ? (
         <div className="space-y-2 border-l-2 border-l-[var(--train-ink)] pl-3">
           <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
             <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -483,15 +579,24 @@ export function CorridorLivePicker({
         </div>
       ) : null}
 
-      {visibleTrips.length > 0 ? (
+      {isBarFiltered && selectedBar ? (
         <div className="space-y-2">
-          {pinnedRouteTrips.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-              Upcoming departures
+              {selectedBar.trips.length === 1
+                ? `${selectedBar.depTimeHm} departure`
+                : `${selectedBar.depTimeHm} departures (${selectedBar.trips.length})`}
             </p>
-          ) : null}
+            <button
+              type="button"
+              onClick={() => setSelectedBarKey(null)}
+              className="cursor-pointer text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
+            >
+              Show all in block
+            </button>
+          </div>
           <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-            {visibleTrips.map((trip) => (
+            {visiblePrimaryTrips.map((trip) => (
               <LiveTripCard
                 key={trip.rid ?? trip.tripKey}
                 trip={trip}
@@ -502,20 +607,67 @@ export function CorridorLivePicker({
             ))}
           </div>
         </div>
+      ) : visiblePrimaryTrips.length > 0 || visibleEarlierTrips.length > 0 ? (
+        <div className="space-y-5">
+          {visiblePrimaryTrips.length > 0 ? (
+            <div className="space-y-2">
+              {pinnedRouteTrips.length > 0 ? (
+                <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                  {blockAnchor === "before"
+                    ? "Departures in block"
+                    : "Upcoming departures"}
+                </p>
+              ) : null}
+              <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                {visiblePrimaryTrips.map((trip) => (
+                  <LiveTripCard
+                    key={trip.rid ?? trip.tripKey}
+                    trip={trip}
+                    nowMs={nowMs}
+                    showRouteTitle={false}
+                    showSaveButton
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {visibleEarlierTrips.length > 0 ? (
+            <div className="space-y-2">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                Earlier in this block
+              </p>
+              <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                {visibleEarlierTrips.map((trip) => (
+                  <LiveTripCard
+                    key={trip.rid ?? trip.tripKey}
+                    trip={trip}
+                    nowMs={nowMs}
+                    showRouteTitle={false}
+                    showSaveButton
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-6 text-xs text-[var(--text-muted)]">
           <span>
-            {pinnedRouteTrips.length > 0
-              ? `No other departures after ${activeCorridor.atTime} on ${activeCorridor.date}.`
-              : `No departures after ${activeCorridor.atTime} on ${activeCorridor.date}.`}
+            {activeCorridor.windowStartHm && activeCorridor.windowEndHm
+              ? pinnedRouteTrips.length > 0
+                ? `No other departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
+                : `No departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
+              : `No departures around ${activeCorridor.atTime} on ${activeCorridor.date}.`}
           </span>
           <button
             type="button"
             onClick={() =>
-              void handleTimeChange({
+              void handleBlockChange({
                 date: tomorrowUk,
                 atTime: "08:00",
                 mode: "custom",
+                anchor: "center",
               })
             }
             className="inline-flex min-h-9 cursor-pointer items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] sm:min-h-8"
@@ -528,10 +680,10 @@ export function CorridorLivePicker({
       {hasMore ? (
         <button
           type="button"
-          onClick={() => setVisibleCount((c) => c + 8)}
+          onClick={() => setVisibleCount((c) => c + 12)}
           className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
         >
-          Show more ({regularTrips.length - visibleCount})
+          Show more ({totalRegularCount - visibleCount})
         </button>
       ) : null}
 

@@ -7,12 +7,18 @@ import {
   getCorridorLiveOnlyTrips,
   getLiveTripByRidOrUid,
   resolveLiveTripsBatch,
+  type CorridorWindowMode,
 } from "@/lib/queries/live-trips";
 
 export type LiveTopicSpec =
   | { kind: "trips"; raw: string }
   | { kind: "trip"; ridOrUid: string; fromCode?: string; toCode?: string }
-  | { kind: "corridor"; fromCode: string; toCode: string };
+  | {
+      kind: "corridor";
+      fromCode: string;
+      toCode: string;
+      mode?: CorridorWindowMode;
+    };
 
 export interface LiveTopicPayload {
   hash: string;
@@ -49,6 +55,9 @@ export function buildTopicKey(spec: LiveTopicSpec): string {
   if (spec.kind === "trip") {
     return `trip:${spec.ridOrUid}|${(spec.fromCode ?? "").toUpperCase()}|${(spec.toCode ?? "").toUpperCase()}`;
   }
+  if (spec.kind === "corridor" && spec.mode === "block") {
+    return `corridor-block:${spec.fromCode.toUpperCase()}:${spec.toCode.toUpperCase()}`;
+  }
   return `corridor:${spec.fromCode.toUpperCase()}:${spec.toCode.toUpperCase()}`;
 }
 
@@ -74,11 +83,19 @@ export async function fetchTopicPayload(
       data: { trip, hash, serverNowIso: new Date().toISOString() },
     };
   }
-  const corridor = await getCorridorLiveOnlyTrips({
-    fromQuery: spec.fromCode,
-    toQuery: spec.toCode,
-    limit: 14,
-  });
+  const corridor =
+    spec.mode === "block"
+      ? await getCorridorLiveOnlyTrips({
+          fromQuery: spec.fromCode,
+          toQuery: spec.toCode,
+          windowMode: "block",
+          blockAnchor: "center",
+        })
+      : await getCorridorLiveOnlyTrips({
+          fromQuery: spec.fromCode,
+          toQuery: spec.toCode,
+          limit: 14,
+        });
   const hash = corridor?.hash ?? "missing";
   return {
     hash,

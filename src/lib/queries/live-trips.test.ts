@@ -6,6 +6,7 @@ import {
   computeCompletedCrowdingSummary,
   computeLiveSnapshotHash,
   deriveLiveTripStatusAndLocation,
+  selectCorridorBlockWindow,
   type LiveTripSnapshot,
   type RawStopForLiveDerivation,
 } from "./live-trips";
@@ -775,4 +776,122 @@ test("computeLiveSnapshotHash changes when completedCoaches or completedWholeTra
   assert.notEqual(hBase, hCoaches);
   assert.notEqual(hBase, hWhole);
   assert.notEqual(hCoaches, hWhole);
+});
+
+test("selectCorridorBlockWindow selects adaptive span lengths and preserves gap-free stepping", () => {
+  const baseMs = Date.parse("2026-12-21T12:00:00.000Z");
+  const makeSeries = (startOffsetMin: number, endOffsetMin: number, stepMin: number) => {
+    const items: Array<{ depMs: number; barKey: string; id: number }> = [];
+    let id = 0;
+    for (let m = startOffsetMin; m < endOffsetMin; m += stepMin) {
+      const depMs = baseMs + m * 60_000;
+      const iso = new Date(depMs).toISOString();
+      items.push({ depMs, barKey: `${iso.slice(0, 10)}|${iso.slice(11, 16)}`, id: id++ });
+    }
+    return items;
+  };
+
+  // Empty list -> clean 360m bounds
+  const emptyRes = selectCorridorBlockWindow({
+    items: [],
+    targetMs: baseMs,
+    anchor: "center",
+  });
+  assert.equal(emptyRes.durationMin, 360);
+  assert.equal(emptyRes.selected.length, 0);
+  assert.equal(emptyRes.windowEndMs - emptyRes.windowStartMs, 360 * 60_000);
+
+  // Quiet route (1 train / hour) -> picks 360m (6h)
+  const quietItems = makeSeries(-300, 300, 60);
+  const quietRes = selectCorridorBlockWindow({
+    items: quietItems,
+    targetMs: baseMs,
+    anchor: "center",
+  });
+  assert.equal(quietRes.durationMin, 360);
+  assert.equal(quietRes.selected.length, 6);
+
+  // Medium route (1 train / 10 min) -> 180m has 18 bars <= 20
+  const medItems = makeSeries(-300, 300, 10);
+  const medRes = selectCorridorBlockWindow({
+    items: medItems,
+    targetMs: baseMs,
+    anchor: "center",
+  });
+  assert.equal(medRes.durationMin, 180);
+  assert.equal(medRes.selected.length, 18);
+
+  // Busy route (1 train / 3 min) -> 60m has 20 bars <= 20
+  const busyItems = makeSeries(-300, 300, 3);
+  const busyRes = selectCorridorBlockWindow({
+    items: busyItems,
+    targetMs: baseMs,
+    anchor: "center",
+  });
+  assert.equal(busyRes.durationMin, 60);
+  assert.equal(busyRes.selected.length, 20);
+
+  // Same-minute departures count as 1 distinct bar
+  const sameMinuteItems = Array.from({ length: 10 }, (_, idx) => {
+    const depMs = baseMs + Math.floor(idx / 2) * 30 * 60_000;
+    const iso = new Date(depMs).toISOString();
+    return { depMs, barKey: `${iso.slice(0, 10)}|${iso.slice(11, 16)}`, id: idx };
+  });
+  const sameMinRes = selectCorridorBlockWindow({
+    items: sameMinuteItems,
+    targetMs: baseMs,
+    anchor: "after",
+    maxBars: 5,
+    maxTrips: 10,
+  });
+  assert.equal(sameMinRes.durationMin, 360);
+  assert.equal(sameMinRes.selected.length, 10);
+
+  // Ultra-dense route (>36 trains in 30m) caps at maxTrips with contiguous edges
+  const denseItems = makeSeries(-60, 60, 0.5);
+  const denseAfter = selectCorridorBlockWindow({
+    items: denseItems,
+    targetMs: baseMs,
+    anchor: "after",
+    maxBars: 20,
+    maxTrips: 36,
+  });
+  assert.equal(denseAfter.selected.length, 36);
+  assert.equal(denseAfter.windowStartMs, baseMs);
+  assert.equal(
+    denseAfter.windowEndMs,
+    denseAfter.selected[denseAfter.selected.length - 1].depMs + 60_000,
+  );
+
+  // Contiguous stepping across peak -> off-peak -> peak has zero gaps and zero overlaps
+  const mixedItems = [
+    ...makeSeries(-180, 0, 3), // peak before
+    ...makeSeries(0, 180, 30), // off-peak after
+  ];
+  const step0 = selectCorridorBlockWindow({
+    items: mixedItems,
+    targetMs: baseMs,
+    anchor: "center",
+  });
+  const stepNext = selectCorridorBlockWindow({
+    items: mixedItems,
+    targetMs: step0.windowEndMs,
+    anchor: "after",
+  });
+  const stepPrev = selectCorridorBlockWindow({
+    items: mixedItems,
+    targetMs: step0.windowStartMs,
+    anchor: "before",
+  });
+  assert.equal(stepNext.windowStartMs, step0.windowEndMs);
+  assert.equal(stepPrev.windowEndMs, step0.windowStartMs);
+  const ids = new Set([
+    ...stepPrev.selected.map((x) => x.depMs),
+    ...step0.selected.map((x) => x.depMs),
+    ...stepNext.selected.map((x) => x.depMs),
+  ]);
+  assert.equal(
+    ids.size,
+    stepPrev.selected.length + step0.selected.length + stepNext.selected.length,
+  );
 });

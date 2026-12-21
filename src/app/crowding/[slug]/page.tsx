@@ -74,7 +74,7 @@ export default async function CorridorCrowdingPage({
       toQuery: toCode,
       date: date ?? null,
       atTime: at ?? null,
-      limit: 14,
+      windowMode: "block",
     }),
     routeSpecs.length > 0
       ? resolveLiveTripsBatch(routeSpecs)

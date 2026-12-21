@@ -117,7 +117,7 @@ export function CorridorLiveSkeleton() {
         ))}
       </div>
 
-      <div className="raily-skeleton-block h-10 w-full" />
+      <div className="raily-skeleton-block h-36 w-full" />
 
       <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
         {[0, 1, 2, 3, 4].map((i) => (
