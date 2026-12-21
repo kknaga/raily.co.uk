@@ -86,6 +86,12 @@
   --train-track-dark: #232a33;
   --train-border-light: #111111;
   --train-border-dark: #e5e7eb;
+  --train-fill-light: #4b5a6e;
+  --train-fill-dark: #8292a6;
+  --train-muted-border-light: #5c574f;
+  --train-muted-border-dark: #9e9b94;
+  --train-muted-fill-light: #7c8a9b;
+  --train-muted-fill-dark: #59697e;
   --train-typical-light: #d6d3cb;
   --train-typical-dark: #333b47;
   --train-typical-line-light: #525866;
@@ -121,6 +127,9 @@
   --train-empty: var(--train-empty-light);
   --train-track: var(--train-track-light);
   --train-border: var(--train-border-light);
+  --train-fill: var(--train-fill-light);
+  --train-muted-border: var(--train-muted-border-light);
+  --train-muted-fill: var(--train-muted-fill-light);
   --train-typical: var(--train-typical-light);
   --train-typical-line: var(--train-typical-line-light);
   --scrollbar-track: #edeae1;
@@ -157,6 +166,9 @@
     --train-empty: var(--train-empty-dark);
     --train-track: var(--train-track-dark);
     --train-border: var(--train-border-dark);
+    --train-fill: var(--train-fill-dark);
+    --train-muted-border: var(--train-muted-border-dark);
+    --train-muted-fill: var(--train-muted-fill-dark);
     --train-typical: var(--train-typical-dark);
     --train-typical-line: var(--train-typical-line-dark);
     --scrollbar-track: #171b21;
@@ -194,6 +206,9 @@
     --train-empty: light-dark(var(--train-empty-light), var(--train-empty-dark));
     --train-track: light-dark(var(--train-track-light), var(--train-track-dark));
     --train-border: light-dark(var(--train-border-light), var(--train-border-dark));
+    --train-fill: light-dark(var(--train-fill-light), var(--train-fill-dark));
+    --train-muted-border: light-dark(var(--train-muted-border-light), var(--train-muted-border-dark));
+    --train-muted-fill: light-dark(var(--train-muted-fill-light), var(--train-muted-fill-dark));
     --train-typical: light-dark(var(--train-typical-light), var(--train-typical-dark));
     --train-typical-line: light-dark(var(--train-typical-line-light), var(--train-typical-line-dark));
     --scrollbar-track: light-dark(#edeae1, #171b21);

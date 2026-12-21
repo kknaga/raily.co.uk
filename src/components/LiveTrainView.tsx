@@ -199,11 +199,11 @@ function EmptyCarriagesDiagram({
             return (
               <div key={`ecar-${c.coachNumber}-${idx}`} className="relative min-w-0">
                 <div
-                  className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${shapeClass} ${carHeight}`}
+                  className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--train-muted-border)] bg-[var(--bg-page)] ${shapeClass} ${carHeight}`}
                 />
                 {idx < coaches.length - 1 ? (
                   <span
-                    className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--border-control)]"
+                    className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--train-muted-border)]"
                     aria-hidden="true"
                   />
                 ) : null}
@@ -212,7 +212,7 @@ function EmptyCarriagesDiagram({
           })}
         </div>
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-muted-border)]/35"
           aria-hidden="true"
         />
       </div>
@@ -330,10 +330,10 @@ function MutedCarriagesDiagram({
                 title={`Coach ${c.coachNumber}: ${clamped}%${titleSuffix ? ` ${titleSuffix}` : ""}`}
               >
                 <div
-                  className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${shapeClass} ${carHeight}`}
+                  className={`relative flex w-full items-end overflow-hidden border-[1.5px] border-[var(--train-muted-border)] bg-[var(--bg-page)] ${shapeClass} ${carHeight}`}
                 >
                   <div
-                    className="w-full bg-[var(--text-muted)]/45 transition-[height] duration-200"
+                    className="w-full bg-[var(--train-muted-fill)] transition-[height] duration-200 forced-colors:bg-[GrayText]"
                     style={{
                       height:
                         clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
@@ -342,7 +342,7 @@ function MutedCarriagesDiagram({
                 </div>
                 {idx < coaches.length - 1 ? (
                   <span
-                    className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--border-control)]"
+                    className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--train-muted-border)]"
                     aria-hidden="true"
                   />
                 ) : null}
@@ -351,7 +351,7 @@ function MutedCarriagesDiagram({
           })}
         </div>
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-muted-border)]/35"
           aria-hidden="true"
         />
       </div>
@@ -439,7 +439,7 @@ function MutedWholeTrainBar({
             </span>
           ) : null}
         </div>
-        <div className="space-y-1.5 opacity-80">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
             <span>← Front</span>
             <span>Rear →</span>
@@ -453,17 +453,17 @@ function MutedWholeTrainBar({
             aria-label={ariaLabel}
           >
             <div
-              className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${carHeight}`}
+              className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--train-muted-border)] bg-[var(--bg-page)] ${carHeight}`}
             >
               <div
-                className="h-full bg-[var(--text-muted)]/45 transition-[width] duration-200"
+                className="h-full bg-[var(--train-muted-fill)] transition-[width] duration-200 forced-colors:bg-[GrayText]"
                 style={{
                   width: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
                 }}
               />
             </div>
             <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-muted-border)]/35"
               aria-hidden="true"
             />
           </div>
@@ -497,17 +497,17 @@ function MutedWholeTrainBar({
 
       <div className="relative pb-[3px]" role="img" aria-label={ariaLabel}>
         <div
-          className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${barHeight}`}
+          className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--train-muted-border)] bg-[var(--bg-page)] ${barHeight}`}
         >
           <div
-            className="h-full bg-[var(--text-muted)]/45 transition-[width] duration-200"
+            className="h-full bg-[var(--train-muted-fill)] transition-[width] duration-200 forced-colors:bg-[GrayText]"
             style={{
               width: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
             }}
           />
         </div>
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--train-muted-border)]/35"
           aria-hidden="true"
         />
       </div>

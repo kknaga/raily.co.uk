@@ -1,10 +1,10 @@
 import type { CoachCrowdingPoint } from "@/lib/queries/crowding";
 
 /**
- * Pure monochrome train/carriage capacity silhouette.
- * Carriage fills stay strictly black/white (`--train-ink`) to avoid the
- * "green = empty" traffic-light conflict; `--live-ink` is reserved for the
- * explicit live indicator dot/status text.
+ * Monochrome UK platform-screen train/carriage capacity silhouette.
+ * Carriage fills use `--train-fill` (slightly distinct cool steel-slate/silver)
+ * inside `--train-border` structure to avoid the "green = empty" traffic-light
+ * conflict; `--live-ink` is reserved for the explicit live indicator dot/status text.
  */
 export function TrainSilhouette({
   coaches,
@@ -26,7 +26,7 @@ export function TrainSilhouette({
   showDirection?: boolean;
 }) {
   const boxHeight = size === "sm" ? "h-8 sm:h-9" : "h-10 sm:h-11";
-  const fillBg = "bg-[var(--train-ink)]";
+  const fillBg = "bg-[var(--train-fill)] forced-colors:bg-[Highlight]";
   const pctText = "text-[var(--text-primary)]";
 
   if (isCancelled || (coaches.length === 0 && overallPct == null)) {
