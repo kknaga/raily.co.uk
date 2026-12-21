@@ -453,12 +453,12 @@ function MutedWholeTrainBar({
             aria-label={ariaLabel}
           >
             <div
-              className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--train-muted-border)] bg-[var(--bg-page)] ${carHeight}`}
+              className={`relative flex w-full items-end overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--train-muted-border)] bg-[var(--bg-page)] ${carHeight}`}
             >
               <div
-                className="h-full bg-[var(--train-muted-fill)] transition-[width] duration-200 forced-colors:bg-[GrayText]"
+                className="w-full bg-[var(--train-muted-fill)] transition-[height] duration-200 forced-colors:bg-[GrayText]"
                 style={{
-                  width: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
+                  height: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
                 }}
               />
             </div>
@@ -497,12 +497,12 @@ function MutedWholeTrainBar({
 
       <div className="relative pb-[3px]" role="img" aria-label={ariaLabel}>
         <div
-          className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--train-muted-border)] bg-[var(--bg-page)] ${barHeight}`}
+          className={`relative flex w-full items-end overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--train-muted-border)] bg-[var(--bg-page)] ${barHeight}`}
         >
           <div
-            className="h-full bg-[var(--train-muted-fill)] transition-[width] duration-200 forced-colors:bg-[GrayText]"
+            className="w-full bg-[var(--train-muted-fill)] transition-[height] duration-200 forced-colors:bg-[GrayText]"
             style={{
-              width: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
+              height: clamped === 0 ? "0%" : `${Math.max(4, clamped)}%`,
             }}
           />
         </div>
@@ -783,12 +783,12 @@ export function LiveTrainView({
             aria-label={`Whole train ${pct}% full, ${tone.label}`}
           >
             <div
-              className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[18px] rounded-bl-[4px] rounded-tr-[10px] rounded-br-[4px] border-[1.5px] border-[var(--train-border)] bg-[var(--bg-page)] ${barHeight}`}
+              className={`relative flex w-full items-end overflow-hidden rounded-tl-[18px] rounded-bl-[4px] rounded-tr-[10px] rounded-br-[4px] border-[1.5px] border-[var(--train-border)] bg-[var(--bg-page)] ${barHeight}`}
             >
               <div
-                className="h-full transition-[width] duration-300"
+                className="w-full transition-[height] duration-300"
                 style={{
-                  width: pct === 0 ? "0%" : `${Math.max(4, pct)}%`,
+                  height: pct === 0 ? "0%" : `${Math.max(4, pct)}%`,
                   backgroundColor: tone.barVar,
                 }}
               />

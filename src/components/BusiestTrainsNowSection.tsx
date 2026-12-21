@@ -120,11 +120,11 @@ function CompactTrainDiagram({ train }: { train: BusiestTrainItem }) {
       aria-label={`Whole train ${pct}% full, ${tone.label}`}
     >
       <div className="relative pb-[2px]">
-        <div className="flex h-7 w-full items-stretch overflow-hidden rounded-tl-[11px] rounded-bl-[2px] rounded-tr-[7px] rounded-br-[2px] border border-[var(--train-border)] bg-[var(--bg-page)]">
+        <div className="flex h-7 w-full items-end overflow-hidden rounded-tl-[11px] rounded-bl-[2px] rounded-tr-[7px] rounded-br-[2px] border border-[var(--train-border)] bg-[var(--bg-page)]">
           <div
-            className="h-full"
+            className="w-full"
             style={{
-              width: pct === 0 ? "0%" : `${Math.max(4, pct)}%`,
+              height: pct === 0 ? "0%" : `${Math.max(5, pct)}%`,
               backgroundColor: tone.barVar,
             }}
           />
