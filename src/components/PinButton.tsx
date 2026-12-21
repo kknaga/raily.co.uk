@@ -1,41 +1,76 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Star } from "lucide-react";
 import {
-  isRailItemSaved,
-  SAVED_CHANGE_EVENT,
+  getClientSavedStateSnapshot,
+  getServerSavedStateSnapshot,
+  savedItemKey,
+  subscribeSavedStore,
   toggleSavedRailItem,
   type SavedRailItem,
 } from "@/lib/saved-rail";
 
-export function PinButton({ item }: { item: SavedRailItem }) {
-  const [saved, setSaved] = useState(false);
+export function PinButton({
+  item,
+  showLabel = false,
+  size = "md",
+}: {
+  item: SavedRailItem;
+  showLabel?: boolean;
+  size?: "sm" | "md";
+}) {
+  const store = useSyncExternalStore(
+    subscribeSavedStore,
+    getClientSavedStateSnapshot,
+    getServerSavedStateSnapshot,
+  );
+  const itemKey = savedItemKey(item);
+  const saved =
+    store.mounted && store.saved.some((s) => savedItemKey(s) === itemKey);
 
-  useEffect(() => {
-    const sync = () => setSaved(isRailItemSaved(item));
-    sync();
-    window.addEventListener(SAVED_CHANGE_EVENT, sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener(SAVED_CHANGE_EVENT, sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, [item]);
+  const itemLabel =
+    item.kind === "station"
+      ? item.name
+      : `${item.fromName} to ${item.toName}`;
+  const kindWord = item.kind === "station" ? "station" : "route";
+  const textLabel = saved ? "Saved" : "Save";
+
+  const sizeClass =
+    size === "sm"
+      ? showLabel
+        ? "h-7 gap-1 px-2 text-[11px] font-medium"
+        : "h-7 w-7"
+      : showLabel
+        ? "min-h-10 gap-1.5 px-3 text-xs font-medium sm:min-h-8"
+        : "h-10 w-10 sm:h-8 sm:w-8";
 
   return (
     <button
       type="button"
       aria-pressed={saved}
-      aria-label={saved ? "Remove from saved lines" : "Save to home"}
-      title={saved ? "Saved" : "Save"}
-      onClick={() => setSaved(toggleSavedRailItem(item))}
-      className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:h-8 sm:w-8"
+      aria-label={
+        showLabel
+          ? `${textLabel} ${itemLabel} ${kindWord}`
+          : saved
+            ? `Remove ${itemLabel} ${kindWord} from saved`
+            : `Save ${itemLabel} ${kindWord} to home`
+      }
+      title={saved ? `Saved ${kindWord}` : `Save ${kindWord} to home`}
+      onClick={() => toggleSavedRailItem(item)}
+      className={`inline-flex cursor-pointer items-center justify-center rounded-[3px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${sizeClass} ${
+        saved
+          ? "border-[var(--train-ink)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
+      }`}
     >
       <Star
-        className={`h-4 w-4 ${saved ? "fill-current text-[var(--text-primary)]" : ""}`}
+        className={`${size === "sm" ? "h-3 w-3" : "h-4 w-4"} shrink-0 ${
+          saved ? "fill-current text-[var(--text-primary)]" : ""
+        }`}
         aria-hidden="true"
       />
+      {showLabel ? <span>{textLabel}</span> : null}
     </button>
   );
 }

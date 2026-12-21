@@ -1026,6 +1026,7 @@ export function LiveTripCard({
           {showSaveButton ? (
             <SaveTripButton
               compact
+              tripKey={trip.tripKey}
               trip={{
                 uid: trip.uid,
                 depTimeHm: trip.depTimeHm,

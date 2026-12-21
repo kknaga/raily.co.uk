@@ -5,6 +5,7 @@ import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorCrowdingHistory } from "@/components/CorridorCrowdingHistory";
 import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
+import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import {
   buildCorridorSlug,
@@ -127,6 +128,15 @@ export default async function CorridorHistoryPage({
             >
               <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             </Link>
+            <PinButton
+              item={{
+                kind: "journey",
+                fromCode: history.from.code,
+                fromName: history.from.name,
+                toCode: history.to.code,
+                toName: history.to.name,
+              }}
+            />
           </div>
         </div>
 

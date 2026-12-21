@@ -16,6 +16,7 @@ import {
 } from "./Badges";
 import { CadenceStrip } from "./CadenceStrip";
 import { OperatorLogo } from "./OperatorLogo";
+import { SaveTripButton } from "./SaveTripButton";
 import { SortableTable, type SortableColumn } from "./SortableTable";
 
 type JourneyFilter =
@@ -28,7 +29,9 @@ type JourneyFilter =
 
 export function JourneyServicesExplorer({
   services,
+  fromCode,
   fromName,
+  toCode,
   toName,
   initialFilter = "all",
   mode = "day",
@@ -38,7 +41,9 @@ export function JourneyServicesExplorer({
   cadence,
 }: {
   services: JourneyServiceRow[];
+  fromCode?: string;
   fromName: string;
+  toCode?: string;
   toName: string;
   initialFilter?: "all" | "claimable";
   mode?: "day" | "window";
@@ -149,29 +154,35 @@ export function JourneyServicesExplorer({
       sortable: true,
       mobileRole: "title",
       sortValue: (r) => `${r.serviceDate} ${r.scheduledDeparture ?? ""}`,
-      render: (r) => (
-        <div>
-          <Link
-            href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
-          >
-            {formatTimeHm(r.scheduledDeparture)}
-          </Link>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
-            <span>{r.serviceDate}</span>
-            {r.headcode ? <span className="font-mono">· {r.headcode}</span> : null}
-            {r.depPlatform ? (
-              <>
-                <span>·</span>
-                <PlatformTag
-                  platform={r.depPlatform}
-                  source={r.depPlatformSource}
-                />
-              </>
-            ) : null}
-          </p>
-        </div>
-      ),
+      render: (r) => {
+        const href =
+          fromCode && toCode
+            ? `/train/${encodeURIComponent(r.rid)}?from=${encodeURIComponent(fromCode)}&to=${encodeURIComponent(toCode)}`
+            : `/train/${encodeURIComponent(r.rid)}`;
+        return (
+          <div>
+            <Link
+              href={href}
+              className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
+            >
+              {formatTimeHm(r.scheduledDeparture)}
+            </Link>
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
+              <span>{r.serviceDate}</span>
+              {r.headcode ? <span className="font-mono">· {r.headcode}</span> : null}
+              {r.depPlatform ? (
+                <>
+                  <span>·</span>
+                  <PlatformTag
+                    platform={r.depPlatform}
+                    source={r.depPlatformSource}
+                  />
+                </>
+              ) : null}
+            </p>
+          </div>
+        );
+      },
     },
     {
       key: "arrival",
@@ -312,6 +323,40 @@ export function JourneyServicesExplorer({
         </div>
       ),
     },
+    ...(fromCode && toCode
+      ? [
+          {
+            key: "pin",
+            label: "Pin",
+            type: "text" as const,
+            align: "right" as const,
+            sortable: false,
+            mobileRole: "summary" as const,
+            render: (r: JourneyServiceRow) => {
+              const depHm = formatTimeHm(r.scheduledDeparture);
+              if (depHm === "-") return null;
+              return (
+                <SaveTripButton
+                  compact
+                  shortLabel
+                  trip={{
+                    uid: r.uid,
+                    depTimeHm: depHm,
+                    fromCode,
+                    fromName,
+                    toCode,
+                    toName,
+                    tocCode: r.tocCode,
+                    operatorShortName: r.operatorShortName,
+                    trainOriginName: r.trainOriginName,
+                    trainDestName: r.trainDestName,
+                  }}
+                />
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   const nextTrain = partition?.upcoming[0] ?? null;

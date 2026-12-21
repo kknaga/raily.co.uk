@@ -1,14 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  applyRailVisit,
+  computeFrecencyScore,
+  filterTripsForCorridor,
+  FRECENCY_HALF_LIFE_MS,
+  getUkTimeSlot,
   parseCommuteCookie,
+  parseFrecencyCookie,
   parseHomeCommuteCookie,
   parseTripsCookie,
+  rankHomeCorridors,
   rankHomeJourneys,
   rankHomeLines,
   savedItemKey,
   savedTripKey,
+  serializeFrecencyCookie,
   serializeTripsCookie,
+  VISIT_COOLDOWN_MS,
   type SavedRailItem,
   type VisitedRailEntry,
 } from "./saved-rail";
@@ -94,7 +103,7 @@ test("rankHomeLines prioritizes default favorite, other pinned, 3+ frequent visi
     { item: frequentVisitStation, visits: 4, lastVisitedAt: 200 },
   ];
 
-  const ranked = rankHomeLines([pinnedNonDefault, pinnedDefault], visited, 5);
+  const ranked = rankHomeLines([pinnedNonDefault, pinnedDefault], visited, 5, 1_000);
   assert.deepEqual(
     ranked.map((r) => ({
       key: savedItemKey(r.item),
@@ -181,6 +190,7 @@ test("rankHomeJourneys ignores stations, ranks default/pinned/frequent/recent jo
     [pinnedStation, pinnedNonDefault, pinnedDefault],
     visited,
     4,
+    1_000,
   );
   assert.deepEqual(
     ranked.map((j) => savedItemKey(j)),
@@ -191,6 +201,7 @@ test("rankHomeJourneys ignores stations, ranks default/pinned/frequent/recent jo
     [pinnedStation, pinnedNonDefault, pinnedDefault],
     visited,
     10,
+    1_000,
   );
   assert.deepEqual(
     rankedUnclipped.map((j) => savedItemKey(j)),
@@ -238,4 +249,234 @@ test("savedTripKey, serializeTripsCookie and parseTripsCookie round-trip cleanly
     { uid: "C67890", fromCode: "STL", toCode: "LST", depTimeHm: "08:15" },
   ]);
   assert.deepEqual(parseTripsCookie(null), []);
+});
+
+test("computeFrecencyScore applies half-life decay, legacy defaults, and UK time-of-day affinity", () => {
+  const morningUtc = Date.parse("2026-12-21T08:00:00Z"); // 08:00 GMT (slot 0)
+  const eveningUtc = Date.parse("2026-12-21T17:30:00Z"); // 17:30 GMT (slot 2)
+  assert.equal(getUkTimeSlot(morningUtc), 0);
+  assert.equal(getUkTimeSlot(eveningUtc), 2);
+
+  const activeFrequent: VisitedRailEntry = {
+    item: { kind: "journey", fromCode: "STL", fromName: "Southall", toCode: "LST", toName: "Liverpool Street" },
+    visits: 4,
+    lastVisitedAt: morningUtc - 2 * 60 * 60_000,
+    score: 4,
+  };
+  const staleFrequent: VisitedRailEntry = {
+    item: { kind: "journey", fromCode: "PAD", fromName: "Paddington", toCode: "RDG", toName: "Reading" },
+    visits: 4,
+    lastVisitedAt: morningUtc - 2 * FRECENCY_HALF_LIFE_MS, // 0.25x decay -> 1.0
+    score: 4,
+  };
+  const singleRecent: VisitedRailEntry = {
+    item: { kind: "journey", fromCode: "EUS", fromName: "Euston", toCode: "MAN", toName: "Manchester" },
+    visits: 1,
+    lastVisitedAt: morningUtc - 60_000,
+  };
+
+  const activeScore = computeFrecencyScore(activeFrequent, morningUtc);
+  const staleScore = computeFrecencyScore(staleFrequent, morningUtc);
+  const singleScore = computeFrecencyScore(singleRecent, morningUtc);
+  assert.ok(activeScore > staleScore, "active frequent should outrank stale frequent");
+  assert.ok(Math.abs(staleScore - 1.0) < 0.05, "2 half-lives should decay score 4 to ~1");
+  assert.ok(singleScore > 0.99 && singleScore <= 1.0, "legacy entry without score falls back to visits");
+
+  const outboundMorning: VisitedRailEntry = {
+    item: { kind: "journey", fromCode: "STL", fromName: "Southall", toCode: "LST", toName: "Liverpool Street" },
+    visits: 5,
+    lastVisitedAt: morningUtc - 3600_000,
+    score: 5,
+    slotCounts: [5, 0, 0, 0],
+  };
+  const returnEvening: VisitedRailEntry = {
+    item: { kind: "journey", fromCode: "LST", fromName: "Liverpool Street", toCode: "STL", toName: "Southall" },
+    visits: 5,
+    lastVisitedAt: morningUtc - 3600_000,
+    score: 5,
+    slotCounts: [0, 0, 5, 0],
+  };
+
+  assert.ok(
+    computeFrecencyScore(outboundMorning, morningUtc) >
+      computeFrecencyScore(returnEvening, morningUtc),
+    "outbound should lead in the morning",
+  );
+  assert.ok(
+    computeFrecencyScore(returnEvening, eveningUtc) >
+      computeFrecencyScore(outboundMorning, eveningUtc),
+    "return should lead in the evening",
+  );
+});
+
+test("applyRailVisit enforces 15-minute cooldown and balances journey/station pruning", () => {
+  const t0 = Date.parse("2026-12-21T08:00:00Z");
+  const journey: SavedRailItem = {
+    kind: "journey",
+    fromCode: "STL",
+    fromName: "Southall",
+    toCode: "LST",
+    toName: "London Liverpool Street",
+  };
+
+  let entries = applyRailVisit([], journey, t0);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].visits, 1);
+  assert.equal(entries[0].score, 1);
+  assert.deepEqual(entries[0].slotCounts, [1, 0, 0, 0]);
+
+  // Rapid Live <-> History <-> Train within 15 minutes should not inflate visits
+  entries = applyRailVisit(entries, journey, t0 + 2 * 60_000);
+  assert.equal(entries[0].visits, 1);
+  assert.equal(entries[0].lastVisitedAt, t0 + 2 * 60_000);
+  assert.equal(entries[0].lastCountedAt, t0);
+  assert.deepEqual(entries[0].slotCounts, [1, 0, 0, 0]);
+
+  // Visit after 15-minute cooldown counts again
+  entries = applyRailVisit(entries, journey, t0 + VISIT_COOLDOWN_MS + 1000);
+  assert.equal(entries[0].visits, 2);
+  assert.ok((entries[0].score ?? 0) > 1.9);
+  assert.deepEqual(entries[0].slotCounts, [2, 0, 0, 0]);
+
+  // 16 distinct station visits should never evict the journey
+  for (let i = 0; i < 16; i++) {
+    entries = applyRailVisit(
+      entries,
+      { kind: "station", code: `S${String(i).padStart(2, "0")}`, name: `Station ${i}` },
+      t0 + VISIT_COOLDOWN_MS + (i + 1) * 60_000,
+    );
+  }
+  const journeysLeft = entries.filter((e) => e.item.kind === "journey");
+  const stationsLeft = entries.filter((e) => e.item.kind === "station");
+  assert.equal(journeysLeft.length, 1);
+  assert.equal(stationsLeft.length, 12);
+});
+
+test("rankHomeCorridors orders saved, pinned_service, and frecency tiers without duplicates and respects time affinity", () => {
+  const morningUtc = Date.parse("2026-12-21T08:00:00Z");
+  const eveningUtc = Date.parse("2026-12-21T17:30:00Z");
+
+  const saved: SavedRailItem[] = [
+    {
+      kind: "journey",
+      fromCode: "PAD",
+      fromName: "London Paddington",
+      toCode: "RDG",
+      toName: "Reading",
+      isDefault: true,
+    },
+  ];
+  const savedTrips = [
+    { fromCode: "STL", fromName: "Southall", toCode: "LST", toName: "Liverpool Street", savedAt: morningUtc - 5000 },
+    { fromCode: "STL", fromName: "Southall", toCode: "LST", toName: "Liverpool Street", savedAt: morningUtc - 4000 },
+    { fromCode: "LST", fromName: "Liverpool Street", toCode: "STL", toName: "Southall", savedAt: morningUtc - 3000 },
+    { fromCode: "PAD", fromName: "London Paddington", toCode: "RDG", toName: "Reading", savedAt: morningUtc - 1000 },
+  ];
+  const visited: VisitedRailEntry[] = [
+    {
+      item: { kind: "journey", fromCode: "STL", fromName: "Southall", toCode: "LST", toName: "Liverpool Street" },
+      visits: 6,
+      lastVisitedAt: morningUtc - 3600_000,
+      score: 6,
+      slotCounts: [6, 0, 0, 0],
+    },
+    {
+      item: { kind: "journey", fromCode: "LST", fromName: "Liverpool Street", toCode: "STL", toName: "Southall" },
+      visits: 6,
+      lastVisitedAt: morningUtc - 3600_000,
+      score: 6,
+      slotCounts: [0, 0, 6, 0],
+    },
+    {
+      item: { kind: "journey", fromCode: "ECR", fromName: "East Croydon", toCode: "LBG", toName: "London Bridge" },
+      visits: 4,
+      lastVisitedAt: morningUtc - 3600_000,
+      score: 4,
+    },
+    {
+      item: { kind: "journey", fromCode: "BTN", fromName: "Brighton", toCode: "VIC", toName: "London Victoria" },
+      visits: 1,
+      lastVisitedAt: morningUtc - 1000,
+      score: 1,
+    },
+  ];
+
+  const morningRanked = rankHomeCorridors({ saved, savedTrips, visited, nowMs: morningUtc });
+  assert.deepEqual(
+    morningRanked.map((c) => ({ key: c.key, source: c.source, pinned: c.pinnedServiceCount })),
+    [
+      { key: "PAD:RDG", source: "saved", pinned: 1 },
+      { key: "STL:LST", source: "pinned_service", pinned: 2 },
+      { key: "LST:STL", source: "pinned_service", pinned: 1 },
+      { key: "ECR:LBG", source: "frecency", pinned: 0 },
+      { key: "BTN:VIC", source: "frecency", pinned: 0 },
+    ],
+  );
+
+  const eveningRanked = rankHomeCorridors({ saved, savedTrips, visited, nowMs: eveningUtc });
+  assert.equal(eveningRanked[1].key, "LST:STL");
+  assert.equal(eveningRanked[2].key, "STL:LST");
+
+  // Pure frecency when nothing is saved or pinned
+  const frecencyOnly = rankHomeCorridors({ saved: [], savedTrips: [], visited, nowMs: morningUtc });
+  assert.equal(frecencyOnly[0].key, "STL:LST");
+  assert.equal(frecencyOnly[0].source, "frecency");
+});
+
+test("serializeFrecencyCookie and parseFrecencyCookie round-trip, validate, deduplicate, and cap at 6", () => {
+  const nowMs = Date.parse("2026-12-21T08:00:00Z");
+  const saved: SavedRailItem[] = [
+    { kind: "journey", fromCode: "pad", fromName: "Paddington", toCode: "rdg", toName: "Reading", isDefault: true },
+    { kind: "station", code: "EUS", name: "Euston" },
+  ];
+  const visited: VisitedRailEntry[] = [
+    {
+      item: { kind: "journey", fromCode: "PAD", fromName: "Paddington", toCode: "RDG", toName: "Reading" },
+      visits: 3,
+      lastVisitedAt: nowMs - 10_000,
+      score: 3,
+      slotCounts: [2, 1, 0, 0],
+    },
+    ...Array.from({ length: 8 }, (_, idx): VisitedRailEntry => ({
+      item: {
+        kind: "journey",
+        fromCode: `A${idx}A`,
+        fromName: `From ${idx}`,
+        toCode: `B${idx}B`,
+        toName: `To ${idx}`,
+      },
+      visits: 10 - idx,
+      lastVisitedAt: nowMs - idx * 60_000,
+      score: 10 - idx,
+      slotCounts: [1, 0, 1, 0],
+    })),
+  ];
+
+  const serialized = serializeFrecencyCookie(saved, visited, nowMs);
+  const parsed = parseFrecencyCookie(encodeURIComponent(serialized) + ",bad,XXX:XXX|0|1|1.00|100|0-0-0-0,PAD:RDG|0|1|1.00|100|0-0-0-0");
+  assert.equal(parsed.length, 6);
+  assert.equal(parsed[0].fromCode, "PAD");
+  assert.equal(parsed[0].toCode, "RDG");
+  assert.equal(parsed[0].flags, 2);
+  assert.equal(parsed[0].visits, 3);
+  assert.deepEqual(parsed[0].slotCounts, [2, 1, 0, 0]);
+  assert.equal(parsed[1].fromCode, "A0A");
+  assert.equal(parsed[1].flags, 0);
+  assert.deepEqual(parseFrecencyCookie(null), []);
+});
+
+test("filterTripsForCorridor filters case-insensitively and preserves direction", () => {
+  const trips = [
+    { fromCode: "stl", toCode: "lst", id: 1 },
+    { fromCode: "LST", toCode: "STL", id: 2 },
+    { fromCode: "STL ", toCode: " lst", id: 3 },
+  ];
+  assert.deepEqual(
+    filterTripsForCorridor(trips, "STL", "LST").map((t) => t.id),
+    [1, 3],
+  );
+  assert.deepEqual(
+    filterTripsForCorridor(trips, "lst", "stl").map((t) => t.id),
+    [2],
+  );
 });

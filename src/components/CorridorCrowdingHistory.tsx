@@ -460,7 +460,7 @@ export function CorridorCrowdingHistory({
                     </span>
                     <SaveTripButton
                       compact
-                      label="Save"
+                      shortLabel
                       trip={{
                         uid: t.uid,
                         depTimeHm: t.depTimeHm,

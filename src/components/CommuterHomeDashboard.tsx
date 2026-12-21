@@ -11,7 +11,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeftRight, Plus } from "lucide-react";
+import { ArrowLeftRight, Pin, Plus, Star, X } from "lucide-react";
 import type {
   CorridorLiveTripsResult,
   LiveTripSnapshot,
@@ -24,15 +24,19 @@ import {
 } from "@/lib/rail/city-catalog";
 import {
   buildCorridorSlug,
-  rankHomeJourneys,
-  readSavedRailItems,
-  readSavedTrips,
-  readVisitedRailItems,
+  filterTripsForCorridor,
+  getClientSavedStateSnapshot,
+  getServerSavedStateSnapshot,
+  rankHomeCorridors,
+  rankHomeLines,
+  removeVisitedRailItem,
   saveAndSetDefaultJourney,
-  SAVED_CHANGE_EVENT,
   savedItemKey,
   savedTripKey,
   serializeTripsCookie,
+  subscribeSavedStore,
+  syncHomeCookies,
+  type HomeCorridorEntry,
   type SavedRailItem,
   type SavedTrip,
   type SavedTripSpec,
@@ -42,6 +46,7 @@ import { resolveFirstStationMatch } from "./HomeFinderHero";
 import { LiveRefreshButton } from "./LiveRefreshButton";
 import { LiveTripCard } from "./LiveTrainView";
 import { startNavigationProgress } from "./NavigationProgress";
+import { PinButton } from "./PinButton";
 import { RailyLogo } from "./RailyLogo";
 import { StationCombobox, type StationOption } from "./StationCombobox";
 import { useLiveStream } from "./useLiveStream";
@@ -143,56 +148,6 @@ function sortSavedTrips(
   });
 }
 
-function subscribeSavedStore(cb: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(SAVED_CHANGE_EVENT, cb);
-  window.addEventListener("storage", cb);
-  return () => {
-    window.removeEventListener(SAVED_CHANGE_EVENT, cb);
-    window.removeEventListener("storage", cb);
-  };
-}
-
-let cachedClientSnapshotRaw = "";
-let cachedClientSnapshot: {
-  mounted: boolean;
-  trips: SavedTrip[];
-  legacy: SavedRailItem[];
-  visited: VisitedRailEntry[];
-  recent: StationOption[];
-} = {
-  mounted: false,
-  trips: [],
-  legacy: [],
-  visited: [],
-  recent: [],
-};
-
-const SERVER_SNAPSHOT = cachedClientSnapshot;
-
-function getClientSavedSnapshot() {
-  if (typeof window === "undefined") return SERVER_SNAPSHOT;
-  const trips = readSavedTrips();
-  const legacy = readSavedRailItems();
-  const visited = readVisitedRailItems();
-  const rawKey = `${JSON.stringify(trips)}|${JSON.stringify(legacy)}|${JSON.stringify(visited)}`;
-  if (rawKey !== cachedClientSnapshotRaw || !cachedClientSnapshot.mounted) {
-    cachedClientSnapshotRaw = rawKey;
-    cachedClientSnapshot = {
-      mounted: true,
-      trips,
-      legacy,
-      visited,
-      recent: deriveRecentStations(trips, legacy, visited),
-    };
-  }
-  return cachedClientSnapshot;
-}
-
-function getServerSavedSnapshot() {
-  return SERVER_SNAPSHOT;
-}
-
 interface HomeCorridorOption {
   key: string;
   fromCode: string;
@@ -201,108 +156,21 @@ interface HomeCorridorOption {
   toName: string;
 }
 
-function buildSavedCorridors({
-  mounted,
-  savedTrips,
-  initialSpecs,
-  legacySaved,
-  visitedItems,
-  initialCorridor,
-}: {
-  mounted: boolean;
-  savedTrips: SavedTrip[];
-  initialSpecs: SavedTripSpec[];
-  legacySaved: SavedRailItem[];
-  visitedItems: VisitedRailEntry[];
-  initialCorridor: CorridorLiveTripsResult | null;
-}): HomeCorridorOption[] {
-  const seen = new Set<string>();
-  const out: HomeCorridorOption[] = [];
-
-  const resolveInitialName = (code: string): string => {
-    const upper = code.trim().toUpperCase();
-    if (initialCorridor) {
-      if (initialCorridor.from.code.toUpperCase() === upper) {
-        return initialCorridor.from.name;
-      }
-      if (initialCorridor.to.code.toUpperCase() === upper) {
-        return initialCorridor.to.name;
-      }
-    }
-    return upper;
-  };
-
-  const push = (
-    fromCode: string,
-    fromName: string,
-    toCode: string,
-    toName: string,
-  ) => {
-    const fc = fromCode.trim().toUpperCase();
-    const tc = toCode.trim().toUpperCase();
-    if (!fc || !tc || fc === tc) return;
-    const key = `${fc}:${tc}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push({
-      key,
-      fromCode: fc,
-      fromName: fromName.trim() || fc,
-      toCode: tc,
-      toName: toName.trim() || tc,
-    });
-  };
-
-  if (mounted) {
-    for (const t of savedTrips) {
-      push(t.fromCode, t.fromName, t.toCode, t.toName);
-    }
-  } else {
-    for (const s of initialSpecs) {
-      push(
-        s.fromCode,
-        resolveInitialName(s.fromCode),
-        s.toCode,
-        resolveInitialName(s.toCode),
-      );
-    }
-  }
-
-  if (mounted) {
-    for (const j of rankHomeJourneys(legacySaved, visitedItems, 4)) {
-      push(j.fromCode, j.fromName, j.toCode, j.toName);
-    }
-  } else {
-    for (const item of legacySaved) {
-      if (item.kind === "journey") {
-        push(item.fromCode, item.fromName, item.toCode, item.toName);
-      }
-    }
-  }
-
-  if (out.length === 0 && initialCorridor) {
-    push(
-      initialCorridor.from.code,
-      initialCorridor.from.name,
-      initialCorridor.to.code,
-      initialCorridor.to.name,
-    );
-  }
-
-  return out.slice(0, 4);
-}
-
 export function CommuterHomeDashboard({
   initialSpecs,
   initialTrips,
   initialHash,
   initialCorridor,
+  initialCorridors = [],
+  initialNowMs,
   initialCityId = ALL_UK_CITY_ID,
 }: {
   initialSpecs: SavedTripSpec[];
   initialTrips: LiveTripSnapshot[];
   initialHash: string;
   initialCorridor: CorridorLiveTripsResult | null;
+  initialCorridors?: HomeCorridorEntry[];
+  initialNowMs?: number;
   initialCityId?: string;
 }) {
   const router = useRouter();
@@ -340,7 +208,7 @@ export function CommuterHomeDashboard({
     null,
   );
   const [addingRoute, setAddingRoute] = useState(false);
-  const [mountTimeMs] = useState(() => Date.now());
+  const [mountTimeMs] = useState(() => initialNowMs ?? Date.now());
   const [selectedCorridorKey, setSelectedCorridorKey] = useState<string | null>(
     null,
   );
@@ -349,20 +217,34 @@ export function CommuterHomeDashboard({
 
   useEffect(() => {
     fromInputRef.current?.focus({ preventScroll: true });
+    // Backfill raily_frecency cookie for returning visitors with existing localStorage visits
+    syncHomeCookies();
   }, []);
 
   const store = useSyncExternalStore(
     subscribeSavedStore,
-    getClientSavedSnapshot,
-    getServerSavedSnapshot,
+    getClientSavedStateSnapshot,
+    getServerSavedStateSnapshot,
   );
   const {
     mounted,
     trips: savedTrips,
-    legacy: legacySaved,
+    saved: savedItems,
     visited: visitedItems,
-    recent: recentStations,
   } = store;
+
+  const recentStations = useMemo(
+    () => deriveRecentStations(savedTrips, savedItems, visitedItems),
+    [savedItems, savedTrips, visitedItems],
+  );
+
+  const recentStationsEmptyState = useMemo(
+    () =>
+      rankHomeLines(savedItems, visitedItems, 6, mountTimeMs).filter(
+        (entry) => entry.item.kind === "station",
+      ),
+    [mountTimeMs, savedItems, visitedItems],
+  );
 
   const comboboxStations = useMemo<StationOption[]>(() => {
     if (!activeCity) return recentStations;
@@ -402,33 +284,57 @@ export function CommuterHomeDashboard({
     null,
   );
 
-  const savedCorridors = useMemo(
-    () =>
-      buildSavedCorridors({
-        mounted,
+  const homeCorridors = useMemo<HomeCorridorEntry[]>(() => {
+    if (mounted) {
+      return rankHomeCorridors({
+        saved: savedItems,
         savedTrips,
-        initialSpecs,
-        legacySaved,
-        visitedItems,
-        initialCorridor,
-      }),
-    [
-      initialCorridor,
-      initialSpecs,
-      legacySaved,
-      mounted,
-      savedTrips,
-      visitedItems,
-    ],
-  );
+        visited: visitedItems,
+        maxCorridors: 6,
+        nowMs: mountTimeMs,
+      });
+    }
+    if (initialCorridors.length > 0) {
+      return initialCorridors;
+    }
+    if (initialCorridor) {
+      const fc = initialCorridor.from.code.trim().toUpperCase();
+      const tc = initialCorridor.to.code.trim().toUpperCase();
+      return [
+        {
+          key: `${fc}:${tc}`,
+          fromCode: fc,
+          fromName: initialCorridor.from.name,
+          toCode: tc,
+          toName: initialCorridor.to.name,
+          source: "frecency",
+          isSaved: false,
+          isDefault: false,
+          pinnedServiceCount: 0,
+          visits: 1,
+          frecencyScore: 1,
+          lastVisitedAt: mountTimeMs,
+        },
+      ];
+    }
+    return [];
+  }, [
+    initialCorridor,
+    initialCorridors,
+    mountTimeMs,
+    mounted,
+    savedItems,
+    savedTrips,
+    visitedItems,
+  ]);
 
   const baseCorridor = useMemo(() => {
-    if (savedCorridors.length === 0) return null;
+    if (homeCorridors.length === 0) return null;
     return (
-      savedCorridors.find((c) => c.key === selectedCorridorKey) ??
-      savedCorridors[0]
+      homeCorridors.find((c) => c.key === selectedCorridorKey) ??
+      homeCorridors[0]
     );
-  }, [savedCorridors, selectedCorridorKey]);
+  }, [homeCorridors, selectedCorridorKey]);
 
   const activeCorridorTarget = useMemo<HomeCorridorOption | null>(() => {
     if (!baseCorridor) return null;
@@ -543,23 +449,20 @@ export function CommuterHomeDashboard({
     return hydratedCorridor;
   }, [activeCorridorKey, hydratedCorridor, liveCorridorPayload.corridor]);
 
-  const visibleCorridorTrips = useMemo(() => {
-    const trips = activeCorridor?.trips ?? [];
-    return trips.slice(0, showAllCorridor ? 6 : 3);
-  }, [activeCorridor, showAllCorridor]);
-
-  const visibleCorridorTripKeys = useMemo(
-    () => new Set(visibleCorridorTrips.map((t) => t.tripKey)),
-    [visibleCorridorTrips],
+  const corridorTrips = useMemo(
+    () => activeCorridor?.trips ?? [],
+    [activeCorridor],
   );
-  const visibleCorridorRids = useMemo(
+  const allCorridorTripKeys = useMemo(
+    () => new Set(corridorTrips.map((t) => t.tripKey)),
+    [corridorTrips],
+  );
+  const allCorridorRids = useMemo(
     () =>
       new Set(
-        visibleCorridorTrips
-          .map((t) => t.rid)
-          .filter((r): r is string => Boolean(r)),
+        corridorTrips.map((t) => t.rid).filter((r): r is string => Boolean(r)),
       ),
-    [visibleCorridorTrips],
+    [corridorTrips],
   );
 
   const activeSpecs: SavedTripSpec[] = useMemo(() => {
@@ -630,10 +533,10 @@ export function CommuterHomeDashboard({
     () =>
       hydratedTrips.filter(
         (t) =>
-          !visibleCorridorTripKeys.has(t.tripKey) &&
-          !(t.rid && visibleCorridorRids.has(t.rid)),
+          !allCorridorTripKeys.has(t.tripKey) &&
+          !(t.rid && allCorridorRids.has(t.rid)),
       ),
-    [hydratedTrips, visibleCorridorRids, visibleCorridorTripKeys],
+    [allCorridorRids, allCorridorTripKeys, hydratedTrips],
   );
 
   const streamInitialData = useMemo(
@@ -673,14 +576,90 @@ export function CommuterHomeDashboard({
     return sortSavedTrips(raw);
   }, [hydratedTrips, livePayload.trips, mounted, savedTrips]);
 
-  const remainingSavedTrips = useMemo(
+  const activeRoutePinnedTrips = useMemo(() => {
+    if (!activeCorridorTarget) return [];
+    const matching = filterTripsForCorridor(
+      displayedTrips.map((t) => ({
+        trip: t,
+        fromCode: t.from.code,
+        toCode: t.to.code,
+      })),
+      activeCorridorTarget.fromCode,
+      activeCorridorTarget.toCode,
+    ).map((entry) => entry.trip);
+
+    return sortSavedTrips(
+      matching.map((t) => {
+        const liveHit =
+          corridorTrips.find((c) => c.tripKey === t.tripKey) ??
+          (t.rid ? corridorTrips.find((c) => c.rid === t.rid) : undefined) ??
+          corridorTrips.find(
+            (c) =>
+              c.uid.trim().toUpperCase() === t.uid.trim().toUpperCase() &&
+              c.depTimeHm.trim() === t.depTimeHm.trim(),
+          );
+        if (!liveHit) return t;
+        return liveHit.tripKey === t.tripKey
+          ? liveHit
+          : { ...liveHit, tripKey: t.tripKey };
+      }),
+    );
+  }, [activeCorridorTarget, corridorTrips, displayedTrips]);
+
+  const activeRoutePinnedKeys = useMemo(
+    () => new Set(activeRoutePinnedTrips.map((t) => t.tripKey)),
+    [activeRoutePinnedTrips],
+  );
+  const activeRoutePinnedRids = useMemo(
+    () =>
+      new Set(
+        activeRoutePinnedTrips
+          .map((t) => t.rid)
+          .filter((r): r is string => Boolean(r)),
+      ),
+    [activeRoutePinnedTrips],
+  );
+  const activeRoutePinnedUidHm = useMemo(
+    () =>
+      new Set(
+        activeRoutePinnedTrips.map(
+          (t) => `${t.uid.trim().toUpperCase()}|${t.depTimeHm.trim()}`,
+        ),
+      ),
+    [activeRoutePinnedTrips],
+  );
+
+  const regularCorridorTrips = useMemo(() => {
+    if (activeRoutePinnedTrips.length === 0) return corridorTrips;
+    return corridorTrips.filter(
+      (t) =>
+        !activeRoutePinnedKeys.has(t.tripKey) &&
+        !(t.rid && activeRoutePinnedRids.has(t.rid)) &&
+        !activeRoutePinnedUidHm.has(
+          `${t.uid.trim().toUpperCase()}|${t.depTimeHm.trim()}`,
+        ),
+    );
+  }, [
+    activeRoutePinnedKeys,
+    activeRoutePinnedRids,
+    activeRoutePinnedTrips.length,
+    activeRoutePinnedUidHm,
+    corridorTrips,
+  ]);
+
+  const visibleCorridorTrips = useMemo(
+    () => regularCorridorTrips.slice(0, showAllCorridor ? 6 : 3),
+    [regularCorridorTrips, showAllCorridor],
+  );
+
+  const otherRoutePinnedTrips = useMemo(
     () =>
       displayedTrips.filter(
         (t) =>
-          !visibleCorridorTripKeys.has(t.tripKey) &&
-          !(t.rid && visibleCorridorRids.has(t.rid)),
+          !activeRoutePinnedKeys.has(t.tripKey) &&
+          !(t.rid && activeRoutePinnedRids.has(t.rid)),
       ),
-    [displayedTrips, visibleCorridorRids, visibleCorridorTripKeys],
+    [activeRoutePinnedKeys, activeRoutePinnedRids, displayedTrips],
   );
 
   const nowMs = Math.max(corridorNowMs, tripsNowMs);
@@ -910,17 +889,49 @@ export function CommuterHomeDashboard({
     displayedTrips.length > 0 ||
     activeSpecs.length > 0;
 
+  const activeDisplayFromName =
+    activeCorridor?.from.name ?? activeCorridorTarget?.fromName ?? "";
+  const activeDisplayToName =
+    activeCorridor?.to.name ?? activeCorridorTarget?.toName ?? "";
   const activeCorridorSlug = activeCorridorTarget
-    ? buildCorridorSlug(
-        activeCorridor?.from.name ?? activeCorridorTarget.fromName,
-        activeCorridor?.to.name ?? activeCorridorTarget.toName,
-      )
+    ? buildCorridorSlug(activeDisplayFromName, activeDisplayToName)
     : null;
   const activeCorridorTitle = activeCorridorTarget
-    ? `${activeCorridor?.from.name ?? activeCorridorTarget.fromName} → ${activeCorridor?.to.name ?? activeCorridorTarget.toName}`
+    ? `${activeDisplayFromName} → ${activeDisplayToName}`
     : null;
-  const totalCorridorTrips = activeCorridor?.trips.length ?? 0;
+  const totalCorridorTrips = regularCorridorTrips.length;
   const expandedCorridorCount = Math.min(6, totalCorridorTrips);
+
+  const activeIsSaved = activeCorridorTarget
+    ? mounted
+      ? savedItems.some(
+          (i) =>
+            i.kind === "journey" &&
+            i.fromCode.trim().toUpperCase() ===
+              activeCorridorTarget.fromCode.toUpperCase() &&
+            i.toCode.trim().toUpperCase() ===
+              activeCorridorTarget.toCode.toUpperCase(),
+        )
+      : Boolean(!reversed && baseCorridor?.isSaved)
+    : false;
+  const activePinnedCount = activeCorridorTarget
+    ? mounted
+      ? filterTripsForCorridor(
+          savedTrips,
+          activeCorridorTarget.fromCode,
+          activeCorridorTarget.toCode,
+        ).length
+      : !reversed
+        ? (baseCorridor?.pinnedServiceCount ?? 0)
+        : 0
+    : 0;
+  const activeVisits =
+    !reversed && baseCorridor ? baseCorridor.visits : 0;
+  const activeIsFrecencyOnly =
+    Boolean(activeCorridorTarget) &&
+    !reversed &&
+    !activeIsSaved &&
+    activePinnedCount === 0;
 
   return (
     <div className="space-y-10">
@@ -1035,32 +1046,78 @@ export function CommuterHomeDashboard({
         >
           {activeCorridorTarget && activeCorridorSlug && activeCorridorTitle ? (
             <div className="space-y-3">
-              {savedCorridors.length > 1 ? (
+              {homeCorridors.length > 1 ? (
                 <div
                   className="flex flex-wrap items-center gap-1.5"
                   role="group"
-                  aria-label="Your corridors"
+                  aria-label="Your routes"
                 >
-                  {savedCorridors.map((c) => {
+                  {homeCorridors.map((c) => {
                     const isSelected = baseCorridor?.key === c.key;
+                    const canDismiss = c.source === "frecency";
                     return (
-                      <button
+                      <div
                         key={c.key}
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => {
-                          setSelectedCorridorKey(c.key);
-                          setReversed(false);
-                          setShowAllCorridor(false);
-                        }}
-                        className={`inline-flex h-8 cursor-pointer items-center rounded-[3px] border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
+                        className={`inline-flex items-center overflow-hidden rounded-[3px] border transition-colors ${
                           isSelected
                             ? "border-[var(--train-ink)] bg-[var(--train-ink)] text-[var(--bg-page)]"
                             : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
                         }`}
                       >
-                        {c.fromName} → {c.toName}
-                      </button>
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setSelectedCorridorKey(c.key);
+                            setReversed(false);
+                            setShowAllCorridor(false);
+                          }}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1.5 px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
+                        >
+                          {c.isSaved ? (
+                            <Star
+                              className="h-3 w-3 shrink-0 fill-current"
+                              aria-hidden="true"
+                            />
+                          ) : c.pinnedServiceCount > 0 ? (
+                            <Pin
+                              className="h-3 w-3 shrink-0 fill-current"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                          <span>
+                            {c.fromName} → {c.toName}
+                          </span>
+                        </button>
+                        {canDismiss ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              removeVisitedRailItem({
+                                kind: "journey",
+                                fromCode: c.fromCode,
+                                fromName: c.fromName,
+                                toCode: c.toCode,
+                                toName: c.toName,
+                              });
+                              if (isSelected) {
+                                setSelectedCorridorKey(null);
+                                setReversed(false);
+                                setShowAllCorridor(false);
+                              }
+                            }}
+                            aria-label={`Remove ${c.fromName} to ${c.toName} from recent routes`}
+                            title="Remove from home"
+                            className={`inline-flex h-8 w-7 cursor-pointer items-center justify-center border-l transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
+                              isSelected
+                                ? "border-[var(--bg-page)]/25 hover:bg-[var(--bg-page)]/15"
+                                : "border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                            }`}
+                          >
+                            <X className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
                     );
                   })}
                 </div>
@@ -1076,6 +1133,11 @@ export function CommuterHomeDashboard({
                       {activeCorridorTitle}
                     </Link>
                   </h2>
+                  {activeIsFrecencyOnly ? (
+                    <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                      {activeVisits >= 2 ? "Frequent" : "Recent"}
+                    </span>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => {
@@ -1094,6 +1156,39 @@ export function CommuterHomeDashboard({
                     <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
                     <span>Reverse</span>
                   </button>
+                  <PinButton
+                    size="sm"
+                    showLabel
+                    item={{
+                      kind: "journey",
+                      fromCode: activeCorridorTarget.fromCode,
+                      fromName: activeDisplayFromName,
+                      toCode: activeCorridorTarget.toCode,
+                      toName: activeDisplayToName,
+                    }}
+                  />
+                  {activeIsFrecencyOnly && homeCorridors.length === 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeVisitedRailItem({
+                          kind: "journey",
+                          fromCode: activeCorridorTarget.fromCode,
+                          fromName: activeDisplayFromName,
+                          toCode: activeCorridorTarget.toCode,
+                          toName: activeDisplayToName,
+                        });
+                        setSelectedCorridorKey(null);
+                        setReversed(false);
+                        setShowAllCorridor(false);
+                      }}
+                      aria-label={`Remove ${activeDisplayFromName} to ${activeDisplayToName} from recent routes`}
+                      title="Remove from home"
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  ) : null}
                 </div>
 
                 <div className="flex items-center gap-3 font-mono text-[11px] text-[var(--text-muted)]">
@@ -1107,12 +1202,41 @@ export function CommuterHomeDashboard({
                 </div>
               </div>
 
+              {activeRoutePinnedTrips.length > 0 ? (
+                <div className="space-y-1.5 border-l-2 border-l-[var(--train-ink)] pl-3">
+                  <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>
+                      {activeRoutePinnedTrips.length === 1
+                        ? "Pinned service"
+                        : "Pinned services"}
+                    </span>
+                  </p>
+                  <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                    {activeRoutePinnedTrips.map((trip) => (
+                      <LiveTripCard
+                        key={trip.tripKey}
+                        trip={trip}
+                        nowMs={nowMs}
+                        showRouteTitle={false}
+                        compact
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               {corridorLoading && visibleCorridorTrips.length === 0 ? (
                 <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">
                   Loading live trains around now…
                 </p>
               ) : visibleCorridorTrips.length > 0 ? (
-                <div className="space-y-1">
+                <div className="space-y-1.5">
+                  {activeRoutePinnedTrips.length > 0 ? (
+                    <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                      Upcoming
+                    </p>
+                  ) : null}
                   <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
                     {visibleCorridorTrips.map((trip) => (
                       <LiveTripCard
@@ -1140,7 +1264,9 @@ export function CommuterHomeDashboard({
                 </div>
               ) : (
                 <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">
-                  No departures found in the next few hours.{" "}
+                  {activeRoutePinnedTrips.length > 0
+                    ? "No other departures found in the next few hours. "
+                    : "No departures found in the next few hours. "}
                   <Link
                     href={`/crowding/${encodeURIComponent(activeCorridorSlug)}`}
                     className="font-medium text-[var(--text-primary)] underline"
@@ -1152,11 +1278,13 @@ export function CommuterHomeDashboard({
             </div>
           ) : null}
 
-          {remainingSavedTrips.length > 0 ? (
+          {otherRoutePinnedTrips.length > 0 ? (
             <div className="space-y-2 border-t border-[var(--border-subtle)] pt-5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-                  Your saved departures
+                  {activeCorridorTarget
+                    ? "Pinned on other routes"
+                    : "Your pinned services"}
                 </h3>
                 {!activeCorridorTarget ? (
                   <div className="font-mono text-[11px] text-[var(--text-muted)]">
@@ -1165,11 +1293,12 @@ export function CommuterHomeDashboard({
                 ) : null}
               </div>
               <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                {remainingSavedTrips.map((trip) => (
+                {otherRoutePinnedTrips.map((trip) => (
                   <LiveTripCard
                     key={trip.tripKey}
                     trip={trip}
                     nowMs={nowMs}
+                    showRouteTitle
                     compact
                   />
                 ))}
@@ -1396,35 +1525,31 @@ export function CommuterHomeDashboard({
                 </h3>
                 <p className="text-xs leading-relaxed text-[var(--text-muted)]">
                   Routes you check regularly appear here automatically, along
-                  with any route you add or daily departure you save — stored
-                  only in this browser.
+                  with any route you save or exact service you pin — stored only
+                  in this browser.
                 </p>
               </li>
             </ol>
           </div>
 
-          {legacySaved.length > 0 ? (
+          {recentStationsEmptyState.length > 0 ? (
             <div className="space-y-2">
               <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                Your saved routes &amp; stations
+                Recent stations
               </p>
               <div className="flex flex-wrap gap-2">
-                {legacySaved.map((item) => {
-                  const href =
-                    item.kind === "journey"
-                      ? `/crowding/${buildCorridorSlug(item.fromName, item.toName)}`
-                      : `/station/${encodeURIComponent(item.code)}`;
-                  const label =
-                    item.kind === "journey"
-                      ? `${item.fromName} → ${item.toName}`
-                      : item.name;
+                {recentStationsEmptyState.map(({ item }) => {
+                  if (item.kind !== "station") return null;
                   return (
                     <Link
                       key={savedItemKey(item)}
-                      href={href}
-                      className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                      href={`/station/${encodeURIComponent(item.code)}`}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
                     >
-                      {label}
+                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                        {item.code}
+                      </span>
+                      <span>{item.name}</span>
                     </Link>
                   );
                 })}

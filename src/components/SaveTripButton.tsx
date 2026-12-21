@@ -1,66 +1,78 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Bookmark } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { Pin } from "lucide-react";
 import {
-  isTripSaved,
-  SAVED_CHANGE_EVENT,
+  getClientSavedStateSnapshot,
+  getServerSavedStateSnapshot,
+  savedTripKey,
+  subscribeSavedStore,
   toggleSavedTrip,
   type SavedTrip,
 } from "@/lib/saved-rail";
 
 export function SaveTripButton({
   trip,
+  tripKey,
   compact = false,
+  shortLabel = false,
   label,
 }: {
   trip: Omit<SavedTrip, "id" | "savedAt">;
+  tripKey?: string;
   compact?: boolean;
+  shortLabel?: boolean;
   label?: string;
 }) {
-  const [saved, setSaved] = useState(false);
+  const store = useSyncExternalStore(
+    subscribeSavedStore,
+    getClientSavedStateSnapshot,
+    getServerSavedStateSnapshot,
+  );
+  const targetKey = savedTripKey(trip);
+  const pinned =
+    store.mounted &&
+    store.trips.some((t) => {
+      const candidateKey = savedTripKey(t);
+      return (
+        candidateKey === targetKey ||
+        Boolean(tripKey && candidateKey === tripKey)
+      );
+    });
 
-  useEffect(() => {
-    const sync = () => setSaved(isTripSaved(trip));
-    sync();
-    window.addEventListener(SAVED_CHANGE_EVENT, sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener(SAVED_CHANGE_EVENT, sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, [trip]);
-
-  const textLabel = label ?? (saved ? "Saved" : `Save ${trip.depTimeHm}`);
+  const unpinnedText = label ?? (shortLabel ? "Pin" : `Pin ${trip.depTimeHm}`);
+  const textLabel = pinned ? "Pinned" : unpinnedText;
 
   return (
     <button
       type="button"
-      aria-pressed={saved}
+      aria-pressed={pinned}
       aria-label={
-        saved
-          ? `Remove ${trip.depTimeHm} ${trip.fromName} to ${trip.toName} from saved trips`
-          : `Save ${trip.depTimeHm} ${trip.fromName} to ${trip.toName} for live updates`
+        pinned
+          ? `Pinned ${trip.depTimeHm} ${trip.fromName} to ${trip.toName} service, click to unpin`
+          : `${unpinnedText} ${trip.fromName} to ${trip.toName} service`
       }
-      title={saved ? "Saved on home" : "Save trip to home"}
+      title={pinned ? "Pinned to route and home" : "Pin service to route and home"}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        setSaved(toggleSavedTrip(trip));
+        toggleSavedTrip({ ...trip, tripKey });
       }}
       className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[3px] border text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
-        compact ? "h-8 px-2.5" : "min-h-9 px-3 sm:min-h-8"
+        compact ? "min-h-9 px-2.5 sm:min-h-8" : "min-h-9 px-3 sm:min-h-8"
       } ${
-        saved
+        pinned
           ? "border-[var(--train-ink)] bg-[var(--train-ink)] text-[var(--bg-page)]"
           : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--train-border)]"
       }`}
     >
-      <Bookmark
-        className={`h-3.5 w-3.5 shrink-0 ${saved ? "fill-current" : ""}`}
+      <Pin
+        className={`h-3.5 w-3.5 shrink-0 ${pinned ? "fill-current" : ""}`}
         aria-hidden="true"
       />
       <span>{textLabel}</span>
     </button>
   );
 }
+
+export const PinServiceButton = SaveTripButton;

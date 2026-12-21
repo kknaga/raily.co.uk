@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
@@ -14,11 +15,19 @@ import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { formatDuration } from "@/lib/format";
-import { getCorridorLiveOnlyTrips } from "@/lib/queries/live-trips";
+import {
+  getCorridorLiveOnlyTrips,
+  resolveLiveTripsBatch,
+} from "@/lib/queries/live-trips";
 import { getJourneyLookup } from "@/lib/queries/journey";
 import { parseTimeWindow, type TimeWindow } from "@/lib/queries/leaderboards";
 import { parseDateParam } from "@/lib/rail/cadence";
 import { resolveStationFromQuery } from "@/lib/rail/stations";
+import {
+  filterTripsForCorridor,
+  parseTripsCookie,
+  TRIPS_COOKIE_NAME,
+} from "@/lib/saved-rail";
 import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -91,13 +100,16 @@ export default async function JourneyPage({
     dr?: string;
   }>;
 }) {
-  const {
-    from: rawFrom = "",
-    to: rawTo = "",
-    date: rawDate = "",
-    window: rawWindow,
-    dr: rawDr,
-  } = await searchParams;
+  const [
+    {
+      from: rawFrom = "",
+      to: rawTo = "",
+      date: rawDate = "",
+      window: rawWindow,
+      dr: rawDr,
+    },
+    cookieStore,
+  ] = await Promise.all([searchParams, cookies()]);
 
   const validDate = parseDateParam(rawDate);
   const isWindowMode = Boolean(rawWindow) && !validDate;
@@ -105,8 +117,18 @@ export default async function JourneyPage({
   const drOnly = rawDr === "1" || rawDr === "true";
   const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
   const toPre = rawTo.trim() ? resolveStationFromQuery(rawTo) : null;
+  const preFromCode = fromPre ? (fromPre.crs ?? fromPre.tiploc) : rawFrom.trim();
+  const preToCode = toPre ? (toPre.crs ?? toPre.tiploc) : rawTo.trim();
+  const routeSpecs =
+    preFromCode && preToCode
+      ? filterTripsForCorridor(
+          parseTripsCookie(cookieStore.get(TRIPS_COOKIE_NAME)?.value),
+          preFromCode,
+          preToCode,
+        )
+      : [];
 
-  const [lookup, liveCrowding] =
+  const [lookup, liveCrowding, initialPinnedTrips] =
     rawFrom.trim() && rawTo.trim()
       ? await Promise.all([
           getJourneyLookup({
@@ -122,8 +144,11 @@ export default async function JourneyPage({
             date: validDate ?? undefined,
             limit: 12,
           }),
+          routeSpecs.length > 0
+            ? resolveLiveTripsBatch(routeSpecs)
+            : Promise.resolve([]),
         ])
-      : [null, null];
+      : [null, null, []];
 
   const isSameStation =
     lookup != null &&
@@ -242,7 +267,6 @@ export default async function JourneyPage({
                   fromName: lookup.from.name,
                   toCode: lookup.to.code,
                   toName: lookup.to.name,
-                  isDefault: true,
                 }}
               />
             </div>
@@ -252,6 +276,7 @@ export default async function JourneyPage({
           {liveCrowding ? (
             <CorridorLivePicker
               initialCorridor={liveCrowding}
+              initialPinnedTrips={initialPinnedTrips}
               initialDate={validDate ?? null}
             />
           ) : null}
@@ -327,7 +352,9 @@ export default async function JourneyPage({
                   <JourneyServicesExplorer
                     key={`${lookup.mode}-${lookup.date ?? lookup.window}`}
                     services={lookup.services}
+                    fromCode={lookup.from.code}
                     fromName={lookup.from.name}
+                    toCode={lookup.to.code}
                     toName={lookup.to.name}
                     initialFilter={drOnly ? "claimable" : "all"}
                     mode={lookup.mode}

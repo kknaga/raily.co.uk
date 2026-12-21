@@ -1,22 +1,91 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { Pin } from "lucide-react";
 import { addCalendarDays } from "@/lib/rail/operators";
-import type { CorridorLiveTripsResult } from "@/lib/queries/live-trips";
-import { buildCorridorSlug } from "@/lib/saved-rail";
+import type {
+  CorridorLiveTripsResult,
+  LiveTripSnapshot,
+} from "@/lib/queries/live-trips";
+import {
+  buildCorridorSlug,
+  filterTripsForCorridor,
+  getClientSavedStateSnapshot,
+  getServerSavedStateSnapshot,
+  savedTripKey,
+  serializeTripsCookie,
+  subscribeSavedStore,
+  type SavedTripSpec,
+} from "@/lib/saved-rail";
 import { LiveRefreshButton } from "./LiveRefreshButton";
 import { LiveTripCard } from "./LiveTrainView";
 import { TimeScrubber, type TimeSelection } from "./TimeScrubber";
 import { useLiveStream } from "./useLiveStream";
 
+function shouldStreamLiveTrips(
+  trips: ReadonlyArray<LiveTripSnapshot>,
+  refMs: number,
+): boolean {
+  if (trips.length === 0) return false;
+  for (const t of trips) {
+    if (t.status === "live" || t.status === "running") return true;
+    if (t.status === "scheduled") {
+      const depIso = t.actualDeparture ?? t.scheduledDeparture;
+      if (!depIso) return true;
+      const depMs = Date.parse(depIso);
+      if (Number.isFinite(depMs) && depMs - refMs <= 90 * 60_000) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function sortPinnedTrips(
+  trips: ReadonlyArray<LiveTripSnapshot>,
+): LiveTripSnapshot[] {
+  const rank = (s: LiveTripSnapshot["status"]) => {
+    if (s === "live") return 0;
+    if (s === "running") return 1;
+    if (s === "scheduled") return 2;
+    if (s === "cancelled") return 3;
+    if (s === "completed") return 4;
+    return 5;
+  };
+  return [...trips].sort((a, b) => {
+    const ra = rank(a.status);
+    const rb = rank(b.status);
+    if (ra !== rb) return ra - rb;
+    return a.depTimeHm.localeCompare(b.depTimeHm);
+  });
+}
+
+function matchTripInList(
+  spec: SavedTripSpec,
+  candidates: ReadonlyArray<LiveTripSnapshot>,
+): LiveTripSnapshot | null {
+  const specKey = savedTripKey(spec);
+  const specUid = spec.uid.trim().toUpperCase();
+  const byKey = candidates.find((c) => c.tripKey === specKey);
+  if (byKey) return byKey;
+  const byUidAndHm = candidates.find(
+    (c) =>
+      c.uid.trim().toUpperCase() === specUid &&
+      c.depTimeHm.trim() === spec.depTimeHm.trim(),
+  );
+  return byUidAndHm ?? null;
+}
+
 export function CorridorLivePicker({
   initialCorridor,
+  initialPinnedTrips = [],
   initialDate,
   initialAtTime,
   showHistoryLink = true,
 }: {
   initialCorridor: CorridorLiveTripsResult;
+  initialPinnedTrips?: LiveTripSnapshot[];
   initialDate?: string | null;
   initialAtTime?: string | null;
   showHistoryLink?: boolean;
@@ -27,6 +96,18 @@ export function CorridorLivePicker({
   const [loading, setLoading] = useState(false);
   const [isNowMode, setIsNowMode] = useState(!initialDate && !initialAtTime);
   const [visibleCount, setVisibleCount] = useState(8);
+  const [mountTimeMs] = useState(() => Date.now());
+  const [fetchedPinnedBundle, setFetchedPinnedBundle] = useState<{
+    key: string;
+    trips: LiveTripSnapshot[];
+    hash: string;
+  } | null>(null);
+
+  const store = useSyncExternalStore(
+    subscribeSavedStore,
+    getClientSavedStateSnapshot,
+    getServerSavedStateSnapshot,
+  );
 
   const shouldStream =
     isNowMode &&
@@ -48,7 +129,7 @@ export function CorridorLivePicker({
     connected,
     paused,
     refreshing,
-    nowMs,
+    nowMs: corridorNowMs,
     refresh,
   } = useLiveStream<{ corridor: CorridorLiveTripsResult; hash: string }>({
     url: `/api/live/stream?corridor=${encodeURIComponent(
@@ -63,6 +144,224 @@ export function CorridorLivePicker({
   const activeCorridor = isNowMode
     ? livePayload.corridor ?? corridor
     : corridor;
+
+  const isViewingToday = activeCorridor.date === activeCorridor.todayUk;
+
+  const routePinnedSpecs = useMemo<SavedTripSpec[]>(() => {
+    if (store.mounted) {
+      return filterTripsForCorridor(
+        store.trips,
+        activeCorridor.from.code,
+        activeCorridor.to.code,
+      ).map((t) => ({
+        uid: t.uid,
+        fromCode: t.fromCode,
+        toCode: t.toCode,
+        depTimeHm: t.depTimeHm,
+      }));
+    }
+    return filterTripsForCorridor(
+      initialPinnedTrips.map((t) => ({
+        uid: t.uid,
+        fromCode: t.from.code,
+        toCode: t.to.code,
+        depTimeHm: t.depTimeHm,
+      })),
+      activeCorridor.from.code,
+      activeCorridor.to.code,
+    );
+  }, [
+    activeCorridor.from.code,
+    activeCorridor.to.code,
+    initialPinnedTrips,
+    store.mounted,
+    store.trips,
+  ]);
+
+  const inWindowMatches = useMemo(() => {
+    const matched = new Map<string, LiveTripSnapshot>();
+    for (const spec of routePinnedSpecs) {
+      const hit = matchTripInList(spec, activeCorridor.trips);
+      if (hit) {
+        matched.set(savedTripKey(spec), hit);
+      }
+    }
+    return matched;
+  }, [activeCorridor.trips, routePinnedSpecs]);
+
+  const missingSpecs = useMemo(
+    () =>
+      isViewingToday
+        ? routePinnedSpecs.filter(
+            (spec) => !inWindowMatches.has(savedTripKey(spec)),
+          )
+        : [],
+    [inWindowMatches, isViewingToday, routePinnedSpecs],
+  );
+
+  const serializedMissing = useMemo(
+    () => serializeTripsCookie(missingSpecs),
+    [missingSpecs],
+  );
+
+  const initialPinnedForMissing = useMemo(() => {
+    if (missingSpecs.length === 0) return [];
+    const byKey = new Map<string, LiveTripSnapshot>();
+    for (const t of initialPinnedTrips) {
+      byKey.set(t.tripKey, t);
+    }
+    const matched: LiveTripSnapshot[] = [];
+    for (const spec of missingSpecs) {
+      const hit = byKey.get(savedTripKey(spec));
+      if (hit) matched.push(hit);
+    }
+    return matched;
+  }, [initialPinnedTrips, missingSpecs]);
+
+  const allMissingCoveredByInitial =
+    missingSpecs.length > 0 &&
+    initialPinnedForMissing.length === missingSpecs.length;
+
+  useEffect(() => {
+    if (!store.mounted || !isViewingToday || !serializedMissing) return;
+    if (allMissingCoveredByInitial) return;
+    if (fetchedPinnedBundle && fetchedPinnedBundle.key === serializedMissing) {
+      return;
+    }
+    const ac = new AbortController();
+    fetch(`/api/live/trips?trips=${encodeURIComponent(serializedMissing)}`, {
+      signal: ac.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { trips?: LiveTripSnapshot[]; hash?: string } | null) => {
+        if (!json || ac.signal.aborted) return;
+        setFetchedPinnedBundle({
+          key: serializedMissing,
+          trips: json.trips ?? [],
+          hash: json.hash ?? "empty",
+        });
+      })
+      .catch(() => {
+        // Ignore transient network errors for off-window pinned trips
+      });
+    return () => ac.abort();
+  }, [
+    allMissingCoveredByInitial,
+    fetchedPinnedBundle,
+    isViewingToday,
+    serializedMissing,
+    store.mounted,
+  ]);
+
+  const hydratedMissingTrips = useMemo(() => {
+    if (!serializedMissing) return [];
+    if (fetchedPinnedBundle && fetchedPinnedBundle.key === serializedMissing) {
+      return fetchedPinnedBundle.trips;
+    }
+    if (initialPinnedForMissing.length > 0) {
+      return initialPinnedForMissing;
+    }
+    return [];
+  }, [fetchedPinnedBundle, initialPinnedForMissing, serializedMissing]);
+
+  const hydratedMissingHash = useMemo(() => {
+    if (!serializedMissing) return "empty";
+    if (fetchedPinnedBundle && fetchedPinnedBundle.key === serializedMissing) {
+      return fetchedPinnedBundle.hash;
+    }
+    return "empty";
+  }, [fetchedPinnedBundle, serializedMissing]);
+
+  const shouldStreamPinned = useMemo(
+    () =>
+      isNowMode &&
+      isViewingToday &&
+      Boolean(serializedMissing) &&
+      shouldStreamLiveTrips(hydratedMissingTrips, mountTimeMs),
+    [
+      hydratedMissingTrips,
+      isNowMode,
+      isViewingToday,
+      mountTimeMs,
+      serializedMissing,
+    ],
+  );
+
+  const pinnedStreamInitial = useMemo(
+    () => ({ trips: hydratedMissingTrips, hash: hydratedMissingHash }),
+    [hydratedMissingHash, hydratedMissingTrips],
+  );
+
+  const {
+    data: livePinnedPayload,
+    connected: pinnedConnected,
+    paused: pinnedPaused,
+    refreshing: pinnedRefreshing,
+    nowMs: pinnedNowMs,
+    refresh: refreshPinned,
+  } = useLiveStream<{ trips: LiveTripSnapshot[]; hash: string }>({
+    url: serializedMissing
+      ? `/api/live/stream?trips=${encodeURIComponent(serializedMissing)}`
+      : null,
+    initialData: pinnedStreamInitial,
+    initialHash: hydratedMissingHash,
+    enabled: shouldStreamPinned,
+    containerRef,
+  });
+
+  const pinnedRouteTrips = useMemo(() => {
+    if (routePinnedSpecs.length === 0) return [];
+    const seen = new Set<string>();
+    const combined: LiveTripSnapshot[] = [];
+    const pushTrip = (trip: LiveTripSnapshot) => {
+      const id = trip.rid ?? trip.tripKey;
+      if (seen.has(trip.tripKey) || seen.has(id)) return;
+      seen.add(trip.tripKey);
+      seen.add(id);
+      combined.push(trip);
+    };
+
+    for (const hit of inWindowMatches.values()) {
+      pushTrip(hit);
+    }
+    if (isViewingToday && serializedMissing) {
+      const offWindow = livePinnedPayload.trips ?? hydratedMissingTrips;
+      const missingKeys = new Set(missingSpecs.map((s) => savedTripKey(s)));
+      for (const t of offWindow) {
+        if (missingKeys.has(t.tripKey)) {
+          pushTrip(t);
+        }
+      }
+    }
+    return sortPinnedTrips(combined);
+  }, [
+    hydratedMissingTrips,
+    inWindowMatches,
+    isViewingToday,
+    livePinnedPayload.trips,
+    missingSpecs,
+    routePinnedSpecs.length,
+    serializedMissing,
+  ]);
+
+  const regularTrips = useMemo(() => {
+    if (pinnedRouteTrips.length === 0) return activeCorridor.trips;
+    const pinnedKeys = new Set(pinnedRouteTrips.map((t) => t.tripKey));
+    const pinnedRids = new Set(
+      pinnedRouteTrips
+        .map((t) => t.rid)
+        .filter((r): r is string => Boolean(r)),
+    );
+    const pinnedUidHm = new Set(
+      pinnedRouteTrips.map((t) => `${t.uid.trim().toUpperCase()}|${t.depTimeHm.trim()}`),
+    );
+    return activeCorridor.trips.filter(
+      (t) =>
+        !pinnedKeys.has(t.tripKey) &&
+        !(t.rid && pinnedRids.has(t.rid)) &&
+        !pinnedUidHm.has(`${t.uid.trim().toUpperCase()}|${t.depTimeHm.trim()}`),
+    );
+  }, [activeCorridor.trips, pinnedRouteTrips]);
 
   async function handleTimeChange(next: TimeSelection) {
     setLoading(true);
@@ -98,8 +397,22 @@ export function CorridorLivePicker({
     }
   }
 
-  const visibleTrips = activeCorridor.trips.slice(0, visibleCount);
-  const hasMore = activeCorridor.trips.length > visibleCount;
+  const anyStreamEnabled = shouldStream || shouldStreamPinned;
+  const anyConnected = connected || pinnedConnected;
+  const anyPaused = !anyConnected && (paused || pinnedPaused);
+  const anyRefreshing = refreshing || pinnedRefreshing;
+  const nowMs = Math.max(corridorNowMs, pinnedNowMs);
+
+  async function handleRefresh() {
+    await Promise.all(
+      [refresh(), shouldStreamPinned ? refreshPinned() : null].filter(
+        (p): p is Promise<void> => p !== null,
+      ),
+    );
+  }
+
+  const visibleTrips = regularTrips.slice(0, visibleCount);
+  const hasMore = regularTrips.length > visibleCount;
   const tomorrowUk = addCalendarDays(activeCorridor.todayUk, 1);
   const corridorSlug = buildCorridorSlug(
     activeCorridor.from.name,
@@ -120,7 +433,7 @@ export function CorridorLivePicker({
 
         {isNowMode ? (
           <div className="inline-flex items-center gap-1">
-            {connected ? (
+            {anyConnected ? (
               <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
                 <span
                   className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
@@ -128,11 +441,11 @@ export function CorridorLivePicker({
                 />
                 Live
               </span>
-            ) : shouldStream && paused ? (
+            ) : anyStreamEnabled && anyPaused ? (
               <span className="font-mono text-[11px] text-[var(--text-muted)]">
                 Paused
               </span>
-            ) : shouldStream ? (
+            ) : anyStreamEnabled ? (
               <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
                 <span
                   className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
@@ -142,30 +455,59 @@ export function CorridorLivePicker({
               </span>
             ) : null}
             <LiveRefreshButton
-              refreshing={refreshing}
-              onRefresh={refresh}
+              refreshing={anyRefreshing}
+              onRefresh={handleRefresh}
               label="Refresh live departures"
             />
           </div>
         ) : null}
       </div>
 
+      {pinnedRouteTrips.length > 0 ? (
+        <div className="space-y-2 border-l-2 border-l-[var(--train-ink)] pl-3">
+          <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+            <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>Pinned on this route</span>
+          </p>
+          <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+            {pinnedRouteTrips.map((trip) => (
+              <LiveTripCard
+                key={trip.rid ?? trip.tripKey}
+                trip={trip}
+                nowMs={nowMs}
+                showRouteTitle={false}
+                showSaveButton
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {visibleTrips.length > 0 ? (
-        <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-          {visibleTrips.map((trip) => (
-            <LiveTripCard
-              key={trip.rid ?? trip.tripKey}
-              trip={trip}
-              nowMs={nowMs}
-              showRouteTitle={false}
-              showSaveButton
-            />
-          ))}
+        <div className="space-y-2">
+          {pinnedRouteTrips.length > 0 ? (
+            <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              Upcoming departures
+            </p>
+          ) : null}
+          <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+            {visibleTrips.map((trip) => (
+              <LiveTripCard
+                key={trip.rid ?? trip.tripKey}
+                trip={trip}
+                nowMs={nowMs}
+                showRouteTitle={false}
+                showSaveButton
+              />
+            ))}
+          </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-6 text-xs text-[var(--text-muted)]">
           <span>
-            No departures after {activeCorridor.atTime} on {activeCorridor.date}.
+            {pinnedRouteTrips.length > 0
+              ? `No other departures after ${activeCorridor.atTime} on ${activeCorridor.date}.`
+              : `No departures after ${activeCorridor.atTime} on ${activeCorridor.date}.`}
           </span>
           <button
             type="button"
@@ -189,7 +531,7 @@ export function CorridorLivePicker({
           onClick={() => setVisibleCount((c) => c + 8)}
           className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
         >
-          Show more ({activeCorridor.trips.length - visibleCount})
+          Show more ({regularTrips.length - visibleCount})
         </button>
       ) : null}
 

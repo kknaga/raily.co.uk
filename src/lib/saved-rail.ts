@@ -33,10 +33,42 @@ export interface SavedTripSpec {
 
 export type SavedJourneyItem = Extract<SavedRailItem, { kind: "journey" }>;
 
+export type TimeSlotCounts = [number, number, number, number];
+
 export interface VisitedRailEntry {
   item: SavedRailItem;
   visits: number;
   lastVisitedAt: number;
+  score?: number;
+  lastCountedAt?: number;
+  slotCounts?: TimeSlotCounts;
+}
+
+export type HomeCorridorSource = "saved" | "pinned_service" | "frecency";
+
+export interface HomeCorridorEntry {
+  key: string;
+  fromCode: string;
+  fromName: string;
+  toCode: string;
+  toName: string;
+  source: HomeCorridorSource;
+  isSaved: boolean;
+  isDefault: boolean;
+  pinnedServiceCount: number;
+  visits: number;
+  frecencyScore: number;
+  lastVisitedAt: number | null;
+}
+
+export interface FrecencyCookieEntry {
+  fromCode: string;
+  toCode: string;
+  flags: 0 | 1 | 2;
+  visits: number;
+  score: number;
+  lastVisitedAt: number;
+  slotCounts?: TimeSlotCounts;
 }
 
 export interface HomeLineEntry {
@@ -55,12 +87,18 @@ const STORAGE_KEY_V1 = "raily:saved:v1";
 const VISITS_STORAGE_KEY = "raily:visits:v1";
 export const TRIPS_STORAGE_KEY = "raily:saved-trips:v1";
 const MAX_ITEMS = 8;
-const MAX_VISITS = 12;
+const MAX_VISITS = 24;
+const MAX_VISITED_JOURNEYS = 12;
+const MAX_VISITED_STATIONS = 12;
+const MAX_FRECENCY_COOKIE_ENTRIES = 6;
 const MAX_TRIPS = 12;
 const MAX_COOKIE_TRIPS = 8;
 export const COMMUTE_COOKIE_NAME = "raily_commute";
+export const FRECENCY_COOKIE_NAME = "raily_frecency";
 export const TRIPS_COOKIE_NAME = "raily_trips";
 export const SAVED_CHANGE_EVENT = "raily:saved-change";
+export const FRECENCY_HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
+export const VISIT_COOLDOWN_MS = 15 * 60 * 1000;
 
 export function buildCorridorSlug(fromName: string, toName: string): string {
   const slugify = (text: string) =>
@@ -95,6 +133,15 @@ function isValidItem(x: unknown): x is SavedRailItem {
   return false;
 }
 
+function sanitizeSlotCounts(x: unknown): TimeSlotCounts | undefined {
+  if (!Array.isArray(x) || x.length !== 4) return undefined;
+  const nums = x.map((v) =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : NaN,
+  );
+  if (nums.some((n) => Number.isNaN(n))) return undefined;
+  return [nums[0], nums[1], nums[2], nums[3]];
+}
+
 function isValidVisitedEntry(x: unknown): x is VisitedRailEntry {
   if (typeof x !== "object" || x === null) return false;
   const obj = x as Record<string, unknown>;
@@ -106,6 +153,132 @@ function isValidVisitedEntry(x: unknown): x is VisitedRailEntry {
     typeof obj.lastVisitedAt === "number" &&
     Number.isFinite(obj.lastVisitedAt)
   );
+}
+
+function normalizeVisitedEntry(entry: VisitedRailEntry): VisitedRailEntry {
+  const score =
+    typeof entry.score === "number" &&
+    Number.isFinite(entry.score) &&
+    entry.score > 0
+      ? entry.score
+      : undefined;
+  const lastCountedAt =
+    typeof entry.lastCountedAt === "number" &&
+    Number.isFinite(entry.lastCountedAt)
+      ? entry.lastCountedAt
+      : undefined;
+  const slotCounts = sanitizeSlotCounts(entry.slotCounts);
+  return {
+    item: entry.item,
+    visits: entry.visits,
+    lastVisitedAt: entry.lastVisitedAt,
+    ...(score !== undefined ? { score } : {}),
+    ...(lastCountedAt !== undefined ? { lastCountedAt } : {}),
+    ...(slotCounts !== undefined ? { slotCounts } : {}),
+  };
+}
+
+const UK_HOUR_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  hour: "2-digit",
+  hour12: false,
+});
+
+export function getUkTimeSlot(nowMs = Date.now()): 0 | 1 | 2 | 3 {
+  const raw = UK_HOUR_FORMATTER.format(new Date(nowMs));
+  const parsed = Number.parseInt(raw, 10);
+  const hour = parsed === 24 ? 0 : parsed;
+  if (hour >= 5 && hour <= 10) return 0;
+  if (hour >= 11 && hour <= 15) return 1;
+  if (hour >= 16 && hour <= 21) return 2;
+  return 3;
+}
+
+export function computeDecayedBaseScore(
+  entry: Pick<VisitedRailEntry, "visits" | "lastVisitedAt" | "score">,
+  nowMs = Date.now(),
+): number {
+  const base =
+    typeof entry.score === "number" &&
+    Number.isFinite(entry.score) &&
+    entry.score > 0
+      ? entry.score
+      : Math.max(1, entry.visits);
+  const ageMs = Math.max(0, nowMs - entry.lastVisitedAt);
+  return base * Math.pow(0.5, ageMs / FRECENCY_HALF_LIFE_MS);
+}
+
+export function computeFrecencyScore(
+  entry: Pick<VisitedRailEntry, "visits" | "lastVisitedAt" | "score" | "slotCounts">,
+  nowMs = Date.now(),
+): number {
+  const decayed = computeDecayedBaseScore(entry, nowMs);
+  const slots = entry.slotCounts;
+  if (!slots) return decayed;
+  const totalSlots = slots[0] + slots[1] + slots[2] + slots[3];
+  if (totalSlots < 2) return decayed;
+  const currentSlot = getUkTimeSlot(nowMs);
+  return decayed * (1 + 0.35 * (slots[currentSlot] / totalSlots));
+}
+
+export function applyRailVisit(
+  current: VisitedRailEntry[],
+  item: SavedRailItem,
+  nowMs = Date.now(),
+): VisitedRailEntry[] {
+  const key = savedItemKey(item);
+  const existing = current.find((v) => savedItemKey(v.item) === key);
+  const rest = current.filter((v) => savedItemKey(v.item) !== key);
+
+  const decayed = existing ? computeDecayedBaseScore(existing, nowMs) : 0;
+  const shouldCount =
+    !existing ||
+    nowMs - (existing.lastCountedAt ?? existing.lastVisitedAt) >=
+      VISIT_COOLDOWN_MS;
+  const prevSlots: TimeSlotCounts = existing?.slotCounts
+    ? [...existing.slotCounts]
+    : [0, 0, 0, 0];
+
+  let nextEntry: VisitedRailEntry;
+  if (shouldCount) {
+    const slot = getUkTimeSlot(nowMs);
+    prevSlots[slot] += 1;
+    nextEntry = {
+      item,
+      visits: (existing?.visits ?? 0) + 1,
+      lastVisitedAt: nowMs,
+      score: decayed + 1,
+      lastCountedAt: nowMs,
+      slotCounts: prevSlots,
+    };
+  } else {
+    nextEntry = {
+      item,
+      visits: existing.visits,
+      lastVisitedAt: nowMs,
+      score: Math.max(decayed, 0.01),
+      lastCountedAt: existing.lastCountedAt ?? existing.lastVisitedAt,
+      ...(existing.slotCounts ? { slotCounts: prevSlots } : {}),
+    };
+  }
+
+  const all = [nextEntry, ...rest];
+  const sortByFrecency = (a: VisitedRailEntry, b: VisitedRailEntry) =>
+    computeFrecencyScore(b, nowMs) - computeFrecencyScore(a, nowMs) ||
+    b.lastVisitedAt - a.lastVisitedAt;
+
+  const journeys = all
+    .filter((v) => v.item.kind === "journey")
+    .sort(sortByFrecency)
+    .slice(0, MAX_VISITED_JOURNEYS);
+  const stations = all
+    .filter((v) => v.item.kind === "station")
+    .sort(sortByFrecency)
+    .slice(0, MAX_VISITED_STATIONS);
+
+  return [...journeys, ...stations]
+    .sort(sortByFrecency)
+    .slice(0, MAX_VISITS);
 }
 
 function normalizeDefaultJourney(items: SavedRailItem[]): SavedRailItem[] {
@@ -142,6 +315,7 @@ export function rankHomeLines(
   saved: SavedRailItem[],
   visited: VisitedRailEntry[],
   maxLines = 4,
+  nowMs = Date.now(),
 ): HomeLineEntry[] {
   const visitMap = new Map<string, VisitedRailEntry>();
   for (const v of visited) {
@@ -185,25 +359,15 @@ export function rankHomeLines(
     pushEntry(item, true, isDef);
   }
 
-  // 3. Frequent unpinned visits (>= 3 visits, most visited first then recency)
-  const unpinned = Array.from(visitMap.values()).filter(
-    (v) => !seen.has(savedItemKey(v.item)),
-  );
-  const frequent = unpinned
-    .filter((v) => v.visits >= 3)
+  // 3. Unpinned visits ranked by frecency score then recency
+  const unpinned = Array.from(visitMap.values())
+    .filter((v) => !seen.has(savedItemKey(v.item)))
     .sort(
       (a, b) =>
-        b.visits - a.visits || b.lastVisitedAt - a.lastVisitedAt,
+        computeFrecencyScore(b, nowMs) - computeFrecencyScore(a, nowMs) ||
+        b.lastVisitedAt - a.lastVisitedAt,
     );
-  for (const v of frequent) {
-    pushEntry(v.item, false, false);
-  }
-
-  // 4. Recent unpinned visits (1+ visits, most recent first)
-  const recent = unpinned
-    .filter((v) => !seen.has(savedItemKey(v.item)))
-    .sort((a, b) => b.lastVisitedAt - a.lastVisitedAt);
-  for (const v of recent) {
+  for (const v of unpinned) {
     pushEntry(v.item, false, false);
   }
 
@@ -214,6 +378,7 @@ export function rankHomeJourneys(
   saved: SavedRailItem[],
   visited: VisitedRailEntry[],
   maxJourneys = 4,
+  nowMs = Date.now(),
 ): SavedJourneyItem[] {
   const savedJourneys = saved.filter(
     (i): i is SavedJourneyItem => i.kind === "journey",
@@ -222,23 +387,360 @@ export function rankHomeJourneys(
     (v): v is VisitedRailEntry & { item: SavedJourneyItem } =>
       v.item.kind === "journey",
   );
-  return rankHomeLines(savedJourneys, visitedJourneys, maxJourneys)
+  return rankHomeLines(savedJourneys, visitedJourneys, maxJourneys, nowMs)
     .map((entry) => entry.item)
     .filter((i): i is SavedJourneyItem => i.kind === "journey");
 }
 
-function syncCommuteCookieFromStores(
+export function rankHomeCorridors({
+  saved,
+  savedTrips,
+  visited,
+  maxCorridors = 6,
+  nowMs = Date.now(),
+}: {
+  saved: SavedRailItem[];
+  savedTrips: ReadonlyArray<
+    Pick<SavedTrip, "fromCode" | "fromName" | "toCode" | "toName" | "savedAt">
+  >;
+  visited: VisitedRailEntry[];
+  maxCorridors?: number;
+  nowMs?: number;
+}): HomeCorridorEntry[] {
+  const visitByKey = new Map<string, VisitedRailEntry>();
+  for (const v of visited) {
+    if (v.item.kind !== "journey") continue;
+    const fc = v.item.fromCode.trim().toUpperCase();
+    const tc = v.item.toCode.trim().toUpperCase();
+    if (!fc || !tc || fc === tc) continue;
+    const key = `${fc}:${tc}`;
+    const prev = visitByKey.get(key);
+    if (!prev || v.lastVisitedAt > prev.lastVisitedAt) {
+      visitByKey.set(key, v);
+    }
+  }
+
+  const tripAggByKey = new Map<
+    string,
+    {
+      fromCode: string;
+      fromName: string;
+      toCode: string;
+      toName: string;
+      count: number;
+      latestSavedAt: number;
+    }
+  >();
+  for (const t of savedTrips) {
+    const fc = t.fromCode.trim().toUpperCase();
+    const tc = t.toCode.trim().toUpperCase();
+    if (!fc || !tc || fc === tc) continue;
+    const key = `${fc}:${tc}`;
+    const prev = tripAggByKey.get(key);
+    if (!prev) {
+      tripAggByKey.set(key, {
+        fromCode: fc,
+        fromName: t.fromName.trim() || fc,
+        toCode: tc,
+        toName: t.toName.trim() || tc,
+        count: 1,
+        latestSavedAt: t.savedAt,
+      });
+    } else {
+      prev.count += 1;
+      if (t.savedAt > prev.latestSavedAt) {
+        prev.latestSavedAt = t.savedAt;
+        if (t.fromName.trim()) prev.fromName = t.fromName.trim();
+        if (t.toName.trim()) prev.toName = t.toName.trim();
+      }
+    }
+  }
+
+  const out: HomeCorridorEntry[] = [];
+  const seen = new Set<string>();
+
+  const scoreForKey = (key: string): number => {
+    const v = visitByKey.get(key);
+    return v ? computeFrecencyScore(v, nowMs) : 0;
+  };
+
+  // Tier 1: Saved journeys (default first, remaining by frecency then saved order)
+  const savedJourneys = saved
+    .map((item, idx) => ({ item, idx }))
+    .filter(
+      (entry): entry is { item: SavedJourneyItem; idx: number } =>
+        entry.item.kind === "journey",
+    )
+    .sort((a, b) => {
+      const defDiff = (b.item.isDefault ? 1 : 0) - (a.item.isDefault ? 1 : 0);
+      if (defDiff !== 0) return defDiff;
+      const keyA = `${a.item.fromCode.trim().toUpperCase()}:${a.item.toCode.trim().toUpperCase()}`;
+      const keyB = `${b.item.fromCode.trim().toUpperCase()}:${b.item.toCode.trim().toUpperCase()}`;
+      return scoreForKey(keyB) - scoreForKey(keyA) || a.idx - b.idx;
+    });
+
+  for (const { item } of savedJourneys) {
+    const fc = item.fromCode.trim().toUpperCase();
+    const tc = item.toCode.trim().toUpperCase();
+    if (!fc || !tc || fc === tc) continue;
+    const key = `${fc}:${tc}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const v = visitByKey.get(key);
+    const tripAgg = tripAggByKey.get(key);
+    out.push({
+      key,
+      fromCode: fc,
+      fromName: item.fromName.trim() || fc,
+      toCode: tc,
+      toName: item.toName.trim() || tc,
+      source: "saved",
+      isSaved: true,
+      isDefault: Boolean(item.isDefault),
+      pinnedServiceCount: tripAgg?.count ?? 0,
+      visits: v?.visits ?? 0,
+      frecencyScore: v ? computeFrecencyScore(v, nowMs) : 0,
+      lastVisitedAt: v?.lastVisitedAt ?? null,
+    });
+  }
+
+  // Tier 2: Non-saved corridors with pinned exact services
+  const pinnedServiceCorridors = Array.from(tripAggByKey.entries())
+    .filter(([key]) => !seen.has(key))
+    .sort((a, b) => {
+      const scoreDiff = scoreForKey(b[0]) - scoreForKey(a[0]);
+      if (scoreDiff !== 0) return scoreDiff;
+      return b[1].latestSavedAt - a[1].latestSavedAt;
+    });
+
+  for (const [key, agg] of pinnedServiceCorridors) {
+    seen.add(key);
+    const v = visitByKey.get(key);
+    out.push({
+      key,
+      fromCode: agg.fromCode,
+      fromName: agg.fromName,
+      toCode: agg.toCode,
+      toName: agg.toName,
+      source: "pinned_service",
+      isSaved: false,
+      isDefault: false,
+      pinnedServiceCount: agg.count,
+      visits: v?.visits ?? 0,
+      frecencyScore: v ? computeFrecencyScore(v, nowMs) : 0,
+      lastVisitedAt: v?.lastVisitedAt ?? null,
+    });
+  }
+
+  // Tier 3: Non-saved visited journeys ranked by frecency
+  const frecencyCorridors = Array.from(visitByKey.entries())
+    .filter(([key]) => !seen.has(key))
+    .sort((a, b) => {
+      const scoreDiff =
+        computeFrecencyScore(b[1], nowMs) - computeFrecencyScore(a[1], nowMs);
+      if (scoreDiff !== 0) return scoreDiff;
+      return b[1].lastVisitedAt - a[1].lastVisitedAt;
+    });
+
+  for (const [key, v] of frecencyCorridors) {
+    if (v.item.kind !== "journey") continue;
+    seen.add(key);
+    const fc = v.item.fromCode.trim().toUpperCase();
+    const tc = v.item.toCode.trim().toUpperCase();
+    out.push({
+      key,
+      fromCode: fc,
+      fromName: v.item.fromName.trim() || fc,
+      toCode: tc,
+      toName: v.item.toName.trim() || tc,
+      source: "frecency",
+      isSaved: false,
+      isDefault: false,
+      pinnedServiceCount: 0,
+      visits: v.visits,
+      frecencyScore: computeFrecencyScore(v, nowMs),
+      lastVisitedAt: v.lastVisitedAt,
+    });
+  }
+
+  return out.slice(0, maxCorridors);
+}
+
+export function serializeFrecencyCookie(
   saved: SavedRailItem[],
   visited: VisitedRailEntry[],
+  nowMs = Date.now(),
+): string {
+  const visitByKey = new Map<string, VisitedRailEntry>();
+  for (const v of visited) {
+    if (v.item.kind !== "journey") continue;
+    const fc = v.item.fromCode.trim().toUpperCase();
+    const tc = v.item.toCode.trim().toUpperCase();
+    if (!fc || !tc || fc === tc) continue;
+    const key = `${fc}:${tc}`;
+    const prev = visitByKey.get(key);
+    if (!prev || v.lastVisitedAt > prev.lastVisitedAt) {
+      visitByKey.set(key, v);
+    }
+  }
+
+  const seen = new Set<string>();
+  const parts: string[] = [];
+
+  const pushEntry = (
+    fromCode: string,
+    toCode: string,
+    flags: 0 | 1 | 2,
+    v: VisitedRailEntry | undefined,
+  ) => {
+    const fc = fromCode.trim().toUpperCase();
+    const tc = toCode.trim().toUpperCase();
+    if (!fc || !tc || fc === tc) return;
+    const key = `${fc}:${tc}`;
+    if (seen.has(key)) return;
+    if (parts.length >= MAX_FRECENCY_COOKIE_ENTRIES) return;
+    seen.add(key);
+    const visits = v ? Math.max(1, Math.floor(v.visits)) : 0;
+    const score = v ? computeDecayedBaseScore(v, nowMs) : 0;
+    const lastSec = v ? Math.max(0, Math.floor(v.lastVisitedAt / 1000)) : 0;
+    const slots = v?.slotCounts ? v.slotCounts.join("-") : "0-0-0-0";
+    parts.push(`${fc}:${tc}|${flags}|${visits}|${score.toFixed(2)}|${lastSec}|${slots}`);
+  };
+
+  for (const item of saved) {
+    if (item.kind !== "journey") continue;
+    const key = `${item.fromCode.trim().toUpperCase()}:${item.toCode.trim().toUpperCase()}`;
+    pushEntry(
+      item.fromCode,
+      item.toCode,
+      item.isDefault ? 2 : 1,
+      visitByKey.get(key),
+    );
+  }
+
+  const rankedVisits = Array.from(visitByKey.entries())
+    .filter(([key]) => !seen.has(key))
+    .sort(
+      (a, b) =>
+        computeFrecencyScore(b[1], nowMs) - computeFrecencyScore(a[1], nowMs) ||
+        b[1].lastVisitedAt - a[1].lastVisitedAt,
+    );
+
+  for (const [, v] of rankedVisits) {
+    if (v.item.kind !== "journey") continue;
+    pushEntry(v.item.fromCode, v.item.toCode, 0, v);
+  }
+
+  return parts.join(",");
+}
+
+export function parseFrecencyCookie(
+  raw: string | undefined | null,
+): FrecencyCookieEntry[] {
+  if (!raw) return [];
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const seen = new Set<string>();
+  const out: FrecencyCookieEntry[] = [];
+  for (const chunk of decoded.split(",")) {
+    const trimmed = chunk.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split("|");
+    if (parts.length !== 6) continue;
+    const [pairRaw, flagsRaw, visitsRaw, scoreRaw, lastSecRaw, slotsRaw] = parts;
+    const pair = pairRaw?.split(":");
+    if (!pair || pair.length !== 2) continue;
+    const fromCode = pair[0]?.trim().toUpperCase();
+    const toCode = pair[1]?.trim().toUpperCase();
+    if (!fromCode || !toCode || fromCode === toCode) continue;
+    const key = `${fromCode}:${toCode}`;
+    if (seen.has(key)) continue;
+
+    const flagsNum = Number.parseInt(flagsRaw ?? "", 10);
+    if (flagsNum !== 0 && flagsNum !== 1 && flagsNum !== 2) continue;
+    const visits = Number.parseInt(visitsRaw ?? "", 10);
+    const score = Number.parseFloat(scoreRaw ?? "");
+    const lastSec = Number.parseInt(lastSecRaw ?? "", 10);
+    if (
+      !Number.isFinite(visits) ||
+      visits < 0 ||
+      !Number.isFinite(score) ||
+      score < 0 ||
+      !Number.isFinite(lastSec) ||
+      lastSec < 0
+    ) {
+      continue;
+    }
+
+    let slotCounts: TimeSlotCounts | undefined;
+    if (slotsRaw) {
+      const sp = slotsRaw.split("-").map((s) => Number.parseInt(s, 10));
+      if (
+        sp.length === 4 &&
+        sp.every((n) => Number.isFinite(n) && n >= 0) &&
+        sp[0] + sp[1] + sp[2] + sp[3] > 0
+      ) {
+        slotCounts = [sp[0], sp[1], sp[2], sp[3]];
+      }
+    }
+
+    seen.add(key);
+    out.push({
+      fromCode,
+      toCode,
+      flags: flagsNum,
+      visits,
+      score,
+      lastVisitedAt: lastSec * 1000,
+      ...(slotCounts ? { slotCounts } : {}),
+    });
+    if (out.length >= MAX_FRECENCY_COOKIE_ENTRIES) break;
+  }
+  return out;
+}
+
+export function syncHomeCookies(
+  savedOverride?: SavedRailItem[],
+  visitedOverride?: VisitedRailEntry[],
+  tripsOverride?: SavedTrip[],
 ): void {
   if (typeof document === "undefined") return;
   try {
-    const top = rankHomeLines(saved, visited, 1)[0]?.item ?? null;
-    if (top) {
+    const saved = savedOverride ?? readSavedRailItems();
+    const visited = visitedOverride ?? readVisitedRailItems();
+    const savedTrips = tripsOverride ?? readSavedTrips();
+    const nowMs = Date.now();
+
+    const frecencyVal = serializeFrecencyCookie(saved, visited, nowMs);
+    if (frecencyVal) {
+      document.cookie = `${FRECENCY_COOKIE_NAME}=${encodeURIComponent(frecencyVal)}; path=/; max-age=31536000; SameSite=Lax`;
+    } else {
+      document.cookie = `${FRECENCY_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+    }
+
+    const topCorridor = rankHomeCorridors({
+      saved,
+      savedTrips,
+      visited,
+      maxCorridors: 1,
+      nowMs,
+    })[0];
+    if (topCorridor) {
+      const rawVal = `j:${topCorridor.fromCode}:${topCorridor.toCode}`;
+      document.cookie = `${COMMUTE_COOKIE_NAME}=${encodeURIComponent(rawVal)}; path=/; max-age=31536000; SameSite=Lax`;
+      return;
+    }
+
+    const topLine = rankHomeLines(saved, visited, 1, nowMs)[0]?.item ?? null;
+    if (topLine) {
       const rawVal =
-        top.kind === "journey"
-          ? `j:${top.fromCode.toUpperCase()}:${top.toCode.toUpperCase()}`
-          : `s:${top.code.toUpperCase()}`;
+        topLine.kind === "journey"
+          ? `j:${topLine.fromCode.toUpperCase()}:${topLine.toCode.toUpperCase()}`
+          : `s:${topLine.code.toUpperCase()}`;
       document.cookie = `${COMMUTE_COOKIE_NAME}=${encodeURIComponent(rawVal)}; path=/; max-age=31536000; SameSite=Lax`;
     } else {
       document.cookie = `${COMMUTE_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
@@ -290,7 +792,7 @@ export function readVisitedRailItems(): VisitedRailEntry[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isValidVisitedEntry);
+    return parsed.filter(isValidVisitedEntry).map(normalizeVisitedEntry);
   } catch {
     return [];
   }
@@ -304,7 +806,7 @@ function writeVisitedRailItems(
   try {
     const trimmed = entries.slice(0, MAX_VISITS);
     window.localStorage.setItem(VISITS_STORAGE_KEY, JSON.stringify(trimmed));
-    syncCommuteCookieFromStores(savedOverride ?? readSavedRailItems(), trimmed);
+    syncHomeCookies(savedOverride ?? readSavedRailItems(), trimmed);
     window.dispatchEvent(new Event(SAVED_CHANGE_EVENT));
   } catch {
     // Ignore storage quota / privacy mode errors
@@ -330,7 +832,7 @@ export function readSavedRailItems(): SavedRailItem[] {
           STORAGE_KEY_V2,
           JSON.stringify(migrated.slice(0, MAX_ITEMS)),
         );
-        syncCommuteCookieFromStores(migrated, readVisitedRailItems());
+        syncHomeCookies(migrated, readVisitedRailItems());
         return migrated;
       }
     }
@@ -345,7 +847,7 @@ function writeSavedRailItems(items: SavedRailItem[]): void {
   try {
     const normalized = normalizeDefaultJourney(items).slice(0, MAX_ITEMS);
     window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(normalized));
-    syncCommuteCookieFromStores(normalized, readVisitedRailItems());
+    syncHomeCookies(normalized, readVisitedRailItems());
     window.dispatchEvent(new Event(SAVED_CHANGE_EVENT));
   } catch {
     // Ignore storage quota / privacy mode errors
@@ -356,23 +858,9 @@ export function getHomeLines(maxLines = 4): HomeLineEntry[] {
   return rankHomeLines(readSavedRailItems(), readVisitedRailItems(), maxLines);
 }
 
-export function recordRailVisit(item: SavedRailItem): void {
+export function recordRailVisit(item: SavedRailItem, nowMs = Date.now()): void {
   if (typeof window === "undefined") return;
-  const key = savedItemKey(item);
-  const current = readVisitedRailItems();
-  const existing = current.find((v) => savedItemKey(v.item) === key);
-  const nextEntry: VisitedRailEntry = {
-    item,
-    visits: (existing?.visits ?? 0) + 1,
-    lastVisitedAt: Date.now(),
-  };
-  const rest = current.filter((v) => savedItemKey(v.item) !== key);
-  // Keep highest-visit and most-recent entries within MAX_VISITS
-  const combined = [nextEntry, ...rest].sort(
-    (a, b) =>
-      (b.visits >= 3 ? 1 : 0) - (a.visits >= 3 ? 1 : 0) ||
-      b.lastVisitedAt - a.lastVisitedAt,
-  );
+  const combined = applyRailVisit(readVisitedRailItems(), item, nowMs);
   writeVisitedRailItems(combined);
 }
 
@@ -598,10 +1086,40 @@ function writeSavedTrips(trips: SavedTrip[]): void {
     const trimmed = trips.slice(0, MAX_TRIPS);
     window.localStorage.setItem(TRIPS_STORAGE_KEY, JSON.stringify(trimmed));
     syncTripsCookie(trimmed);
+    syncHomeCookies(undefined, undefined, trimmed);
     window.dispatchEvent(new Event(SAVED_CHANGE_EVENT));
   } catch {
     // Ignore storage errors
   }
+}
+
+export function filterTripsForCorridor<
+  T extends { fromCode: string; toCode: string },
+>(trips: ReadonlyArray<T>, fromCode: string, toCode: string): T[] {
+  const fc = fromCode.trim().toUpperCase();
+  const tc = toCode.trim().toUpperCase();
+  if (!fc || !tc) return [];
+  return trips.filter(
+    (t) =>
+      t.fromCode.trim().toUpperCase() === fc &&
+      t.toCode.trim().toUpperCase() === tc,
+  );
+}
+
+function matchesTripTarget(
+  candidate: SavedTrip,
+  params: {
+    fromCode: string;
+    toCode: string;
+    depTimeHm: string;
+    uid?: string | null;
+    tripKey?: string | null;
+  },
+): boolean {
+  const candidateKey = savedTripKey(candidate);
+  if (candidateKey === savedTripKey(params)) return true;
+  if (params.tripKey && candidateKey === params.tripKey) return true;
+  return false;
 }
 
 export function isTripSaved(params: {
@@ -609,9 +1127,9 @@ export function isTripSaved(params: {
   toCode: string;
   depTimeHm: string;
   uid?: string | null;
+  tripKey?: string | null;
 }): boolean {
-  const key = savedTripKey(params);
-  return readSavedTrips().some((t) => savedTripKey(t) === key);
+  return readSavedTrips().some((t) => matchesTripTarget(t, params));
 }
 
 export function saveTrip(
@@ -638,21 +1156,83 @@ export function removeSavedTrip(params: {
   toCode: string;
   depTimeHm: string;
   uid?: string | null;
+  tripKey?: string | null;
 }): SavedTrip[] {
-  const key = savedTripKey(params);
-  const next = readSavedTrips().filter((t) => savedTripKey(t) !== key);
+  const next = readSavedTrips().filter((t) => !matchesTripTarget(t, params));
   writeSavedTrips(next);
   return next;
 }
 
 export function toggleSavedTrip(
-  trip: Omit<SavedTrip, "id" | "savedAt">,
+  trip: Omit<SavedTrip, "id" | "savedAt"> & { tripKey?: string | null },
 ): boolean {
-  const exists = isTripSaved(trip);
+  const { tripKey, ...rest } = trip;
+  const target = { ...rest, tripKey };
+  const exists = isTripSaved(target);
   if (exists) {
-    removeSavedTrip(trip);
+    removeSavedTrip(target);
     return false;
   }
-  saveTrip(trip);
+  saveTrip(rest);
   return true;
+}
+
+export interface SavedStateSnapshot {
+  mounted: boolean;
+  trips: SavedTrip[];
+  saved: SavedRailItem[];
+  visited: VisitedRailEntry[];
+}
+
+const SERVER_SAVED_STATE_SNAPSHOT: SavedStateSnapshot = Object.freeze({
+  mounted: false,
+  trips: [],
+  saved: [],
+  visited: [],
+});
+
+let cachedStateRaw = "";
+let cachedStateSnapshot: SavedStateSnapshot = SERVER_SAVED_STATE_SNAPSHOT;
+
+export function subscribeSavedStore(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(SAVED_CHANGE_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(SAVED_CHANGE_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
+export function getClientSavedStateSnapshot(): SavedStateSnapshot {
+  if (typeof window === "undefined") return SERVER_SAVED_STATE_SNAPSHOT;
+  let tripsRaw = "";
+  let savedV2Raw = "";
+  let savedV1Raw = "";
+  let visitedRaw = "";
+  try {
+    tripsRaw = window.localStorage.getItem(TRIPS_STORAGE_KEY) ?? "";
+    savedV2Raw = window.localStorage.getItem(STORAGE_KEY_V2) ?? "";
+    savedV1Raw = window.localStorage.getItem(STORAGE_KEY_V1) ?? "";
+    visitedRaw = window.localStorage.getItem(VISITS_STORAGE_KEY) ?? "";
+  } catch {
+    return cachedStateSnapshot.mounted
+      ? cachedStateSnapshot
+      : { mounted: true, trips: [], saved: [], visited: [] };
+  }
+  const combinedRaw = `${tripsRaw}\0${savedV2Raw}\0${savedV1Raw}\0${visitedRaw}`;
+  if (combinedRaw !== cachedStateRaw || !cachedStateSnapshot.mounted) {
+    cachedStateRaw = combinedRaw;
+    cachedStateSnapshot = {
+      mounted: true,
+      trips: readSavedTrips(),
+      saved: readSavedRailItems(),
+      visited: readVisitedRailItems(),
+    };
+  }
+  return cachedStateSnapshot;
+}
+
+export function getServerSavedStateSnapshot(): SavedStateSnapshot {
+  return SERVER_SAVED_STATE_SNAPSHOT;
 }

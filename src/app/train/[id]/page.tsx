@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
 import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
 import { OperatorLogo } from "@/components/OperatorLogo";
+import { RecordVisit } from "@/components/RecordVisit";
 import { SaveTripButton } from "@/components/SaveTripButton";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TripLiveAndHistoryView } from "@/components/TripLiveAndHistoryView";
@@ -153,6 +154,17 @@ export default async function TrainProfilePage({
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
+      {displayFrom.code.toUpperCase() !== displayTo.code.toUpperCase() ? (
+        <RecordVisit
+          item={{
+            kind: "journey",
+            fromCode: displayFrom.code,
+            fromName: displayFrom.name,
+            toCode: displayTo.code,
+            toName: displayTo.name,
+          }}
+        />
+      ) : null}
       {isPastRun ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--signal-amber)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
           <p className="text-[var(--text-primary)]">

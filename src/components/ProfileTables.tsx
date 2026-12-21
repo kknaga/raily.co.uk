@@ -10,6 +10,7 @@ import type {
 import { formatDuration, formatTimeHm, trainClassToSlug } from "@/lib/format";
 import { DelayRepayBadge, StatusBadge } from "./Badges";
 import { OperatorLogo } from "./OperatorLogo";
+import { SaveTripButton } from "./SaveTripButton";
 import { SortableTable, type SortableColumn } from "./SortableTable";
 
 type RouteRun = RouteProfileData["recentRuns"][number];
@@ -19,11 +20,18 @@ type ClassRun = TrainClassProfileData["recentRuns"][number];
 
 export function RouteRunsTable({
   runs,
+  routeContext,
   initialSortKey,
   initialDirection = "descending",
   emptyMessage = "No matching services in this view.",
 }: {
   runs: RouteRun[];
+  routeContext?: {
+    fromCode: string;
+    fromName: string;
+    toCode: string;
+    toName: string;
+  };
   initialSortKey?: string;
   initialDirection?: "ascending" | "descending";
   emptyMessage?: string;
@@ -36,20 +44,25 @@ export function RouteRunsTable({
       sortable: true,
       mobileRole: "title",
       sortValue: (r) => `${r.serviceDate} ${r.scheduledDeparture ?? ""}`,
-      render: (r) => (
-        <div>
-          <Link
-            href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
-          >
-            {formatTimeHm(r.scheduledDeparture)} departure
-          </Link>
-          <p className="text-xs text-[var(--text-muted)]">
-            {r.serviceDate}
-            {r.headcode ? ` · ${r.headcode}` : ""}
-          </p>
-        </div>
-      ),
+      render: (r) => {
+        const href = routeContext
+          ? `/train/${encodeURIComponent(r.rid)}?from=${encodeURIComponent(routeContext.fromCode)}&to=${encodeURIComponent(routeContext.toCode)}`
+          : `/train/${encodeURIComponent(r.rid)}`;
+        return (
+          <div>
+            <Link
+              href={href}
+              className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
+            >
+              {formatTimeHm(r.scheduledDeparture)} departure
+            </Link>
+            <p className="text-xs text-[var(--text-muted)]">
+              {r.serviceDate}
+              {r.headcode ? ` · ${r.headcode}` : ""}
+            </p>
+          </div>
+        );
+      },
     },
     {
       key: "operator",
@@ -138,6 +151,38 @@ export function RouteRunsTable({
         />
       ),
     },
+    ...(routeContext
+      ? [
+          {
+            key: "pin",
+            label: "Pin",
+            type: "text" as const,
+            align: "right" as const,
+            sortable: false,
+            mobileRole: "summary" as const,
+            render: (r: RouteRun) => {
+              const depHm = formatTimeHm(r.scheduledDeparture);
+              if (depHm === "-") return null;
+              return (
+                <SaveTripButton
+                  compact
+                  shortLabel
+                  trip={{
+                    uid: r.uid,
+                    depTimeHm: depHm,
+                    fromCode: routeContext.fromCode,
+                    fromName: routeContext.fromName,
+                    toCode: routeContext.toCode,
+                    toName: routeContext.toName,
+                    tocCode: r.tocCode,
+                    operatorShortName: r.operatorShortName,
+                  }}
+                />
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   return (

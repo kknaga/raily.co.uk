@@ -11,11 +11,18 @@ import {
 import { getServerSiteCityId } from "@/lib/rail/city-cookie";
 import {
   COMMUTE_COOKIE_NAME,
+  FRECENCY_COOKIE_NAME,
+  parseFrecencyCookie,
   parseHomeCommuteCookie,
   parseTripsCookie,
+  rankHomeCorridors,
   TRIPS_COOKIE_NAME,
+  type HomeCorridorEntry,
+  type SavedRailItem,
   type SavedTripSpec,
+  type VisitedRailEntry,
 } from "@/lib/saved-rail";
+import { resolveStationFromQuery } from "@/lib/rail/stations";
 import { SITE_URL, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -27,27 +34,106 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
+function resolveName(code: string): string {
+  return resolveStationFromQuery(code)?.name ?? code.toUpperCase();
+}
+
+function buildInitialHomeState({
+  initialSpecs,
+  frecencyEntries,
+  commuteCookie,
+}: {
+  initialSpecs: SavedTripSpec[];
+  frecencyEntries: ReturnType<typeof parseFrecencyCookie>;
+  commuteCookie: ReturnType<typeof parseHomeCommuteCookie>;
+}): { serverNowMs: number; initialCorridors: HomeCorridorEntry[] } {
+  const serverNowMs = Date.now();
+  const saved: SavedRailItem[] = [];
+  const visited: VisitedRailEntry[] = [];
+
+  for (const entry of frecencyEntries) {
+    const fromName = resolveName(entry.fromCode);
+    const toName = resolveName(entry.toCode);
+    const journeyItem: SavedRailItem = {
+      kind: "journey",
+      fromCode: entry.fromCode,
+      fromName,
+      toCode: entry.toCode,
+      toName,
+      ...(entry.flags === 2 ? { isDefault: true } : {}),
+    };
+    if (entry.flags === 1 || entry.flags === 2) {
+      saved.push(journeyItem);
+    }
+    if (entry.visits > 0 && entry.lastVisitedAt > 0) {
+      visited.push({
+        item: {
+          kind: "journey",
+          fromCode: entry.fromCode,
+          fromName,
+          toCode: entry.toCode,
+          toName,
+        },
+        visits: entry.visits,
+        lastVisitedAt: entry.lastVisitedAt,
+        score: entry.score > 0 ? entry.score : entry.visits,
+        ...(entry.slotCounts ? { slotCounts: entry.slotCounts } : {}),
+      });
+    }
+  }
+
+  if (frecencyEntries.length === 0 && commuteCookie?.kind === "corridor") {
+    visited.push({
+      item: {
+        kind: "journey",
+        fromCode: commuteCookie.fromCode,
+        fromName: resolveName(commuteCookie.fromCode),
+        toCode: commuteCookie.toCode,
+        toName: resolveName(commuteCookie.toCode),
+      },
+      visits: 1,
+      lastVisitedAt: serverNowMs,
+      score: 1,
+    });
+  }
+
+  const initialSpecsMapped = initialSpecs.map((s) => ({
+    fromCode: s.fromCode,
+    fromName: resolveName(s.fromCode),
+    toCode: s.toCode,
+    toName: resolveName(s.toCode),
+    savedAt: serverNowMs,
+  }));
+
+  const initialCorridors = rankHomeCorridors({
+    saved,
+    savedTrips: initialSpecsMapped,
+    visited,
+    maxCorridors: 6,
+    nowMs: serverNowMs,
+  });
+
+  return { serverNowMs, initialCorridors };
+}
+
 export default async function HomePage() {
   const cookieStore = await cookies();
   const initialSpecs: SavedTripSpec[] = parseTripsCookie(
     cookieStore.get(TRIPS_COOKIE_NAME)?.value,
   );
+  const frecencyEntries = parseFrecencyCookie(
+    cookieStore.get(FRECENCY_COOKIE_NAME)?.value,
+  );
   const commuteCookie = parseHomeCommuteCookie(
     cookieStore.get(COMMUTE_COOKIE_NAME)?.value,
   );
+  const { serverNowMs, initialCorridors } = buildInitialHomeState({
+    initialSpecs,
+    frecencyEntries,
+    commuteCookie,
+  });
 
-  const initialCorridorSpec =
-    initialSpecs.length > 0
-      ? {
-          fromCode: initialSpecs[0].fromCode,
-          toCode: initialSpecs[0].toCode,
-        }
-      : commuteCookie?.kind === "corridor"
-        ? {
-            fromCode: commuteCookie.fromCode,
-            toCode: commuteCookie.toCode,
-          }
-        : null;
+  const initialCorridorSpec = initialCorridors[0] ?? null;
 
   const [initialTrips, initialCorridor, initialCityId]: [
     LiveTripSnapshot[],
@@ -93,6 +179,8 @@ export default async function HomePage() {
         initialTrips={initialTrips}
         initialHash={initialHash}
         initialCorridor={initialCorridor}
+        initialCorridors={initialCorridors}
+        initialNowMs={serverNowMs}
         initialCityId={initialCityId}
       />
     </div>

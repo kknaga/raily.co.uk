@@ -192,6 +192,16 @@ export function RouteRunsExplorer({
 
           <RouteRunsTable
             runs={filtered}
+            routeContext={
+              !isCircular
+                ? {
+                    fromCode: originCode,
+                    fromName: originName,
+                    toCode: destCode,
+                    toName: destName,
+                  }
+                : undefined
+            }
             emptyMessage={
               activeFilter === "upcoming"
                 ? "No more scheduled departures remaining today."

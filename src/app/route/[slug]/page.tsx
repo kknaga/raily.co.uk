@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
@@ -6,16 +7,26 @@ import { AdSlot } from "@/components/AdSlot";
 import { CorridorLivePicker } from "@/components/CorridorLivePicker";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
+import { PinButton } from "@/components/PinButton";
+import { RecordVisit } from "@/components/RecordVisit";
 import { RouteRunsExplorer } from "@/components/RouteRunsExplorer";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { WindowTabs } from "@/components/WindowTabs";
 import { formatDuration, trainClassToSlug } from "@/lib/format";
-import { getCorridorLiveOnlyTrips } from "@/lib/queries/live-trips";
+import {
+  getCorridorLiveOnlyTrips,
+  resolveLiveTripsBatch,
+} from "@/lib/queries/live-trips";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
 import { formatUkDateShort } from "@/lib/rail/cadence";
 import { buildRouteEditorial } from "@/lib/rail/editorial";
+import {
+  filterTripsForCorridor,
+  parseTripsCookie,
+  TRIPS_COOKIE_NAME,
+} from "@/lib/saved-rail";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -63,10 +74,8 @@ export default async function RouteProfilePage({
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ window?: string; date?: string }>;
 }) {
-  const [{ slug }, { window: rawWindow, date: rawDate }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [{ slug }, { window: rawWindow, date: rawDate }, cookieStore] =
+    await Promise.all([params, searchParams, cookies()]);
   const window = parseTimeWindow(rawWindow);
   const [profile, archiveCoverage] = await Promise.all([
     getRouteProfile(slug, window, rawDate),
@@ -90,13 +99,25 @@ export default async function RouteProfilePage({
   } = profile;
   const originCode = route.originCrs ?? route.originTiploc;
   const destCode = route.destCrs ?? route.destTiploc;
-  const liveCrowding = !route.isCircular
-    ? await getCorridorLiveOnlyTrips({
-        fromQuery: originCode,
-        toQuery: destCode,
-        limit: 12,
-      })
-    : null;
+  const routeSpecs = !route.isCircular
+    ? filterTripsForCorridor(
+        parseTripsCookie(cookieStore.get(TRIPS_COOKIE_NAME)?.value),
+        originCode,
+        destCode,
+      )
+    : [];
+  const [liveCrowding, initialPinnedTrips] = !route.isCircular
+    ? await Promise.all([
+        getCorridorLiveOnlyTrips({
+          fromQuery: originCode,
+          toQuery: destCode,
+          limit: 12,
+        }),
+        routeSpecs.length > 0
+          ? resolveLiveTripsBatch(routeSpecs)
+          : Promise.resolve([]),
+      ])
+    : [null, []];
   const editorialParagraphs = buildRouteEditorial(profile, window);
 
   const jsonLd = {
@@ -124,6 +145,17 @@ export default async function RouteProfilePage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
+      {!route.isCircular ? (
+        <RecordVisit
+          item={{
+            kind: "journey",
+            fromCode: originCode,
+            fromName: route.originName,
+            toCode: destCode,
+            toName: route.destName,
+          }}
+        />
+      ) : null}
 
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div className="space-y-2.5">
@@ -212,6 +244,17 @@ export default async function RouteProfilePage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {!route.isCircular ? (
+            <PinButton
+              item={{
+                kind: "journey",
+                fromCode: originCode,
+                fromName: route.originName,
+                toCode: destCode,
+                toName: route.destName,
+              }}
+            />
+          ) : null}
           {reverseRouteSlug ? (
             <Link
               href={`/route/${reverseRouteSlug}?window=${window}${rawDate ? `&date=${encodeURIComponent(scheduleDate)}` : ""}`}
@@ -231,7 +274,10 @@ export default async function RouteProfilePage({
 
       {/* Live trains on non-circular routes */}
       {liveCrowding ? (
-        <CorridorLivePicker initialCorridor={liveCrowding} />
+        <CorridorLivePicker
+          initialCorridor={liveCrowding}
+          initialPinnedTrips={initialPinnedTrips}
+        />
       ) : null}
 
       {/* KPIs */}

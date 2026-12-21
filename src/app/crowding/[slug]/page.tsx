@@ -1,13 +1,23 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorLivePicker } from "@/components/CorridorLivePicker";
 import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
+import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import { buildCorridorSlug, resolveCorridorFromSlug } from "@/lib/queries/crowding";
-import { getCorridorLiveOnlyTrips } from "@/lib/queries/live-trips";
+import {
+  getCorridorLiveOnlyTrips,
+  resolveLiveTripsBatch,
+} from "@/lib/queries/live-trips";
+import {
+  filterTripsForCorridor,
+  parseTripsCookie,
+  TRIPS_COOKIE_NAME,
+} from "@/lib/saved-rail";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -41,20 +51,35 @@ export default async function CorridorCrowdingPage({
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ date?: string; at?: string }>;
 }) {
-  const [{ slug }, { date, at }] = await Promise.all([params, searchParams]);
+  const [{ slug }, { date, at }, cookieStore] = await Promise.all([
+    params,
+    searchParams,
+    cookies(),
+  ]);
   const resolved = resolveCorridorFromSlug(slug);
   if (!resolved) notFound();
 
   const fromCode = resolved.from.crs ?? resolved.from.tiploc;
   const toCode = resolved.to.crs ?? resolved.to.tiploc;
 
-  const liveCorridor = await getCorridorLiveOnlyTrips({
-    fromQuery: fromCode,
-    toQuery: toCode,
-    date: date ?? null,
-    atTime: at ?? null,
-    limit: 14,
-  });
+  const routeSpecs = filterTripsForCorridor(
+    parseTripsCookie(cookieStore.get(TRIPS_COOKIE_NAME)?.value),
+    fromCode,
+    toCode,
+  );
+
+  const [liveCorridor, initialPinnedTrips] = await Promise.all([
+    getCorridorLiveOnlyTrips({
+      fromQuery: fromCode,
+      toQuery: toCode,
+      date: date ?? null,
+      atTime: at ?? null,
+      limit: 14,
+    }),
+    routeSpecs.length > 0
+      ? resolveLiveTripsBatch(routeSpecs)
+      : Promise.resolve([]),
+  ]);
 
   if (!liveCorridor) notFound();
 
@@ -135,6 +160,15 @@ export default async function CorridorCrowdingPage({
             >
               <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             </Link>
+            <PinButton
+              item={{
+                kind: "journey",
+                fromCode: liveCorridor.from.code,
+                fromName: liveCorridor.from.name,
+                toCode: liveCorridor.to.code,
+                toName: liveCorridor.to.name,
+              }}
+            />
           </div>
         </div>
 
@@ -156,6 +190,7 @@ export default async function CorridorCrowdingPage({
 
       <CorridorLivePicker
         initialCorridor={liveCorridor}
+        initialPinnedTrips={initialPinnedTrips}
         initialDate={date ?? null}
         initialAtTime={at ?? null}
       />
