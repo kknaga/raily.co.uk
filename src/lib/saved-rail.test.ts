@@ -4,6 +4,7 @@ import {
   parseCommuteCookie,
   parseHomeCommuteCookie,
   parseTripsCookie,
+  rankHomeJourneys,
   rankHomeLines,
   savedItemKey,
   savedTripKey,
@@ -106,6 +107,100 @@ test("rankHomeLines prioritizes default favorite, other pinned, 3+ frequent visi
       { key: "j:PAD:ABW", isPinned: true, isDefault: false, visits: 1 },
       { key: "s:STP", isPinned: false, isDefault: false, visits: 4 },
       { key: "s:EAL", isPinned: false, isDefault: false, visits: 1 },
+    ],
+  );
+});
+
+test("rankHomeJourneys ignores stations, ranks default/pinned/frequent/recent journeys, deduplicates, and caps results", () => {
+  const pinnedStation: SavedRailItem = {
+    kind: "station",
+    code: "PAD",
+    name: "London Paddington",
+  };
+  const frequentStation: SavedRailItem = {
+    kind: "station",
+    code: "STP",
+    name: "London St Pancras",
+  };
+  const pinnedNonDefault: SavedRailItem = {
+    kind: "journey",
+    fromCode: "PAD",
+    fromName: "London Paddington",
+    toCode: "ABW",
+    toName: "Abbey Wood",
+    isDefault: false,
+  };
+  const pinnedDefault: SavedRailItem = {
+    kind: "journey",
+    fromCode: "STL",
+    fromName: "Southall",
+    toCode: "LST",
+    toName: "London Liverpool Street",
+    isDefault: true,
+  };
+  const frequentOlderHigher: SavedRailItem = {
+    kind: "journey",
+    fromCode: "ECR",
+    fromName: "East Croydon",
+    toCode: "LBG",
+    toName: "London Bridge",
+  };
+  const frequentNewerLower: SavedRailItem = {
+    kind: "journey",
+    fromCode: "BTN",
+    fromName: "Brighton",
+    toCode: "VIC",
+    toName: "London Victoria",
+  };
+  const recentNewer: SavedRailItem = {
+    kind: "journey",
+    fromCode: "RDG",
+    fromName: "Reading",
+    toCode: "PAD",
+    toName: "London Paddington",
+  };
+  const recentOlder: SavedRailItem = {
+    kind: "journey",
+    fromCode: "LDS",
+    fromName: "Leeds",
+    toCode: "MAN",
+    toName: "Manchester Piccadilly",
+  };
+
+  const visited: VisitedRailEntry[] = [
+    { item: frequentStation, visits: 20, lastVisitedAt: 900 },
+    { item: pinnedDefault, visits: 15, lastVisitedAt: 100 },
+    { item: pinnedNonDefault, visits: 8, lastVisitedAt: 200 },
+    { item: frequentOlderHigher, visits: 5, lastVisitedAt: 300 },
+    { item: frequentNewerLower, visits: 3, lastVisitedAt: 700 },
+    { item: recentOlder, visits: 1, lastVisitedAt: 400 },
+    { item: recentNewer, visits: 2, lastVisitedAt: 800 },
+  ];
+
+  const ranked = rankHomeJourneys(
+    [pinnedStation, pinnedNonDefault, pinnedDefault],
+    visited,
+    4,
+  );
+  assert.deepEqual(
+    ranked.map((j) => savedItemKey(j)),
+    ["j:STL:LST", "j:PAD:ABW", "j:ECR:LBG", "j:BTN:VIC"],
+  );
+
+  const rankedUnclipped = rankHomeJourneys(
+    [pinnedStation, pinnedNonDefault, pinnedDefault],
+    visited,
+    10,
+  );
+  assert.deepEqual(
+    rankedUnclipped.map((j) => savedItemKey(j)),
+    [
+      "j:STL:LST",
+      "j:PAD:ABW",
+      "j:ECR:LBG",
+      "j:BTN:VIC",
+      "j:RDG:PAD",
+      "j:LDS:MAN",
     ],
   );
 });

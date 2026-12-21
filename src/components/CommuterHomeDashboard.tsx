@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -10,7 +11,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight, Plus } from "lucide-react";
 import type {
   CorridorLiveTripsResult,
   LiveTripSnapshot,
@@ -23,9 +24,11 @@ import {
 } from "@/lib/rail/city-catalog";
 import {
   buildCorridorSlug,
+  rankHomeJourneys,
   readSavedRailItems,
   readSavedTrips,
   readVisitedRailItems,
+  saveAndSetDefaultJourney,
   SAVED_CHANGE_EVENT,
   savedItemKey,
   savedTripKey,
@@ -33,6 +36,7 @@ import {
   type SavedRailItem,
   type SavedTrip,
   type SavedTripSpec,
+  type VisitedRailEntry,
 } from "@/lib/saved-rail";
 import { resolveFirstStationMatch } from "./HomeFinderHero";
 import { LiveRefreshButton } from "./LiveRefreshButton";
@@ -64,6 +68,7 @@ const QUICK_CORRIDORS = [
 function deriveRecentStations(
   trips: SavedTrip[],
   legacy: SavedRailItem[],
+  visited: VisitedRailEntry[],
 ): StationOption[] {
   const seen = new Set<string>();
   const out: StationOption[] = [];
@@ -89,7 +94,7 @@ function deriveRecentStations(
       push(item.code, item.name);
     }
   }
-  for (const v of readVisitedRailItems()) {
+  for (const v of visited) {
     if (v.item.kind === "journey") {
       push(v.item.fromCode, v.item.fromName);
       push(v.item.toCode, v.item.toName);
@@ -153,11 +158,13 @@ let cachedClientSnapshot: {
   mounted: boolean;
   trips: SavedTrip[];
   legacy: SavedRailItem[];
+  visited: VisitedRailEntry[];
   recent: StationOption[];
 } = {
   mounted: false,
   trips: [],
   legacy: [],
+  visited: [],
   recent: [],
 };
 
@@ -167,14 +174,16 @@ function getClientSavedSnapshot() {
   if (typeof window === "undefined") return SERVER_SNAPSHOT;
   const trips = readSavedTrips();
   const legacy = readSavedRailItems();
-  const rawKey = `${JSON.stringify(trips)}|${JSON.stringify(legacy)}`;
+  const visited = readVisitedRailItems();
+  const rawKey = `${JSON.stringify(trips)}|${JSON.stringify(legacy)}|${JSON.stringify(visited)}`;
   if (rawKey !== cachedClientSnapshotRaw || !cachedClientSnapshot.mounted) {
     cachedClientSnapshotRaw = rawKey;
     cachedClientSnapshot = {
       mounted: true,
       trips,
       legacy,
-      recent: deriveRecentStations(trips, legacy),
+      visited,
+      recent: deriveRecentStations(trips, legacy, visited),
     };
   }
   return cachedClientSnapshot;
@@ -197,12 +206,14 @@ function buildSavedCorridors({
   savedTrips,
   initialSpecs,
   legacySaved,
+  visitedItems,
   initialCorridor,
 }: {
   mounted: boolean;
   savedTrips: SavedTrip[];
   initialSpecs: SavedTripSpec[];
   legacySaved: SavedRailItem[];
+  visitedItems: VisitedRailEntry[];
   initialCorridor: CorridorLiveTripsResult | null;
 }): HomeCorridorOption[] {
   const seen = new Set<string>();
@@ -257,9 +268,15 @@ function buildSavedCorridors({
     }
   }
 
-  for (const item of legacySaved) {
-    if (item.kind === "journey") {
-      push(item.fromCode, item.fromName, item.toCode, item.toName);
+  if (mounted) {
+    for (const j of rankHomeJourneys(legacySaved, visitedItems, 4)) {
+      push(j.fromCode, j.fromName, j.toCode, j.toName);
+    }
+  } else {
+    for (const item of legacySaved) {
+      if (item.kind === "journey") {
+        push(item.fromCode, item.fromName, item.toCode, item.toName);
+      }
     }
   }
 
@@ -295,8 +312,14 @@ export function CommuterHomeDashboard({
     () => initialCityId,
   );
   const activeCity = getSiteCityById(activeCityId);
+  const emptyHeadingId = useId();
+  const howItWorksHeadingId = useId();
+  const addRoutePanelId = useId();
   const fromInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
+  const addRouteTriggerRef = useRef<HTMLButtonElement>(null);
+  const addFromInputRef = useRef<HTMLInputElement>(null);
+  const addToInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLElement>(null);
 
   const [fromStation, setFromStation] = useState<StationOption | null>(null);
@@ -305,6 +328,18 @@ export function CommuterHomeDashboard({
   const [toQuery, setToQuery] = useState("");
   const [fromError, setFromError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [showAddRoute, setShowAddRoute] = useState(false);
+  const [addFromStation, setAddFromStation] = useState<StationOption | null>(
+    null,
+  );
+  const [addFromQuery, setAddFromQuery] = useState("");
+  const [addToStation, setAddToStation] = useState<StationOption | null>(null);
+  const [addToQuery, setAddToQuery] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
+  const [addFieldError, setAddFieldError] = useState<"from" | "to" | null>(
+    null,
+  );
+  const [addingRoute, setAddingRoute] = useState(false);
   const [mountTimeMs] = useState(() => Date.now());
   const [selectedCorridorKey, setSelectedCorridorKey] = useState<string | null>(
     null,
@@ -321,7 +356,13 @@ export function CommuterHomeDashboard({
     getClientSavedSnapshot,
     getServerSavedSnapshot,
   );
-  const { mounted, trips: savedTrips, legacy: legacySaved, recent: recentStations } = store;
+  const {
+    mounted,
+    trips: savedTrips,
+    legacy: legacySaved,
+    visited: visitedItems,
+    recent: recentStations,
+  } = store;
 
   const comboboxStations = useMemo<StationOption[]>(() => {
     if (!activeCity) return recentStations;
@@ -368,9 +409,17 @@ export function CommuterHomeDashboard({
         savedTrips,
         initialSpecs,
         legacySaved,
+        visitedItems,
         initialCorridor,
       }),
-    [initialCorridor, initialSpecs, legacySaved, mounted, savedTrips],
+    [
+      initialCorridor,
+      initialSpecs,
+      legacySaved,
+      mounted,
+      savedTrips,
+      visitedItems,
+    ],
   );
 
   const baseCorridor = useMemo(() => {
@@ -693,6 +742,116 @@ export function CommuterHomeDashboard({
     setFromError(null);
   }
 
+  function handleOpenAddRoute() {
+    setAddError(null);
+    setAddFieldError(null);
+    if (!addFromQuery.trim() && fromQuery.trim()) {
+      setAddFromStation(fromStation);
+      setAddFromQuery(fromQuery);
+    }
+    if (!addToQuery.trim() && toQuery.trim()) {
+      setAddToStation(toStation);
+      setAddToQuery(toQuery);
+    }
+    setShowAddRoute(true);
+    requestAnimationFrame(() => {
+      addFromInputRef.current?.focus();
+    });
+  }
+
+  function handleCloseAddRoute() {
+    setShowAddRoute(false);
+    setAddError(null);
+    setAddFieldError(null);
+    requestAnimationFrame(() => {
+      addRouteTriggerRef.current?.focus();
+    });
+  }
+
+  function handleAddSwapInputs() {
+    const prevFrom = addFromStation;
+    const prevQuery = addFromQuery;
+    setAddFromStation(addToStation);
+    setAddFromQuery(addToQuery);
+    setAddToStation(prevFrom);
+    setAddToQuery(prevQuery);
+    setAddError(null);
+    setAddFieldError(null);
+  }
+
+  async function handleAddRouteSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const rawFrom = addFromQuery.trim();
+    const rawTo = addToQuery.trim();
+
+    if (!rawFrom) {
+      setAddError("Select a departure station");
+      setAddFieldError("from");
+      addFromInputRef.current?.focus();
+      return;
+    }
+    if (!rawTo) {
+      setAddError("Select a destination station");
+      setAddFieldError("to");
+      addToInputRef.current?.focus();
+      return;
+    }
+
+    setAddError(null);
+    setAddFieldError(null);
+    setAddingRoute(true);
+
+    try {
+      const [rFrom, rTo] = await Promise.all([
+        addFromStation && addFromStation.name === rawFrom
+          ? Promise.resolve(addFromStation)
+          : resolveFirstStationMatch(rawFrom),
+        addToStation && addToStation.name === rawTo
+          ? Promise.resolve(addToStation)
+          : resolveFirstStationMatch(rawTo),
+      ]);
+
+      if (!rFrom) {
+        setAddError(
+          "Couldn't match that departure station. Pick one from the list.",
+        );
+        setAddFieldError("from");
+        addFromInputRef.current?.focus();
+        return;
+      }
+      if (!rTo) {
+        setAddError(
+          "Couldn't match that destination station. Pick one from the list.",
+        );
+        setAddFieldError("to");
+        addToInputRef.current?.focus();
+        return;
+      }
+      if (rFrom.code.toUpperCase() === rTo.code.toUpperCase()) {
+        setAddError("Choose two different stations for your route.");
+        setAddFieldError("to");
+        addToInputRef.current?.focus();
+        return;
+      }
+
+      saveAndSetDefaultJourney({
+        fromCode: rFrom.code,
+        fromName: rFrom.name,
+        toCode: rTo.code,
+        toName: rTo.name,
+      });
+      setAddFromStation(null);
+      setAddFromQuery("");
+      setAddToStation(null);
+      setAddToQuery("");
+      setAddError(null);
+      setAddFieldError(null);
+      setShowAddRoute(false);
+    } finally {
+      setAddingRoute(false);
+    }
+  }
+
   async function handleSearchSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const rawFrom = fromQuery.trim();
@@ -768,7 +927,7 @@ export function CommuterHomeDashboard({
       {/* Centered Logo + Search always on top */}
       <section
         aria-label="Find train crowding"
-        className={hasBoard ? "space-y-6 pt-2 sm:pt-4" : "space-y-8 pt-10 sm:pt-16"}
+        className={hasBoard ? "space-y-6 pt-2 sm:pt-4" : "space-y-8 pt-6 sm:pt-10"}
       >
         <div className="flex flex-col items-center space-y-2 text-center">
           <RailyLogo variant="full" size="lg" />
@@ -1020,13 +1179,229 @@ export function CommuterHomeDashboard({
         </section>
       ) : (
         <section
-          aria-label="Get started"
-          className="space-y-5 border-t border-[var(--border-subtle)] pt-6"
+          aria-labelledby={emptyHeadingId}
+          className="space-y-6 border-t border-[var(--border-subtle)] pt-6"
         >
-          <p className="text-sm text-[var(--text-muted)]">
-            Search a journey to pin a route or save daily departures here for
-            live carriage crowding and upcoming trains around now.
-          </p>
+          <div className="space-y-4 rounded-[3px] border border-dashed border-[var(--border-control)] bg-[var(--bg-surface)]/75 p-5 sm:p-6">
+            <div className="space-y-1.5">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                Your commute board
+              </p>
+              <h2
+                id={emptyHeadingId}
+                className="font-serif text-lg font-semibold text-[var(--text-primary)] sm:text-xl"
+              >
+                Your frequent routes will appear here
+              </h2>
+              <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-muted)]">
+                As you start checking trains, the routes you use most show up
+                here automatically with upcoming departures and live carriage
+                crowding — or add a route right away.
+              </p>
+            </div>
+
+            {!showAddRoute ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  ref={addRouteTriggerRef}
+                  type="button"
+                  aria-expanded={showAddRoute}
+                  aria-controls={addRoutePanelId}
+                  onClick={handleOpenAddRoute}
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Add a route</span>
+                </button>
+                <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                  Saved on this device · no account
+                </span>
+              </div>
+            ) : (
+              <form
+                id={addRoutePanelId}
+                onSubmit={handleAddRouteSubmit}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && !e.defaultPrevented) {
+                    handleCloseAddRoute();
+                  }
+                }}
+                noValidate
+                className="space-y-3 border-t border-[var(--border-subtle)] pt-4"
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)] sm:items-end">
+                  <StationCombobox
+                    name="add-from"
+                    label="From station"
+                    placeholder="Departure station"
+                    value={addFromStation}
+                    query={addFromQuery}
+                    onQueryChange={(v) => {
+                      setAddFromQuery(v);
+                      if (addFieldError === "from") {
+                        setAddError(null);
+                        setAddFieldError(null);
+                      }
+                    }}
+                    onSelect={(st) => {
+                      setAddFromStation(st);
+                      if (addFieldError === "from") {
+                        setAddError(null);
+                        setAddFieldError(null);
+                      }
+                    }}
+                    popularStations={comboboxStations}
+                    recentLabel={comboboxLabel}
+                    error={addFieldError === "from" ? addError : null}
+                    hideErrorInline
+                    enterKeyHint="next"
+                    inputRef={addFromInputRef}
+                    required
+                    heightClass="h-11"
+                  />
+
+                  <div className="hidden sm:block">
+                    <button
+                      type="button"
+                      onClick={handleAddSwapInputs}
+                      aria-label="Swap stations"
+                      title="Swap"
+                      className="inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
+                    >
+                      <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <StationCombobox
+                    name="add-to"
+                    label="To station"
+                    placeholder="Destination station"
+                    value={addToStation}
+                    query={addToQuery}
+                    onQueryChange={(v) => {
+                      setAddToQuery(v);
+                      if (addFieldError === "to") {
+                        setAddError(null);
+                        setAddFieldError(null);
+                      }
+                    }}
+                    onSelect={(st) => {
+                      setAddToStation(st);
+                      if (addFieldError === "to") {
+                        setAddError(null);
+                        setAddFieldError(null);
+                      }
+                    }}
+                    popularStations={comboboxStations}
+                    recentLabel={comboboxLabel}
+                    error={addFieldError === "to" ? addError : null}
+                    hideErrorInline
+                    enterKeyHint="done"
+                    inputRef={addToInputRef}
+                    required
+                    heightClass="h-11"
+                  />
+                </div>
+
+                {addError ? (
+                  <p
+                    role="alert"
+                    className="text-xs font-medium text-[var(--signal-crimson)]"
+                  >
+                    {addError}
+                  </p>
+                ) : null}
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleAddSwapInputs}
+                    aria-label="Swap stations"
+                    title="Swap"
+                    className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:hidden"
+                  >
+                    <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={addingRoute}
+                    className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-[3px] bg-[var(--train-ink)] px-4 text-sm font-medium text-[var(--bg-page)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] disabled:opacity-55"
+                  >
+                    {addingRoute ? "Adding…" : "Add to homepage"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCloseAddRoute}
+                    className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          <div aria-labelledby={howItWorksHeadingId} className="space-y-3">
+            <h2
+              id={howItWorksHeadingId}
+              className="font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+            >
+              How it works
+            </h2>
+            <ol className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <li className="space-y-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                <p
+                  aria-hidden="true"
+                  className="font-mono text-[11px] font-semibold text-[var(--text-muted)]"
+                >
+                  01
+                </p>
+                <h3 className="font-sans text-sm font-semibold tracking-normal text-[var(--text-primary)]">
+                  Search any UK journey
+                </h3>
+                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                  Enter two stations to check upcoming trains on your route, or
+                  just a departure station to open its live board.
+                </p>
+              </li>
+              <li className="space-y-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                <p
+                  aria-hidden="true"
+                  className="font-mono text-[11px] font-semibold text-[var(--text-muted)]"
+                >
+                  02
+                </p>
+                <h3 className="font-sans text-sm font-semibold tracking-normal text-[var(--text-primary)]">
+                  Read live &amp; typical crowding
+                </h3>
+                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                  <strong className="font-medium text-[var(--live-ink)]">
+                    Green
+                  </strong>{" "}
+                  shows live carriage sensors and real-time train position;
+                  muted gray shows typical crowding for that day and time.
+                </p>
+              </li>
+              <li className="space-y-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                <p
+                  aria-hidden="true"
+                  className="font-mono text-[11px] font-semibold text-[var(--text-muted)]"
+                >
+                  03
+                </p>
+                <h3 className="font-sans text-sm font-semibold tracking-normal text-[var(--text-primary)]">
+                  Your board builds itself
+                </h3>
+                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                  Routes you check regularly appear here automatically, along
+                  with any route you add or daily departure you save — stored
+                  only in this browser.
+                </p>
+              </li>
+            </ol>
+          </div>
 
           {legacySaved.length > 0 ? (
             <div className="space-y-2">

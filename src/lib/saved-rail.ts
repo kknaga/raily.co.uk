@@ -210,6 +210,23 @@ export function rankHomeLines(
   return out.slice(0, maxLines);
 }
 
+export function rankHomeJourneys(
+  saved: SavedRailItem[],
+  visited: VisitedRailEntry[],
+  maxJourneys = 4,
+): SavedJourneyItem[] {
+  const savedJourneys = saved.filter(
+    (i): i is SavedJourneyItem => i.kind === "journey",
+  );
+  const visitedJourneys = visited.filter(
+    (v): v is VisitedRailEntry & { item: SavedJourneyItem } =>
+      v.item.kind === "journey",
+  );
+  return rankHomeLines(savedJourneys, visitedJourneys, maxJourneys)
+    .map((entry) => entry.item)
+    .filter((i): i is SavedJourneyItem => i.kind === "journey");
+}
+
 function syncCommuteCookieFromStores(
   saved: SavedRailItem[],
   visited: VisitedRailEntry[],
