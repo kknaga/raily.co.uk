@@ -20,7 +20,9 @@ import {
 } from "@/lib/saved-rail";
 import {
   buildCorridorTimeBars,
+  mergeSelectedBarIfMissing,
   selectVisibleBlockTrips,
+  type CorridorTimeBar,
 } from "@/lib/corridor-timeline";
 import { LiveRefreshButton } from "./LiveRefreshButton";
 import { LiveTripCard } from "./LiveTrainView";
@@ -104,7 +106,11 @@ export function CorridorLivePicker({
     useState<CorridorLiveTripsResult>(initialCorridor);
   const [loading, setLoading] = useState(false);
   const [isNowMode, setIsNowMode] = useState(!initialDate && !initialAtTime);
-  const [selectedBarKey, setSelectedBarKey] = useState<string | null>(null);
+  const [selectedBarState, setSelectedBarState] = useState<{
+    key: string;
+    fallbackBar: CorridorTimeBar;
+  } | null>(null);
+  const [scrollResetSeq, setScrollResetSeq] = useState(0);
   const [visibleCount, setVisibleCount] = useState(12);
   const [mountTimeMs] = useState(() => Date.now());
   const [fetchedPinnedBundle, setFetchedPinnedBundle] = useState<{
@@ -386,7 +392,7 @@ export function CorridorLivePicker({
     const ac = new AbortController();
     fetchAbortRef.current = ac;
 
-    setSelectedBarKey(null);
+    setSelectedBarState(null);
     setVisibleCount(12);
     setLoading(true);
     try {
@@ -406,6 +412,7 @@ export function CorridorLivePicker({
         setCorridor(json);
         setIsNowMode(next.mode === "now");
         setVisibleCount(12);
+        setScrollResetSeq((n) => n + 1);
 
         if (typeof window !== "undefined") {
           const url = new URL(window.location.href);
@@ -442,15 +449,31 @@ export function CorridorLivePicker({
     );
   }
 
-  const bars = useMemo(
+  const rawBars = useMemo(
     () => buildCorridorTimeBars(activeCorridor.trips),
     [activeCorridor.trips],
   );
+  const bars = useMemo(
+    () =>
+      mergeSelectedBarIfMissing(rawBars, selectedBarState?.fallbackBar ?? null),
+    [rawBars, selectedBarState],
+  );
   const selectedBar = useMemo(
     () =>
-      selectedBarKey ? bars.find((b) => b.key === selectedBarKey) ?? null : null,
-    [bars, selectedBarKey],
+      selectedBarState
+        ? bars.find((b) => b.key === selectedBarState.key) ?? null
+        : null,
+    [bars, selectedBarState],
   );
+
+  function handleSelectBar(barKey: string | null) {
+    if (!barKey) {
+      setSelectedBarState(null);
+      return;
+    }
+    const match = bars.find((b) => b.key === barKey) ?? null;
+    setSelectedBarState(match ? { key: match.key, fallbackBar: match } : null);
+  }
   const blockAnchor = activeCorridor.blockAnchor ?? "center";
   const targetMs = useMemo(() => {
     if (isNowMode) {
@@ -552,8 +575,9 @@ export function CorridorLivePicker({
         windowEndIso={activeCorridor.windowEndIso}
         bars={bars}
         selectedBarKey={selectedBar?.key ?? null}
-        onSelectBar={setSelectedBarKey}
+        onSelectBar={handleSelectBar}
         onSelectBlock={(next) => void handleBlockChange(next)}
+        scrollResetSeq={scrollResetSeq}
         nowMs={nowMs}
         loading={loading}
         rightSlot={liveStatusSlot}
@@ -589,7 +613,7 @@ export function CorridorLivePicker({
             </p>
             <button
               type="button"
-              onClick={() => setSelectedBarKey(null)}
+              onClick={() => handleSelectBar(null)}
               className="cursor-pointer text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
             >
               Show all in block

@@ -310,3 +310,72 @@ export function selectVisibleBlockTrips({
     earlierTrips: [],
   };
 }
+
+/**
+ * Keeps a user-selected bar visible in the chart if a live sliding-window update
+ * moves past it, while always preferring the freshest bar data when it is still present.
+ */
+export function mergeSelectedBarIfMissing(
+  bars: ReadonlyArray<CorridorTimeBar>,
+  selectedFallback: CorridorTimeBar | null,
+): CorridorTimeBar[] {
+  if (!selectedFallback) return [...bars];
+  if (bars.some((b) => b.key === selectedFallback.key)) {
+    return [...bars];
+  }
+  return [...bars, selectedFallback].sort((a, b) => {
+    if (a.depMs != null && b.depMs != null && a.depMs !== b.depMs) {
+      return a.depMs - b.depMs;
+    }
+    if (a.depMs != null && b.depMs == null) return -1;
+    if (a.depMs == null && b.depMs != null) return 1;
+    return a.key.localeCompare(b.key);
+  });
+}
+
+/**
+ * Computes an adjusted horizontal `scrollLeft` after bars shift (e.g. a live update
+ * drops an older bar on the left edge) so the visible bars stay visually pinned.
+ * Returns `null` when no scroll adjustment is needed.
+ */
+export function computeAnchoredScrollLeft({
+  prevScrollLeft,
+  prevOffsets,
+  nextOffsets,
+}: {
+  prevScrollLeft: number;
+  prevOffsets: ReadonlyMap<string, number>;
+  nextOffsets: ReadonlyMap<string, number>;
+}): number | null {
+  if (prevOffsets.size === 0 || nextOffsets.size === 0) return null;
+
+  let anchorKey: string | null = null;
+  let anchorPrevOffset = Number.POSITIVE_INFINITY;
+  let fallbackKey: string | null = null;
+  let fallbackPrevOffset = Number.NEGATIVE_INFINITY;
+
+  for (const [key, prevOffset] of prevOffsets) {
+    if (!nextOffsets.has(key)) continue;
+    if (prevOffset >= prevScrollLeft - 1) {
+      if (prevOffset < anchorPrevOffset) {
+        anchorPrevOffset = prevOffset;
+        anchorKey = key;
+      }
+    } else if (prevOffset > fallbackPrevOffset) {
+      fallbackPrevOffset = prevOffset;
+      fallbackKey = key;
+    }
+  }
+
+  const chosenKey = anchorKey ?? fallbackKey;
+  if (!chosenKey) return null;
+
+  const oldOffset = prevOffsets.get(chosenKey);
+  const newOffset = nextOffsets.get(chosenKey);
+  if (oldOffset == null || newOffset == null) return null;
+
+  const delta = newOffset - oldOffset;
+  if (Math.abs(delta) <= 0.5) return null;
+
+  return Math.max(0, prevScrollLeft + delta);
+}

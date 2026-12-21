@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import {
+  computeAnchoredScrollLeft,
   computeBarTickMask,
   findNowDividerIndex,
   type CorridorBlockAnchor,
@@ -79,6 +80,7 @@ export function CorridorTimeBarChart({
   selectedBarKey,
   onSelectBar,
   onSelectBlock,
+  scrollResetSeq = 0,
   nowMs,
   loading = false,
   rightSlot,
@@ -97,14 +99,29 @@ export function CorridorTimeBarChart({
   selectedBarKey: string | null;
   onSelectBar: (barKey: string | null) => void;
   onSelectBlock: (next: CorridorBlockSelection) => void;
+  scrollResetSeq?: number;
   nowMs: number;
   loading?: boolean;
   rightSlot?: ReactNode;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [hoveredBarKey, setHoveredBarKey] = useState<string | null>(null);
+  const [dateInputOverride, setDateInputOverride] = useState<string | null>(
+    null,
+  );
+  const [timeInputOverride, setTimeInputOverride] = useState<string | null>(
+    null,
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
-  const barBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const barElMapRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const hasCenteredForSeqRef = useRef<number | null>(null);
+  const prevLayoutRef = useRef<{
+    scrollResetSeq: number;
+    barKeysSig: string;
+    nowDividerIdx: number | null;
+    scrollLeft: number;
+    offsets: Map<string, number>;
+  } | null>(null);
   const pickerId = useId();
   const dateInputId = useId();
   const timeInputId = useId();
@@ -154,21 +171,71 @@ export function CorridorTimeBarChart({
     [bars],
   );
 
-  // Horizontally center the Now divider (or middle bar) when the loaded block changes
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    if (!scroller || bars.length === 0) return;
-    if (scroller.scrollWidth <= scroller.clientWidth + 2) return;
+  const barKeysSig = useMemo(
+    () => bars.map((b) => b.key).join(","),
+    [bars],
+  );
 
-    const focusIdx =
-      nowDividerIdx != null
-        ? Math.min(bars.length - 1, Math.max(0, nowDividerIdx))
-        : Math.floor(bars.length / 2);
-    const ratio = (focusIdx + 0.5) / bars.length;
-    const targetLeft =
-      ratio * scroller.scrollWidth - scroller.clientWidth / 2;
-    scroller.scrollLeft = Math.max(0, targetLeft);
-  }, [windowStartIso, windowEndIso, bars.length, nowDividerIdx]);
+  // Center the chart only on initial load and explicit block navigation (`scrollResetSeq`).
+  // On live updates, preserve the user's scroll position and anchor it if bars shift left/right.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || bars.length === 0) {
+      prevLayoutRef.current = null;
+      return;
+    }
+
+    const currentOffsets = new Map<string, number>();
+    for (const bar of bars) {
+      const el = barElMapRef.current.get(bar.key);
+      if (el) {
+        currentOffsets.set(bar.key, el.offsetLeft);
+      }
+    }
+
+    const needsCenter = hasCenteredForSeqRef.current !== scrollResetSeq;
+    if (needsCenter) {
+      if (scroller.scrollWidth > scroller.clientWidth + 2) {
+        const focusIdx =
+          nowDividerIdx != null
+            ? Math.min(bars.length - 1, Math.max(0, nowDividerIdx))
+            : Math.floor(bars.length / 2);
+        const ratio = (focusIdx + 0.5) / bars.length;
+        const targetLeft =
+          ratio * scroller.scrollWidth - scroller.clientWidth / 2;
+        scroller.scrollLeft = Math.max(0, targetLeft);
+      } else {
+        scroller.scrollLeft = 0;
+      }
+      hasCenteredForSeqRef.current = scrollResetSeq;
+    } else if (
+      prevLayoutRef.current &&
+      prevLayoutRef.current.scrollResetSeq === scrollResetSeq &&
+      (prevLayoutRef.current.barKeysSig !== barKeysSig ||
+        prevLayoutRef.current.nowDividerIdx !== nowDividerIdx) &&
+      scroller.scrollWidth > scroller.clientWidth + 2
+    ) {
+      const anchoredLeft = computeAnchoredScrollLeft({
+        prevScrollLeft: prevLayoutRef.current.scrollLeft,
+        prevOffsets: prevLayoutRef.current.offsets,
+        nextOffsets: currentOffsets,
+      });
+      if (
+        anchoredLeft != null &&
+        Math.abs(anchoredLeft - scroller.scrollLeft) > 0.5
+      ) {
+        scroller.scrollLeft = anchoredLeft;
+      }
+    }
+
+    prevLayoutRef.current = {
+      scrollResetSeq,
+      barKeysSig,
+      nowDividerIdx,
+      scrollLeft: scroller.scrollLeft,
+      offsets: currentOffsets,
+    };
+  }, [barKeysSig, bars, nowDividerIdx, scrollResetSeq]);
 
   const topDate = selectedBar ? selectedBar.depDate : selectedDate;
   const topTime = selectedBar ? selectedBar.depTimeHm : selectedTime;
@@ -266,7 +333,11 @@ export function CorridorTimeBarChart({
 
             <button
               type="button"
-              onClick={() => setPickerOpen((o) => !o)}
+              onClick={() => {
+                setPickerOpen((o) => !o);
+                setDateInputOverride(null);
+                setTimeInputOverride(null);
+              }}
               aria-expanded={pickerOpen}
               aria-controls={pickerId}
               aria-label="Choose day and time"
@@ -359,8 +430,11 @@ export function CorridorTimeBarChart({
             <input
               id={dateInputId}
               type="date"
-              value={topDate}
+              value={dateInputOverride ?? topDate}
+              onFocus={() => setDateInputOverride(topDate)}
+              onBlur={() => setDateInputOverride(null)}
               onChange={(e) => {
+                setDateInputOverride(e.target.value);
                 if (e.target.value) {
                   onSelectBlock({
                     date: e.target.value,
@@ -384,8 +458,11 @@ export function CorridorTimeBarChart({
             <input
               id={timeInputId}
               type="time"
-              value={topTime}
+              value={timeInputOverride ?? topTime}
+              onFocus={() => setTimeInputOverride(topTime)}
+              onBlur={() => setTimeInputOverride(null)}
               onChange={(e) => {
+                setTimeInputOverride(e.target.value);
                 if (e.target.value) {
                   onSelectBlock({
                     date: topDate,
@@ -487,6 +564,11 @@ export function CorridorTimeBarChart({
 
             <div
               ref={scrollRef}
+              onScroll={(e) => {
+                if (prevLayoutRef.current) {
+                  prevLayoutRef.current.scrollLeft = e.currentTarget.scrollLeft;
+                }
+              }}
               onMouseLeave={() => setHoveredBarKey(null)}
               className="no-scrollbar relative z-10 flex items-stretch gap-[3px] overflow-x-auto pr-8"
             >
@@ -504,83 +586,9 @@ export function CorridorTimeBarChart({
                       ? "cancelled"
                       : "no capacity data";
 
-                const barEl = (
-                  <button
-                    key={bar.key}
-                    ref={(el) => {
-                      barBtnRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    aria-pressed={isSelected}
-                    aria-label={`${bar.depTimeHm}, ${capLabel}, ${countLabel}`}
-                    onClick={() => onSelectBar(isSelected ? null : bar.key)}
-                    onMouseEnter={() => setHoveredBarKey(bar.key)}
-                    onFocus={() => setHoveredBarKey(bar.key)}
-                    onBlur={() =>
-                      setHoveredBarKey((cur) => (cur === bar.key ? null : cur))
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "ArrowRight" && idx < bars.length - 1) {
-                        e.preventDefault();
-                        barBtnRefs.current[idx + 1]?.focus();
-                      } else if (e.key === "ArrowLeft" && idx > 0) {
-                        e.preventDefault();
-                        barBtnRefs.current[idx - 1]?.focus();
-                      }
-                    }}
-                    className="group flex min-w-[28px] flex-1 cursor-pointer flex-col items-stretch focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--train-ink)]"
-                  >
-                    <span className="flex h-24 w-full items-end justify-center border-b border-[var(--border-subtle)] pb-[1px] sm:h-28">
-                      {cap != null ? (
-                        <span
-                          className={`block w-full max-w-[28px] rounded-t-[2px] transition-colors ${
-                            isSelected
-                              ? "bg-[var(--train-ink)] forced-colors:bg-[Highlight]"
-                              : "bg-[var(--text-muted)]/42 group-hover:bg-[var(--text-muted)]/68 forced-colors:border forced-colors:border-[ButtonText]"
-                          }`}
-                          style={{
-                            height: cap === 0 ? "3%" : `${Math.max(4, cap)}%`,
-                          }}
-                        />
-                      ) : bar.allCancelled ? (
-                        <span
-                          className={`block h-[8%] w-full max-w-[28px] rounded-t-[2px] border border-dashed transition-colors ${
-                            isSelected
-                              ? "border-[var(--signal-crimson)] bg-[var(--signal-crimson)]/25"
-                              : "border-[var(--signal-crimson)]/60 group-hover:bg-[var(--signal-crimson)]/15"
-                          }`}
-                        />
-                      ) : (
-                        <span
-                          className={`block h-[6%] w-full max-w-[28px] rounded-t-[2px] border border-dashed transition-colors ${
-                            isSelected
-                              ? "border-[var(--train-ink)] bg-[var(--train-ink)]/25 forced-colors:bg-[Highlight]"
-                              : "border-[var(--border-control)]/70 group-hover:bg-[var(--text-muted)]/20"
-                          }`}
-                        />
-                      )}
-                    </span>
-
-                    <span className="flex h-5 w-full items-center justify-center pt-1">
-                      {showTick ? (
-                        <span
-                          aria-hidden="true"
-                          className={`whitespace-nowrap font-mono text-[10px] leading-none tabular-nums ${
-                            isSelected
-                              ? "font-semibold text-[var(--text-primary)]"
-                              : "text-[var(--text-muted)]"
-                          }`}
-                        >
-                          {bar.depTimeHm}
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
-                );
-
-                if (nowDividerIdx === idx) {
-                  return (
-                    <Fragment key={`wrap-${bar.key}`}>
+                return (
+                  <Fragment key={bar.key}>
+                    {nowDividerIdx === idx ? (
                       <span
                         aria-hidden="true"
                         className="pointer-events-none relative w-0 shrink-0"
@@ -590,12 +598,83 @@ export function CorridorTimeBarChart({
                           Now
                         </span>
                       </span>
-                      {barEl}
-                    </Fragment>
-                  );
-                }
+                    ) : null}
+                    <button
+                      ref={(el) => {
+                        if (el) {
+                          barElMapRef.current.set(bar.key, el);
+                        } else {
+                          barElMapRef.current.delete(bar.key);
+                        }
+                      }}
+                      type="button"
+                      aria-pressed={isSelected}
+                      aria-label={`${bar.depTimeHm}, ${capLabel}, ${countLabel}`}
+                      onClick={() => onSelectBar(isSelected ? null : bar.key)}
+                      onMouseEnter={() => setHoveredBarKey(bar.key)}
+                      onFocus={() => setHoveredBarKey(bar.key)}
+                      onBlur={() =>
+                        setHoveredBarKey((cur) => (cur === bar.key ? null : cur))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowRight" && idx < bars.length - 1) {
+                          e.preventDefault();
+                          barElMapRef.current.get(bars[idx + 1].key)?.focus();
+                        } else if (e.key === "ArrowLeft" && idx > 0) {
+                          e.preventDefault();
+                          barElMapRef.current.get(bars[idx - 1].key)?.focus();
+                        }
+                      }}
+                      className="group flex min-w-[28px] flex-1 cursor-pointer flex-col items-stretch focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--train-ink)]"
+                    >
+                      <span className="flex h-24 w-full items-end justify-center border-b border-[var(--border-subtle)] pb-[1px] sm:h-28">
+                        {cap != null ? (
+                          <span
+                            className={`block w-full max-w-[28px] rounded-t-[2px] transition-colors ${
+                              isSelected
+                                ? "bg-[var(--train-ink)] forced-colors:bg-[Highlight]"
+                                : "bg-[var(--text-muted)]/42 group-hover:bg-[var(--text-muted)]/68 forced-colors:border forced-colors:border-[ButtonText]"
+                            }`}
+                            style={{
+                              height: cap === 0 ? "3%" : `${Math.max(4, cap)}%`,
+                            }}
+                          />
+                        ) : bar.allCancelled ? (
+                          <span
+                            className={`block h-[8%] w-full max-w-[28px] rounded-t-[2px] border border-dashed transition-colors ${
+                              isSelected
+                                ? "border-[var(--signal-crimson)] bg-[var(--signal-crimson)]/25"
+                                : "border-[var(--signal-crimson)]/60 group-hover:bg-[var(--signal-crimson)]/15"
+                            }`}
+                          />
+                        ) : (
+                          <span
+                            className={`block h-[6%] w-full max-w-[28px] rounded-t-[2px] border border-dashed transition-colors ${
+                              isSelected
+                                ? "border-[var(--train-ink)] bg-[var(--train-ink)]/25 forced-colors:bg-[Highlight]"
+                                : "border-[var(--border-control)]/70 group-hover:bg-[var(--text-muted)]/20"
+                            }`}
+                          />
+                        )}
+                      </span>
 
-                return barEl;
+                      <span className="flex h-5 w-full items-center justify-center pt-1">
+                        {showTick ? (
+                          <span
+                            aria-hidden="true"
+                            className={`whitespace-nowrap font-mono text-[10px] leading-none tabular-nums ${
+                              isSelected
+                                ? "font-semibold text-[var(--text-primary)]"
+                                : "text-[var(--text-muted)]"
+                            }`}
+                          >
+                            {bar.depTimeHm}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  </Fragment>
+                );
               })}
 
               {nowDividerIdx === bars.length ? (

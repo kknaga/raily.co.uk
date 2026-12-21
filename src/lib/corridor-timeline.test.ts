@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildCorridorTimeBars,
+  computeAnchoredScrollLeft,
   computeBarTickMask,
   findNowDividerIndex,
   getTripMaxCapacityPct,
+  mergeSelectedBarIfMissing,
   selectVisibleBlockTrips,
 } from "./corridor-timeline";
 import type { LiveTripSnapshot } from "./queries/live-trips";
@@ -298,4 +300,151 @@ test("selectVisibleBlockTrips filters to clicked bar (including pinned) and spli
     ["EARLY", "NEXT"],
   );
   assert.deepEqual(after.earlierTrips, []);
+});
+
+test("mergeSelectedBarIfMissing preserves an aged-out selected bar while preferring fresh live data", () => {
+  const barEarly = buildCorridorTimeBars([
+    makeTrip({
+      uid: "U0",
+      depTimeHm: "08:30",
+      scheduledDeparture: "2026-12-21T08:30:00.000Z",
+      status: "completed",
+      completedWholeTrainPct: 72,
+    }),
+  ])[0];
+
+  const barMidOld = buildCorridorTimeBars([
+    makeTrip({
+      uid: "U1",
+      depTimeHm: "09:00",
+      scheduledDeparture: "2026-12-21T09:00:00.000Z",
+      status: "live",
+      liveWholeTrainPct: 45,
+    }),
+  ])[0];
+
+  const updatedBars = buildCorridorTimeBars([
+    makeTrip({
+      uid: "U1",
+      depTimeHm: "09:00",
+      scheduledDeparture: "2026-12-21T09:00:00.000Z",
+      status: "live",
+      liveWholeTrainPct: 68,
+    }),
+    makeTrip({
+      uid: "U2",
+      depTimeHm: "09:30",
+      scheduledDeparture: "2026-12-21T09:30:00.000Z",
+      status: "scheduled",
+      historicalWholeTrainPct: 55,
+    }),
+  ]);
+
+  // Selected bar still exists -> keeps fresh live data (68%, not stale 45%)
+  const keptFresh = mergeSelectedBarIfMissing(updatedBars, barMidOld);
+  assert.equal(keptFresh.length, 2);
+  assert.equal(keptFresh[0].depTimeHm, "09:00");
+  assert.equal(keptFresh[0].maxCapacityPct, 68);
+
+  // Selected bar dropped off left edge of sliding window -> stays preserved in chronological order
+  const preservedAgedOut = mergeSelectedBarIfMissing(updatedBars, barEarly);
+  assert.deepEqual(
+    preservedAgedOut.map((b) => b.depTimeHm),
+    ["08:30", "09:00", "09:30"],
+  );
+  assert.equal(preservedAgedOut[0].maxCapacityPct, 72);
+
+  // No selected bar -> returns bars as-is
+  assert.deepEqual(
+    mergeSelectedBarIfMissing(updatedBars, null).map((b) => b.depTimeHm),
+    ["09:00", "09:30"],
+  );
+});
+
+test("computeAnchoredScrollLeft compensates left-edge bar shifts without moving visible bars", () => {
+  // Bars at 31px intervals: 08:30(0), 08:45(31), 09:00(62), 09:15(93), 09:30(124)
+  const prevOffsets = new Map<string, number>([
+    ["2026-12-21|08:30", 0],
+    ["2026-12-21|08:45", 31],
+    ["2026-12-21|09:00", 62],
+    ["2026-12-21|09:15", 93],
+    ["2026-12-21|09:30", 124],
+  ]);
+
+  // Same positions -> no scroll write needed
+  assert.equal(
+    computeAnchoredScrollLeft({
+      prevScrollLeft: 50,
+      prevOffsets,
+      nextOffsets: new Map(prevOffsets),
+    }),
+    null,
+  );
+
+  // 08:30 dropped off left edge, 09:45 appended on right -> remaining bars shift -31px
+  const shiftedLeft = new Map<string, number>([
+    ["2026-12-21|08:45", 0],
+    ["2026-12-21|09:00", 31],
+    ["2026-12-21|09:15", 62],
+    ["2026-12-21|09:30", 93],
+    ["2026-12-21|09:45", 124],
+  ]);
+
+  // Viewport scrolled to 50 -> anchor is 09:00 (62 -> 31, delta -31) -> scrollLeft becomes 19
+  assert.equal(
+    computeAnchoredScrollLeft({
+      prevScrollLeft: 50,
+      prevOffsets,
+      nextOffsets: shiftedLeft,
+    }),
+    19,
+  );
+
+  // Viewport scrolled at 0 -> clamps cleanly at 0
+  assert.equal(
+    computeAnchoredScrollLeft({
+      prevScrollLeft: 0,
+      prevOffsets,
+      nextOffsets: shiftedLeft,
+    }),
+    0,
+  );
+
+  // Viewport scrolled past last bar's offsetLeft -> falls back to rightmost shared bar
+  assert.equal(
+    computeAnchoredScrollLeft({
+      prevScrollLeft: 140,
+      prevOffsets,
+      nextOffsets: shiftedLeft,
+    }),
+    109,
+  );
+
+  // Bar inserted on left edge -> remaining bars shift +31px -> scrollLeft advances +31px
+  const insertedLeft = new Map<string, number>([
+    ["2026-12-21|08:15", 0],
+    ["2026-12-21|08:30", 31],
+    ["2026-12-21|08:45", 62],
+    ["2026-12-21|09:00", 93],
+    ["2026-12-21|09:15", 124],
+    ["2026-12-21|09:30", 155],
+  ]);
+  assert.equal(
+    computeAnchoredScrollLeft({
+      prevScrollLeft: 50,
+      prevOffsets,
+      nextOffsets: insertedLeft,
+    }),
+    81,
+  );
+
+  // Completely disjoint bars -> returns null
+  assert.equal(
+    computeAnchoredScrollLeft({
+      prevScrollLeft: 50,
+      prevOffsets,
+      nextOffsets: new Map([["2026-12-21|12:00", 0]]),
+    }),
+    null,
+  );
 });
