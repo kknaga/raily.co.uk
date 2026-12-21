@@ -44,6 +44,30 @@ export async function GET(request: Request) {
     );
   }
 
+  if (searchParams.get("snapshot") === "1") {
+    try {
+      const payload = await fetchTopicPayload(spec);
+      return new Response(JSON.stringify(payload.data), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
+      });
+    } catch {
+      return new Response(
+        JSON.stringify({ error: "Unable to load live snapshot" }),
+        {
+          status: 503,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+  }
+
   const hub = getLiveStreamHub();
   if (!hub.canAccept()) {
     return new Response(
@@ -55,15 +79,49 @@ export async function GET(request: Request) {
     );
   }
 
+  if (request.signal.aborted) {
+    return new Response(null, { status: 499 });
+  }
+
   const clientHash = searchParams.get("v")?.trim() ?? "";
-  const initial = await fetchTopicPayload(spec);
+  let initial: Awaited<ReturnType<typeof fetchTopicPayload>>;
+  try {
+    initial = await fetchTopicPayload(spec);
+  } catch {
+    return new Response(
+      JSON.stringify({ error: "Unable to load live stream" }),
+      {
+        status: 503,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
+
+  if (request.signal.aborted) {
+    return new Response(null, { status: 499 });
+  }
+
   const encoder = new TextEncoder();
 
   let unsubscribe: (() => void) | null = null;
+  let onAbort: (() => void) | null = null;
   let closed = false;
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      if (request.signal.aborted) {
+        closed = true;
+        try {
+          controller.close();
+        } catch {
+          // Stream already closed
+        }
+        return;
+      }
+
       const enqueueRaw = (chunk: string) => {
         if (closed) return;
         try {
@@ -80,9 +138,10 @@ export async function GET(request: Request) {
       };
 
       const sendKeepalive = () => {
-        enqueueRaw(`: keepalive\n\n`);
+        enqueueRaw("event: ping\ndata: {}\n\n");
       };
 
+      enqueueRaw("retry: 3000\n\n");
       if (clientHash && clientHash === initial.hash) {
         sendEvent("ready", JSON.stringify({ unchanged: true, hash: initial.hash }));
       } else {
@@ -91,19 +150,25 @@ export async function GET(request: Request) {
 
       unsubscribe = hub.subscribe(spec, initial.hash, sendEvent, sendKeepalive);
 
-      request.signal.addEventListener("abort", () => {
+      onAbort = () => {
         closed = true;
         unsubscribe?.();
         unsubscribe = null;
+        onAbort = null;
         try {
           controller.close();
         } catch {
           // Stream already closed
         }
-      });
+      };
+      request.signal.addEventListener("abort", onAbort, { once: true });
     },
     cancel() {
       closed = true;
+      if (onAbort) {
+        request.signal.removeEventListener("abort", onAbort);
+        onAbort = null;
+      }
       unsubscribe?.();
       unsubscribe = null;
     },
@@ -112,7 +177,7 @@ export async function GET(request: Request) {
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "no-store, no-cache, no-transform",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     },

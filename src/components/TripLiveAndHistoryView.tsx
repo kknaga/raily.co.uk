@@ -11,6 +11,7 @@ import {
   type CarriageMatrixColumn,
 } from "./CarriageMatrixView";
 import { TrainGlyph } from "./CrowdingGlyphs";
+import { LiveRefreshButton } from "./LiveRefreshButton";
 import { LiveTrainView } from "./LiveTrainView";
 import { RouteStopSpine } from "./RouteStopSpine";
 import { useLiveStream } from "./useLiveStream";
@@ -85,7 +86,10 @@ export function TripLiveAndHistoryView({
   const {
     data: streamPayload,
     connected,
+    paused,
+    refreshing,
     nowMs,
+    refresh,
   } = useLiveStream<{ trip: LiveTripSnapshot | null; hash: string }>({
     url: streamUrl,
     initialData: liveStreamInitial,
@@ -246,12 +250,12 @@ export function TripLiveAndHistoryView({
   return (
     <div className="space-y-6">
       {/* Accessible Tab Switcher */}
-      <div
-        role="tablist"
-        aria-label="Trip view"
-        className="flex items-center justify-between gap-4 border-b border-[var(--border-subtle)]"
-      >
-        <div className="flex items-center gap-6 text-sm">
+      <div className="flex items-center justify-between gap-4 border-b border-[var(--border-subtle)]">
+        <div
+          role="tablist"
+          aria-label="Trip view"
+          className="flex items-center gap-6 text-sm"
+        >
           {liveTrip ? (
             <button
               type="button"
@@ -308,15 +312,41 @@ export function TripLiveAndHistoryView({
         </div>
 
         {activeTab === "live" &&
-        connected &&
-        (liveTrip?.status === "live" || liveTrip?.status === "running") ? (
-          <span className="inline-flex items-center gap-1.5 pb-2 font-mono text-[11px] font-medium text-[var(--live-ink)]">
-            <span
-              className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-              aria-hidden="true"
+        isToday &&
+        liveTrip &&
+        liveTrip.status !== "not_running" ? (
+          <div className="inline-flex items-center gap-1 pb-2">
+            {connected &&
+            (liveTrip.status === "live" || liveTrip.status === "running") ? (
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                  aria-hidden="true"
+                />
+                Live
+              </span>
+            ) : shouldStream &&
+              paused &&
+              (liveTrip.status === "live" || liveTrip.status === "running") ? (
+              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                Paused
+              </span>
+            ) : shouldStream &&
+              (liveTrip.status === "live" || liveTrip.status === "running") ? (
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
+                  aria-hidden="true"
+                />
+                Live
+              </span>
+            ) : null}
+            <LiveRefreshButton
+              refreshing={refreshing}
+              onRefresh={refresh}
+              label="Refresh live train status"
             />
-            Live
-          </span>
+          </div>
         ) : null}
       </div>
 

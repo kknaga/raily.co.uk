@@ -1,0 +1,84 @@
+export const LIVE_STREAM_KEEPALIVE_MS = 25_000;
+export const LIVE_STREAM_HEARTBEAT_STALE_MS = 65_000;
+export const LIVE_STREAM_CONNECT_TIMEOUT_MS = 12_000;
+export const LIVE_STREAM_FOCUS_STALE_MS = 35_000;
+export const LIVE_STREAM_WATCHDOG_MS = 15_000;
+export const LIVE_STREAM_RESUME_DEBOUNCE_MS = 2_000;
+
+export const EVENT_SOURCE_CONNECTING = 0;
+export const EVENT_SOURCE_OPEN = 1;
+export const EVENT_SOURCE_CLOSED = 2;
+
+export function buildStreamUrl(url: string, versionHash?: string | null): string {
+  if (!versionHash) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${encodeURIComponent(versionHash)}`;
+}
+
+export function buildSnapshotUrl(url: string, cacheBustMs: number): string {
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}snapshot=1&_=${encodeURIComponent(String(cacheBustMs))}`;
+}
+
+export function computeReconnectDelayMs(
+  attempt: number,
+  immediate: boolean,
+  jitterRatio = Math.random(),
+): number {
+  const jitter = Math.min(
+    Math.max(0, Number.isFinite(jitterRatio) ? jitterRatio : 0),
+    0.999999,
+  );
+  if (immediate) {
+    return 250 + Math.floor(jitter * 250);
+  }
+  const safeAttempt = Math.min(Math.max(0, attempt), 4);
+  const base = Math.min(15_000, 1000 * 2 ** safeAttempt);
+  return base + Math.floor(jitter * 300);
+}
+
+export function isStreamStale({
+  readyState,
+  nowMs,
+  connectStartedAtMs,
+  lastActivityAtMs,
+}: {
+  readyState: number | null;
+  nowMs: number;
+  connectStartedAtMs: number;
+  lastActivityAtMs: number;
+}): "closed" | "connect_timeout" | "heartbeat_stale" | null {
+  if (readyState === null || readyState === EVENT_SOURCE_CLOSED) {
+    return "closed";
+  }
+  if (
+    readyState === EVENT_SOURCE_CONNECTING &&
+    nowMs - connectStartedAtMs > LIVE_STREAM_CONNECT_TIMEOUT_MS
+  ) {
+    return "connect_timeout";
+  }
+  if (nowMs - lastActivityAtMs > LIVE_STREAM_HEARTBEAT_STALE_MS) {
+    return "heartbeat_stale";
+  }
+  return null;
+}
+
+export function shouldReconnectOnFocus({
+  nowMs,
+  lastResumeAtMs,
+  lastActivityAtMs,
+  readyState,
+}: {
+  nowMs: number;
+  lastResumeAtMs: number;
+  lastActivityAtMs: number;
+  readyState: number | null;
+}): boolean {
+  if (nowMs - lastResumeAtMs < LIVE_STREAM_RESUME_DEBOUNCE_MS) {
+    return false;
+  }
+  if (readyState !== EVENT_SOURCE_OPEN) {
+    return true;
+  }
+  return nowMs - lastActivityAtMs > LIVE_STREAM_FOCUS_STALE_MS;
+}

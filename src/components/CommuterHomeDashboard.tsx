@@ -35,6 +35,7 @@ import {
   type SavedTripSpec,
 } from "@/lib/saved-rail";
 import { resolveFirstStationMatch } from "./HomeFinderHero";
+import { LiveRefreshButton } from "./LiveRefreshButton";
 import { LiveTripCard } from "./LiveTrainView";
 import { startNavigationProgress } from "./NavigationProgress";
 import { RailyLogo } from "./RailyLogo";
@@ -465,7 +466,9 @@ export function CommuterHomeDashboard({
     data: liveCorridorPayload,
     connected: corridorConnected,
     paused: corridorPaused,
+    refreshing: corridorRefreshing,
     nowMs: corridorNowMs,
+    refresh: refreshCorridor,
   } = useLiveStream<{
     corridor: CorridorLiveTripsResult | null;
     hash: string;
@@ -599,7 +602,9 @@ export function CommuterHomeDashboard({
     data: livePayload,
     connected: tripsConnected,
     paused: tripsPaused,
+    refreshing: tripsRefreshing,
     nowMs: tripsNowMs,
+    refresh: refreshTrips,
   } = useLiveStream<{ trips: LiveTripSnapshot[]; hash: string }>({
     url: serializedTrips
       ? `/api/live/stream?trips=${encodeURIComponent(serializedTrips)}`
@@ -632,6 +637,51 @@ export function CommuterHomeDashboard({
   const nowMs = Math.max(corridorNowMs, tripsNowMs);
   const connected = corridorConnected || tripsConnected;
   const paused = !connected && (corridorPaused || tripsPaused);
+  const anyStreamEnabled = corridorStreamEnabled || shouldStream;
+  const refreshing = corridorRefreshing || tripsRefreshing;
+  const canRefreshBoard = Boolean(activeCorridorKey || serializedTrips);
+
+  async function handleRefreshBoard() {
+    await Promise.all(
+      [
+        activeCorridorKey ? refreshCorridor() : null,
+        serializedTrips ? refreshTrips() : null,
+      ].filter((p): p is Promise<void> => p !== null),
+    );
+  }
+
+  const liveStatusCluster = (
+    <span className="inline-flex items-center gap-1">
+      {connected ? (
+        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--live-ink)]">
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+            aria-hidden="true"
+          />
+          Live updates on
+        </span>
+      ) : paused ? (
+        <span>Paused</span>
+      ) : anyStreamEnabled ? (
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
+            aria-hidden="true"
+          />
+          Reconnecting…
+        </span>
+      ) : (
+        <span>Live only when active</span>
+      )}
+      {canRefreshBoard ? (
+        <LiveRefreshButton
+          refreshing={refreshing}
+          onRefresh={handleRefreshBoard}
+          label="Refresh live trains"
+        />
+      ) : null}
+    </span>
+  );
 
   function handleSwapInputs() {
     const prevFrom = fromStation;
@@ -888,19 +938,7 @@ export function CommuterHomeDashboard({
                 </div>
 
                 <div className="flex items-center gap-3 font-mono text-[11px] text-[var(--text-muted)]">
-                  {connected ? (
-                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--live-ink)]">
-                      <span
-                        className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-                        aria-hidden="true"
-                      />
-                      Live updates on
-                    </span>
-                  ) : paused ? (
-                    <span>Paused</span>
-                  ) : (
-                    <span>Live only when active</span>
-                  )}
+                  {liveStatusCluster}
                   <Link
                     href={`/crowding/${encodeURIComponent(activeCorridorSlug)}`}
                     className="font-sans font-medium text-[var(--text-primary)] hover:underline"
@@ -963,19 +1001,7 @@ export function CommuterHomeDashboard({
                 </h3>
                 {!activeCorridorTarget ? (
                   <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                    {connected ? (
-                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--live-ink)]">
-                        <span
-                          className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-                          aria-hidden="true"
-                        />
-                        Live updates on
-                      </span>
-                    ) : paused ? (
-                      <span>Paused</span>
-                    ) : (
-                      <span>Live only when active</span>
-                    )}
+                    {liveStatusCluster}
                   </div>
                 ) : null}
               </div>

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { LIVE_STREAM_KEEPALIVE_MS } from "./live-stream-helpers";
 import { parseTripsCookie } from "@/lib/saved-rail";
 import {
   computeBatchHash,
@@ -34,7 +35,6 @@ interface TopicBucket {
 }
 
 const POLL_INTERVAL_MS = 15_000;
-const KEEPALIVE_INTERVAL_MS = 45_000;
 const MAX_SUBSCRIBERS = 250;
 
 export function buildTopicKey(spec: LiveTopicSpec): string {
@@ -151,12 +151,12 @@ class LiveStreamHub {
     }
     if (!this.keepaliveTimer) {
       this.keepaliveTimer = setInterval(() => {
-        for (const bucket of this.topics.values()) {
-          for (const sub of bucket.subscribers.values()) {
+        for (const bucket of Array.from(this.topics.values())) {
+          for (const sub of Array.from(bucket.subscribers.values())) {
             sub.sendKeepalive();
           }
         }
-      }, KEEPALIVE_INTERVAL_MS);
+      }, LIVE_STREAM_KEEPALIVE_MS);
     }
   }
 

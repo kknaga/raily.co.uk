@@ -5,6 +5,7 @@ import Link from "next/link";
 import { addCalendarDays } from "@/lib/rail/operators";
 import type { CorridorLiveTripsResult } from "@/lib/queries/live-trips";
 import { buildCorridorSlug } from "@/lib/saved-rail";
+import { LiveRefreshButton } from "./LiveRefreshButton";
 import { LiveTripCard } from "./LiveTrainView";
 import { TimeScrubber, type TimeSelection } from "./TimeScrubber";
 import { useLiveStream } from "./useLiveStream";
@@ -45,7 +46,10 @@ export function CorridorLivePicker({
   const {
     data: livePayload,
     connected,
+    paused,
+    refreshing,
     nowMs,
+    refresh,
   } = useLiveStream<{ corridor: CorridorLiveTripsResult; hash: string }>({
     url: `/api/live/stream?corridor=${encodeURIComponent(
       `${corridor.from.code}:${corridor.to.code}`,
@@ -114,14 +118,35 @@ export function CorridorLivePicker({
           loading={loading}
         />
 
-        {isNowMode && connected ? (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
-            <span
-              className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-              aria-hidden="true"
+        {isNowMode ? (
+          <div className="inline-flex items-center gap-1">
+            {connected ? (
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                  aria-hidden="true"
+                />
+                Live
+              </span>
+            ) : shouldStream && paused ? (
+              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                Paused
+              </span>
+            ) : shouldStream ? (
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
+                  aria-hidden="true"
+                />
+                Live
+              </span>
+            ) : null}
+            <LiveRefreshButton
+              refreshing={refreshing}
+              onRefresh={refresh}
+              label="Refresh live departures"
             />
-            Live
-          </span>
+          </div>
         ) : null}
       </div>
 
