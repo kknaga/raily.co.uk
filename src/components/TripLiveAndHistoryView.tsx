@@ -414,7 +414,8 @@ export function TripLiveAndHistoryView({
                     const isDelayed =
                       !st.isCancelled && st.delayMin != null && st.delayMin > 1;
                     const isPreviewing =
-                      previewStop?.stopSeq === st.stopSeq && !st.isCurrent;
+                      previewStop?.stopSeq === st.stopSeq &&
+                      (!st.isCurrent || isCompleted);
                     const isStopCompleted = isCompleted
                       ? !st.isCancelled
                       : st.isPassed || (st.isCurrent && !isAtStation);
@@ -436,7 +437,7 @@ export function TripLiveAndHistoryView({
                           onMouseEnter={() => setHoveredStopSeq(st.stopSeq)}
                           onClick={() =>
                             setSelectedStopSeq((prev) =>
-                              prev === st.stopSeq || st.isCurrent
+                              prev === st.stopSeq || (st.isCurrent && !isCompleted)
                                 ? null
                                 : st.stopSeq,
                             )

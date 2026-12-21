@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildSnapshotFromRunAndStops,
   computeBatchHash,
+  computeCompletedCrowdingSummary,
   computeLiveSnapshotHash,
   deriveLiveTripStatusAndLocation,
   type LiveTripSnapshot,
@@ -361,4 +362,422 @@ test("buildSnapshotFromRunAndStops does not leak origin actualDeparture or run d
   assert.equal(snap.actualDeparture, null);
   assert.equal(snap.actualArrival, null);
   assert.equal(snap.depDelayMin, null);
+});
+
+test("computeCompletedCrowdingSummary aggregates per-carriage avg/max and skips cancelled stops", () => {
+  const stops: RawStopForLiveDerivation[] = [
+    makeStop({
+      stopSeq: 0,
+      tiploc: "A",
+      stationName: "Origin",
+      coachLabels: ["A1", "A2", "A3"],
+      coachLoadings: [20, 40, 100],
+    }),
+    makeStop({
+      stopSeq: 1,
+      tiploc: "B",
+      stationName: "Mid Cancelled",
+      isCancelled: true,
+      coachLabels: ["A1", "A2", "A3"],
+      coachLoadings: [99, 99, 99],
+    }),
+    makeStop({
+      stopSeq: 2,
+      tiploc: "C",
+      stationName: "Mid",
+      coachLabels: ["A1", "A2", "A3"],
+      coachLoadings: [50, 70, 60],
+    }),
+    makeStop({
+      stopSeq: 3,
+      tiploc: "D",
+      stationName: "Dest",
+      coachLabels: ["A1", "A2", "A3"],
+      coachLoadings: [25, 45, 20],
+    }),
+  ];
+
+  const metaByCoach = new Map([
+    [
+      "A1",
+      {
+        coachNumber: "A1",
+        coachClass: "First",
+        toiletType: "Accessible",
+      },
+    ],
+  ]);
+
+  const res = computeCompletedCrowdingSummary({
+    stops,
+    fromSeq: 0,
+    toSeq: 3,
+    metaByCoach,
+  });
+
+  assert.equal(res.completedWholeTrain, null);
+  assert.deepEqual(res.completedCoaches, [
+    {
+      coachNumber: "A1",
+      avgPct: 32,
+      maxPct: 50,
+      coachClass: "First",
+      toiletType: "Accessible",
+    },
+    {
+      coachNumber: "A2",
+      avgPct: 52,
+      maxPct: 70,
+      coachClass: null,
+      toiletType: null,
+    },
+    {
+      coachNumber: "A3",
+      avgPct: 60,
+      maxPct: 100,
+      coachClass: null,
+      toiletType: null,
+    },
+  ]);
+});
+
+test("computeCompletedCrowdingSummary prefers user segment and falls back to full run when segment lacks readings", () => {
+  const stops: RawStopForLiveDerivation[] = [
+    makeStop({
+      stopSeq: 0,
+      tiploc: "A",
+      stationName: "Stop A",
+      coachLabels: ["1", "2"],
+      coachLoadings: [80, 90],
+    }),
+    makeStop({
+      stopSeq: 1,
+      tiploc: "B",
+      stationName: "Stop B",
+      coachLabels: ["1", "2"],
+      coachLoadings: [20, 40],
+    }),
+    makeStop({
+      stopSeq: 2,
+      tiploc: "C",
+      stationName: "Stop C",
+      coachLabels: ["1", "2"],
+      coachLoadings: [30, 50],
+    }),
+  ];
+
+  const segRes = computeCompletedCrowdingSummary({
+    stops,
+    fromSeq: 1,
+    toSeq: 2,
+  });
+  assert.deepEqual(segRes.completedCoaches, [
+    { coachNumber: "1", avgPct: 25, maxPct: 30, coachClass: null, toiletType: null },
+    { coachNumber: "2", avgPct: 45, maxPct: 50, coachClass: null, toiletType: null },
+  ]);
+
+  const fallbackStops: RawStopForLiveDerivation[] = [
+    makeStop({
+      stopSeq: 0,
+      tiploc: "A",
+      stationName: "Stop A",
+      coachLabels: ["1", "2"],
+      coachLoadings: [60, 40],
+    }),
+    makeStop({
+      stopSeq: 1,
+      tiploc: "B",
+      stationName: "Stop B",
+    }),
+    makeStop({
+      stopSeq: 2,
+      tiploc: "C",
+      stationName: "Stop C",
+    }),
+  ];
+
+  const fallbackRes = computeCompletedCrowdingSummary({
+    stops: fallbackStops,
+    fromSeq: 1,
+    toSeq: 2,
+  });
+  assert.deepEqual(fallbackRes.completedCoaches, [
+    { coachNumber: "1", avgPct: 60, maxPct: 60, coachClass: null, toiletType: null },
+    { coachNumber: "2", avgPct: 40, maxPct: 40, coachClass: null, toiletType: null },
+  ]);
+});
+
+test("computeCompletedCrowdingSummary preserves all coaches on split/join formations", () => {
+  const stops: RawStopForLiveDerivation[] = [
+    makeStop({
+      stopSeq: 0,
+      tiploc: "A",
+      stationName: "Start",
+      coachLabels: ["A1", "A2", "A3", "A4", "A5"],
+      coachLoadings: [10, 10, 10, 10, 10],
+    }),
+    makeStop({
+      stopSeq: 1,
+      tiploc: "B",
+      stationName: "Coupled 1",
+      coachLabels: ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3", "B4", "B5"],
+      coachLoadings: [20, 30, 40, 50, 60, 15, 25, 35, 45, 55],
+    }),
+    makeStop({
+      stopSeq: 2,
+      tiploc: "C",
+      stationName: "Coupled 2",
+      coachLabels: ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3", "B4", "B5"],
+      coachLoadings: [30, 50, 70, 90, 80, 25, 35, 45, 55, 65],
+    }),
+  ];
+
+  const res = computeCompletedCrowdingSummary({
+    stops,
+    fromSeq: 0,
+    toSeq: 2,
+  });
+
+  assert.equal(res.completedWholeTrain, null);
+  assert.deepEqual(
+    res.completedCoaches.map((c) => c.coachNumber),
+    ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3", "B4", "B5"],
+  );
+  assert.deepEqual(res.completedCoaches[0], {
+    coachNumber: "A1",
+    avgPct: 20,
+    maxPct: 30,
+    coachClass: null,
+    toiletType: null,
+  });
+  assert.deepEqual(res.completedCoaches[5], {
+    coachNumber: "B1",
+    avgPct: 20,
+    maxPct: 25,
+    coachClass: null,
+    toiletType: null,
+  });
+});
+
+test("computeCompletedCrowdingSummary handles whole-train only and empty readings", () => {
+  const wholeRes = computeCompletedCrowdingSummary({
+    stops: [
+      makeStop({ stopSeq: 0, tiploc: "A", stationName: "A", loadingPct: 14 }),
+      makeStop({ stopSeq: 1, tiploc: "B", stationName: "B", loadingPct: 70 }),
+      makeStop({ stopSeq: 2, tiploc: "C", stationName: "C", loadingPct: 42 }),
+    ],
+    fromSeq: 0,
+    toSeq: 2,
+  });
+  assert.deepEqual(wholeRes.completedCoaches, []);
+  assert.deepEqual(wholeRes.completedWholeTrain, { avgPct: 42, maxPct: 70 });
+
+  const emptyRes = computeCompletedCrowdingSummary({
+    stops: [
+      makeStop({ stopSeq: 0, tiploc: "A", stationName: "A" }),
+      makeStop({ stopSeq: 1, tiploc: "B", stationName: "B" }),
+    ],
+    fromSeq: 0,
+    toSeq: 1,
+  });
+  assert.deepEqual(emptyRes.completedCoaches, []);
+  assert.equal(emptyRes.completedWholeTrain, null);
+});
+
+test("deriveLiveTripStatusAndLocation only populates completed summary when status is completed", () => {
+  const now = new Date("2026-12-21T09:00:00.000Z");
+  const stops: RawStopForLiveDerivation[] = [
+    makeStop({
+      stopSeq: 0,
+      tiploc: "A",
+      stationName: "A",
+      actualDep: "2026-12-21T08:00:00.000Z",
+      loadingPct: 30,
+      coachLabels: ["1", "2"],
+      coachLoadings: [20, 40],
+      updatedAt: "2026-12-21T08:00:10.000Z",
+    }),
+    makeStop({
+      stopSeq: 1,
+      tiploc: "B",
+      stationName: "B",
+      actualArr: "2026-12-21T08:30:00.000Z",
+      loadingPct: 60,
+      coachLabels: ["1", "2"],
+      coachLoadings: [50, 70],
+      updatedAt: "2026-12-21T08:30:10.000Z",
+    }),
+  ];
+
+  const completed = deriveLiveTripStatusAndLocation({
+    now,
+    runStatus: "completed",
+    runIsCancelled: false,
+    runIsPartCancelled: false,
+    runActualArrival: "2026-12-21T08:30:00.000Z",
+    runLiveLoadingPct: null,
+    runLiveLoadingCoaches: null,
+    runLiveLoadingTiploc: null,
+    runLiveLoadingUpdatedAt: null,
+    coachMeta: [],
+    stops,
+    fromSeq: 0,
+    toSeq: 1,
+  });
+  assert.equal(completed.status, "completed");
+  assert.deepEqual(completed.completedCoaches, [
+    { coachNumber: "1", avgPct: 35, maxPct: 50, coachClass: null, toiletType: null },
+    { coachNumber: "2", avgPct: 55, maxPct: 70, coachClass: null, toiletType: null },
+  ]);
+  assert.equal(completed.completedWholeTrain, null);
+
+  const live = deriveLiveTripStatusAndLocation({
+    now,
+    runStatus: "running",
+    runIsCancelled: false,
+    runIsPartCancelled: false,
+    runActualArrival: null,
+    runLiveLoadingPct: null,
+    runLiveLoadingCoaches: null,
+    runLiveLoadingTiploc: null,
+    runLiveLoadingUpdatedAt: null,
+    coachMeta: [],
+    stops: [
+      stops[0],
+      makeStop({
+        stopSeq: 1,
+        tiploc: "B",
+        stationName: "B",
+        scheduledArr: "2026-12-21T09:30:00.000Z",
+      }),
+    ],
+    fromSeq: 0,
+    toSeq: 1,
+  });
+  assert.equal(live.status, "live");
+  assert.deepEqual(live.completedCoaches, []);
+  assert.equal(live.completedWholeTrain, null);
+
+  const running = deriveLiveTripStatusAndLocation({
+    now,
+    runStatus: "running",
+    runIsCancelled: false,
+    runIsPartCancelled: false,
+    runActualArrival: null,
+    runLiveLoadingPct: null,
+    runLiveLoadingCoaches: null,
+    runLiveLoadingTiploc: null,
+    runLiveLoadingUpdatedAt: null,
+    coachMeta: [],
+    stops: [
+      makeStop({
+        stopSeq: 0,
+        tiploc: "A",
+        stationName: "A",
+        actualDep: "2026-12-21T08:00:00.000Z",
+      }),
+      makeStop({
+        stopSeq: 1,
+        tiploc: "B",
+        stationName: "B",
+        scheduledArr: "2026-12-21T09:30:00.000Z",
+      }),
+    ],
+    fromSeq: 0,
+    toSeq: 1,
+  });
+  assert.equal(running.status, "running");
+  assert.deepEqual(running.completedCoaches, []);
+  assert.equal(running.completedWholeTrain, null);
+
+  const scheduled = deriveLiveTripStatusAndLocation({
+    now,
+    runStatus: "scheduled",
+    runIsCancelled: false,
+    runIsPartCancelled: false,
+    runActualArrival: null,
+    runLiveLoadingPct: null,
+    runLiveLoadingCoaches: null,
+    runLiveLoadingTiploc: null,
+    runLiveLoadingUpdatedAt: null,
+    coachMeta: [],
+    stops: [
+      makeStop({
+        stopSeq: 0,
+        tiploc: "A",
+        stationName: "A",
+        scheduledDep: "2026-12-21T10:00:00.000Z",
+      }),
+    ],
+    fromSeq: 0,
+    toSeq: 0,
+  });
+  assert.equal(scheduled.status, "scheduled");
+  assert.deepEqual(scheduled.completedCoaches, []);
+  assert.equal(scheduled.completedWholeTrain, null);
+
+  const cancelled = deriveLiveTripStatusAndLocation({
+    now,
+    runStatus: "cancelled",
+    runIsCancelled: true,
+    runIsPartCancelled: false,
+    runActualArrival: null,
+    runLiveLoadingPct: null,
+    runLiveLoadingCoaches: null,
+    runLiveLoadingTiploc: null,
+    runLiveLoadingUpdatedAt: null,
+    coachMeta: [],
+    stops,
+    fromSeq: 0,
+    toSeq: 1,
+  });
+  assert.equal(cancelled.status, "cancelled");
+  assert.deepEqual(cancelled.completedCoaches, []);
+  assert.equal(cancelled.completedWholeTrain, null);
+});
+
+test("computeLiveSnapshotHash changes when completedCoaches or completedWholeTrain changes", () => {
+  const base: Omit<LiveTripSnapshot, "versionHash"> = {
+    tripKey: "t:STL:LST:08:23:U1",
+    uid: "U1",
+    rid: "R1",
+    serviceDate: "2026-12-21",
+    depTimeHm: "08:23",
+    from: { code: "STL", name: "Southall", crs: "STL" },
+    to: { code: "LST", name: "London Liverpool Street", crs: "LST" },
+    tocCode: "XR",
+    operatorShortName: "Elizabeth line",
+    trainClass: "Class 345",
+    trainOriginName: "Heathrow Terminal 4",
+    trainDestName: "Abbey Wood",
+    scheduledDeparture: "2026-12-21T08:23:00.000Z",
+    actualDeparture: "2026-12-21T08:23:00.000Z",
+    scheduledArrival: "2026-12-21T08:52:00.000Z",
+    actualArrival: "2026-12-21T08:52:00.000Z",
+    depPlatform: "2",
+    depDelayMin: 0,
+    status: "completed",
+    isCancelled: false,
+    isPartCancelled: false,
+    cancelReason: null,
+    carriageCount: 9,
+    currentLocation: null,
+    liveUpdatedAt: null,
+    liveCoaches: [],
+    liveWholeTrainPct: null,
+  };
+
+  const hBase = computeLiveSnapshotHash(base);
+  const hCoaches = computeLiveSnapshotHash({
+    ...base,
+    completedCoaches: [{ coachNumber: "1", avgPct: 30, maxPct: 55 }],
+  });
+  const hWhole = computeLiveSnapshotHash({
+    ...base,
+    completedWholeTrain: { avgPct: 35, maxPct: 72 },
+  });
+
+  assert.notEqual(hBase, hCoaches);
+  assert.notEqual(hBase, hWhole);
+  assert.notEqual(hCoaches, hWhole);
 });
