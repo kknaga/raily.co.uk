@@ -77,15 +77,15 @@ export function CrowdingLegendPopover() {
             </li>
             <li className="flex items-start gap-2">
               <span
-                className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--text-muted)]/55"
+                className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--text-muted)]"
                 aria-hidden="true"
               />
               <span>
                 <strong className="font-medium text-[var(--text-primary)]">
                   Completed
                 </strong>{" "}
-                — muted gray bars show the run&apos;s max capacity with a dotted
-                line at its average.
+                — muted gray bars show the maximum capacity reached during the
+                journey.
               </span>
             </li>
             <li className="flex items-start gap-2">

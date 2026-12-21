@@ -37,19 +37,6 @@ export interface LiveCoachReading {
   toiletType?: string | null;
 }
 
-export interface CompletedCoachSummary {
-  coachNumber: string;
-  avgPct: number;
-  maxPct: number;
-  coachClass?: string | null;
-  toiletType?: string | null;
-}
-
-export interface CompletedWholeTrainSummary {
-  avgPct: number;
-  maxPct: number;
-}
-
 export interface LiveTripLocation {
   stationName: string;
   tiploc: string;
@@ -106,8 +93,8 @@ export interface LiveTripSnapshot {
   liveUpdatedAt: string | null;
   liveCoaches: LiveCoachReading[];
   liveWholeTrainPct: number | null;
-  completedCoaches?: CompletedCoachSummary[];
-  completedWholeTrain?: CompletedWholeTrainSummary | null;
+  completedCoaches?: LiveCoachReading[];
+  completedWholeTrainPct?: number | null;
   historicalCoaches?: LiveCoachReading[];
   historicalWholeTrainPct?: number | null;
   stops?: LiveTripStop[];
@@ -198,7 +185,7 @@ export function computeLiveSnapshotHash(
     liveCoaches: snap.liveCoaches,
     liveWholeTrainPct: snap.liveWholeTrainPct,
     completedCoaches: snap.completedCoaches ?? [],
-    completedWholeTrain: snap.completedWholeTrain ?? null,
+    completedWholeTrainPct: snap.completedWholeTrainPct ?? null,
     historicalCoaches: snap.historicalCoaches ?? [],
     historicalWholeTrainPct: snap.historicalWholeTrainPct ?? null,
     stops: snap.stops?.map((s) => ({
@@ -257,12 +244,12 @@ export function computeCompletedCrowdingSummary({
   toSeq: number | null;
   metaByCoach?: ReadonlyMap<string, CoachMetaEntry>;
 }): {
-  completedCoaches: CompletedCoachSummary[];
-  completedWholeTrain: CompletedWholeTrainSummary | null;
+  completedCoaches: LiveCoachReading[];
+  completedWholeTrainPct: number | null;
 } {
   const nonCancelled = stops.filter((s) => !s.isCancelled);
   if (nonCancelled.length === 0) {
-    return { completedCoaches: [], completedWholeTrain: null };
+    return { completedCoaches: [], completedWholeTrainPct: null };
   }
 
   const effectiveFromSeq = fromSeq ?? stops[0]?.stopSeq ?? 0;
@@ -285,10 +272,7 @@ export function computeCompletedCrowdingSummary({
       : nonCancelled.filter(hasCoachReading);
 
   if (coachStops.length > 0) {
-    const statsByKey = new Map<
-      string,
-      { label: string; sum: number; count: number; max: number }
-    >();
+    const statsByKey = new Map<string, { label: string; max: number }>();
     const seenOrder: string[] = [];
     const sequenceCounts = new Map<
       string,
@@ -313,11 +297,9 @@ export function computeCompletedCrowdingSummary({
 
         const existing = statsByKey.get(key);
         if (existing) {
-          existing.sum += clamped;
-          existing.count += 1;
           if (clamped > existing.max) existing.max = clamped;
         } else {
-          statsByKey.set(key, { label, sum: clamped, count: 1, max: clamped });
+          statsByKey.set(key, { label, max: clamped });
           seenOrder.push(key);
         }
       }
@@ -369,24 +351,18 @@ export function computeCompletedCrowdingSummary({
         }
       }
 
-      const completedCoaches: CompletedCoachSummary[] = orderedKeys.map((k) => {
+      const completedCoaches: LiveCoachReading[] = orderedKeys.map((k) => {
         const acc = statsByKey.get(k)!;
-        const avgPct = Math.max(
-          0,
-          Math.min(100, Math.round(acc.sum / acc.count)),
-        );
-        const maxPct = Math.max(avgPct, Math.min(100, Math.round(acc.max)));
         const meta = metaByCoach?.get(k);
         return {
           coachNumber: acc.label,
-          avgPct,
-          maxPct,
+          loadingPct: Math.max(0, Math.min(100, Math.round(acc.max))),
           coachClass: meta?.coachClass ?? null,
           toiletType: meta?.toiletType ?? null,
         };
       });
 
-      return { completedCoaches, completedWholeTrain: null };
+      return { completedCoaches, completedWholeTrainPct: null };
     }
   }
 
@@ -400,23 +376,17 @@ export function computeCompletedCrowdingSummary({
       : nonCancelled.filter(hasWholeReading);
 
   if (wholeStops.length > 0) {
-    let sum = 0;
-    let count = 0;
-    let max = 0;
+    let max: number | null = null;
     for (const s of wholeStops) {
       const clamped = Math.max(0, Math.min(100, Math.round(s.loadingPct!)));
-      sum += clamped;
-      count += 1;
-      if (clamped > max) max = clamped;
+      if (max == null || clamped > max) max = clamped;
     }
-    if (count > 0) {
-      const avgPct = Math.max(0, Math.min(100, Math.round(sum / count)));
-      const maxPct = Math.max(avgPct, Math.min(100, max));
-      return { completedCoaches: [], completedWholeTrain: { avgPct, maxPct } };
+    if (max != null) {
+      return { completedCoaches: [], completedWholeTrainPct: max };
     }
   }
 
-  return { completedCoaches: [], completedWholeTrain: null };
+  return { completedCoaches: [], completedWholeTrainPct: null };
 }
 
 export function deriveLiveTripStatusAndLocation({
@@ -455,8 +425,8 @@ export function deriveLiveTripStatusAndLocation({
   liveUpdatedAt: string | null;
   liveCoaches: LiveCoachReading[];
   liveWholeTrainPct: number | null;
-  completedCoaches: CompletedCoachSummary[];
-  completedWholeTrain: CompletedWholeTrainSummary | null;
+  completedCoaches: LiveCoachReading[];
+  completedWholeTrainPct: number | null;
   derivedStops: LiveTripStop[];
 } {
   const originStop =
@@ -676,7 +646,7 @@ export function deriveLiveTripStatusAndLocation({
           toSeq: effectiveToSeq,
           metaByCoach,
         })
-      : { completedCoaches: [], completedWholeTrain: null };
+      : { completedCoaches: [], completedWholeTrainPct: null };
 
   return {
     status,
@@ -687,7 +657,7 @@ export function deriveLiveTripStatusAndLocation({
     liveCoaches,
     liveWholeTrainPct,
     completedCoaches: completedSummary.completedCoaches,
-    completedWholeTrain: completedSummary.completedWholeTrain,
+    completedWholeTrainPct: completedSummary.completedWholeTrainPct,
     derivedStops,
   };
 }
@@ -837,8 +807,8 @@ export function buildSnapshotFromRunAndStops({
     ...(derived.completedCoaches.length > 0
       ? { completedCoaches: derived.completedCoaches }
       : {}),
-    ...(derived.completedWholeTrain
-      ? { completedWholeTrain: derived.completedWholeTrain }
+    ...(derived.completedWholeTrainPct != null
+      ? { completedWholeTrainPct: derived.completedWholeTrainPct }
       : {}),
     ...(includeStops ? { stops: derived.derivedStops } : {}),
   };

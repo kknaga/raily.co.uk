@@ -364,7 +364,7 @@ test("buildSnapshotFromRunAndStops does not leak origin actualDeparture or run d
   assert.equal(snap.depDelayMin, null);
 });
 
-test("computeCompletedCrowdingSummary aggregates per-carriage avg/max and skips cancelled stops", () => {
+test("computeCompletedCrowdingSummary aggregates per-carriage max and skips cancelled stops", () => {
   const stops: RawStopForLiveDerivation[] = [
     makeStop({
       stopSeq: 0,
@@ -415,26 +415,23 @@ test("computeCompletedCrowdingSummary aggregates per-carriage avg/max and skips 
     metaByCoach,
   });
 
-  assert.equal(res.completedWholeTrain, null);
+  assert.equal(res.completedWholeTrainPct, null);
   assert.deepEqual(res.completedCoaches, [
     {
       coachNumber: "A1",
-      avgPct: 32,
-      maxPct: 50,
+      loadingPct: 50,
       coachClass: "First",
       toiletType: "Accessible",
     },
     {
       coachNumber: "A2",
-      avgPct: 52,
-      maxPct: 70,
+      loadingPct: 70,
       coachClass: null,
       toiletType: null,
     },
     {
       coachNumber: "A3",
-      avgPct: 60,
-      maxPct: 100,
+      loadingPct: 100,
       coachClass: null,
       toiletType: null,
     },
@@ -472,8 +469,8 @@ test("computeCompletedCrowdingSummary prefers user segment and falls back to ful
     toSeq: 2,
   });
   assert.deepEqual(segRes.completedCoaches, [
-    { coachNumber: "1", avgPct: 25, maxPct: 30, coachClass: null, toiletType: null },
-    { coachNumber: "2", avgPct: 45, maxPct: 50, coachClass: null, toiletType: null },
+    { coachNumber: "1", loadingPct: 30, coachClass: null, toiletType: null },
+    { coachNumber: "2", loadingPct: 50, coachClass: null, toiletType: null },
   ]);
 
   const fallbackStops: RawStopForLiveDerivation[] = [
@@ -502,8 +499,8 @@ test("computeCompletedCrowdingSummary prefers user segment and falls back to ful
     toSeq: 2,
   });
   assert.deepEqual(fallbackRes.completedCoaches, [
-    { coachNumber: "1", avgPct: 60, maxPct: 60, coachClass: null, toiletType: null },
-    { coachNumber: "2", avgPct: 40, maxPct: 40, coachClass: null, toiletType: null },
+    { coachNumber: "1", loadingPct: 60, coachClass: null, toiletType: null },
+    { coachNumber: "2", loadingPct: 40, coachClass: null, toiletType: null },
   ]);
 });
 
@@ -538,22 +535,20 @@ test("computeCompletedCrowdingSummary preserves all coaches on split/join format
     toSeq: 2,
   });
 
-  assert.equal(res.completedWholeTrain, null);
+  assert.equal(res.completedWholeTrainPct, null);
   assert.deepEqual(
     res.completedCoaches.map((c) => c.coachNumber),
     ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3", "B4", "B5"],
   );
   assert.deepEqual(res.completedCoaches[0], {
     coachNumber: "A1",
-    avgPct: 20,
-    maxPct: 30,
+    loadingPct: 30,
     coachClass: null,
     toiletType: null,
   });
   assert.deepEqual(res.completedCoaches[5], {
     coachNumber: "B1",
-    avgPct: 20,
-    maxPct: 25,
+    loadingPct: 25,
     coachClass: null,
     toiletType: null,
   });
@@ -570,7 +565,7 @@ test("computeCompletedCrowdingSummary handles whole-train only and empty reading
     toSeq: 2,
   });
   assert.deepEqual(wholeRes.completedCoaches, []);
-  assert.deepEqual(wholeRes.completedWholeTrain, { avgPct: 42, maxPct: 70 });
+  assert.equal(wholeRes.completedWholeTrainPct, 70);
 
   const emptyRes = computeCompletedCrowdingSummary({
     stops: [
@@ -581,7 +576,7 @@ test("computeCompletedCrowdingSummary handles whole-train only and empty reading
     toSeq: 1,
   });
   assert.deepEqual(emptyRes.completedCoaches, []);
-  assert.equal(emptyRes.completedWholeTrain, null);
+  assert.equal(emptyRes.completedWholeTrainPct, null);
 });
 
 test("deriveLiveTripStatusAndLocation only populates completed summary when status is completed", () => {
@@ -626,10 +621,10 @@ test("deriveLiveTripStatusAndLocation only populates completed summary when stat
   });
   assert.equal(completed.status, "completed");
   assert.deepEqual(completed.completedCoaches, [
-    { coachNumber: "1", avgPct: 35, maxPct: 50, coachClass: null, toiletType: null },
-    { coachNumber: "2", avgPct: 55, maxPct: 70, coachClass: null, toiletType: null },
+    { coachNumber: "1", loadingPct: 50, coachClass: null, toiletType: null },
+    { coachNumber: "2", loadingPct: 70, coachClass: null, toiletType: null },
   ]);
-  assert.equal(completed.completedWholeTrain, null);
+  assert.equal(completed.completedWholeTrainPct, null);
 
   const live = deriveLiveTripStatusAndLocation({
     now,
@@ -656,7 +651,7 @@ test("deriveLiveTripStatusAndLocation only populates completed summary when stat
   });
   assert.equal(live.status, "live");
   assert.deepEqual(live.completedCoaches, []);
-  assert.equal(live.completedWholeTrain, null);
+  assert.equal(live.completedWholeTrainPct, null);
 
   const running = deriveLiveTripStatusAndLocation({
     now,
@@ -688,7 +683,7 @@ test("deriveLiveTripStatusAndLocation only populates completed summary when stat
   });
   assert.equal(running.status, "running");
   assert.deepEqual(running.completedCoaches, []);
-  assert.equal(running.completedWholeTrain, null);
+  assert.equal(running.completedWholeTrainPct, null);
 
   const scheduled = deriveLiveTripStatusAndLocation({
     now,
@@ -714,7 +709,7 @@ test("deriveLiveTripStatusAndLocation only populates completed summary when stat
   });
   assert.equal(scheduled.status, "scheduled");
   assert.deepEqual(scheduled.completedCoaches, []);
-  assert.equal(scheduled.completedWholeTrain, null);
+  assert.equal(scheduled.completedWholeTrainPct, null);
 
   const cancelled = deriveLiveTripStatusAndLocation({
     now,
@@ -733,10 +728,10 @@ test("deriveLiveTripStatusAndLocation only populates completed summary when stat
   });
   assert.equal(cancelled.status, "cancelled");
   assert.deepEqual(cancelled.completedCoaches, []);
-  assert.equal(cancelled.completedWholeTrain, null);
+  assert.equal(cancelled.completedWholeTrainPct, null);
 });
 
-test("computeLiveSnapshotHash changes when completedCoaches or completedWholeTrain changes", () => {
+test("computeLiveSnapshotHash changes when completedCoaches or completedWholeTrainPct changes", () => {
   const base: Omit<LiveTripSnapshot, "versionHash"> = {
     tripKey: "t:STL:LST:08:23:U1",
     uid: "U1",
@@ -770,11 +765,11 @@ test("computeLiveSnapshotHash changes when completedCoaches or completedWholeTra
   const hBase = computeLiveSnapshotHash(base);
   const hCoaches = computeLiveSnapshotHash({
     ...base,
-    completedCoaches: [{ coachNumber: "1", avgPct: 30, maxPct: 55 }],
+    completedCoaches: [{ coachNumber: "1", loadingPct: 55 }],
   });
   const hWhole = computeLiveSnapshotHash({
     ...base,
-    completedWholeTrain: { avgPct: 35, maxPct: 72 },
+    completedWholeTrainPct: 72,
   });
 
   assert.notEqual(hBase, hCoaches);

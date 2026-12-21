@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { formatTimeHm } from "@/lib/format";
 import type {
-  CompletedCoachSummary,
   LiveCoachReading,
   LiveTripLocation,
   LiveTripSnapshot,
@@ -403,6 +402,7 @@ function MutedCarriagesDiagram({
 
 function MutedWholeTrainBar({
   pct,
+  pctPrefix,
   statusText,
   rightText,
   carriageCount,
@@ -411,6 +411,7 @@ function MutedWholeTrainBar({
   fixedHeight = false,
 }: {
   pct: number;
+  pctPrefix?: string;
   statusText: string;
   rightText?: string | null;
   carriageCount?: number | null;
@@ -486,7 +487,10 @@ function MutedWholeTrainBar({
           <span>{statusText}</span>
         </span>
         <span className="font-mono tabular-nums text-[var(--text-muted)]">
-          <span className="font-semibold">{clamped}%</span>
+          <span className="font-semibold">
+            {pctPrefix ? `${pctPrefix} ` : ""}
+            {clamped}%
+          </span>
           {carriageCount ? ` · ${carriageCount} coaches` : ""}
         </span>
       </div>
@@ -511,284 +515,11 @@ function MutedWholeTrainBar({
   );
 }
 
-function CompletedCapacityLegend({
-  orientation,
-}: {
-  orientation: "vertical" | "horizontal";
-}) {
-  return (
-    <figcaption className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-1 text-[10px] leading-none text-[var(--text-muted)]">
-      <span className="inline-flex items-center gap-1.5">
-        <span
-          className={`inline-block h-2.5 w-3.5 shrink-0 rounded-[1px] bg-[var(--text-muted)]/55 ${
-            orientation === "vertical"
-              ? "border-t-2 border-dotted border-[var(--text-primary)]/70"
-              : "border-r-2 border-dotted border-[var(--text-primary)]/70"
-          }`}
-          aria-hidden="true"
-        />
-        <span>Average</span>
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span
-          className="inline-block h-2.5 w-3.5 shrink-0 rounded-[1px] bg-[var(--text-muted)]/24"
-          aria-hidden="true"
-        />
-        <span>Max</span>
-      </span>
-    </figcaption>
-  );
-}
-
-function CompletedCarriagesDiagram({
-  coaches,
-  statusText,
-  rightText,
-  isCompact,
-  ariaLabel,
-}: {
-  coaches: CompletedCoachSummary[];
-  statusText: string;
-  rightText?: string | null;
-  isCompact: boolean;
-  ariaLabel: string;
-}) {
-  const isWide = coaches.length > 10;
-  const gridStyle = {
-    gridTemplateColumns: isWide
-      ? `repeat(${coaches.length}, minmax(34px, 1fr))`
-      : `repeat(${coaches.length}, minmax(0, 1fr))`,
-  };
-  const carHeight = isCompact ? "h-11 sm:h-12" : "h-14 sm:h-16";
-
-  const trainBody = (
-    <div className={isWide ? "min-w-max space-y-1.5" : "w-full space-y-1.5"}>
-      <div className="flex items-center justify-between font-mono text-[10px] leading-none text-[var(--text-muted)]">
-        <span>← Front</span>
-        <span>Rear →</span>
-      </div>
-
-      <div className="grid gap-1" style={gridStyle}>
-        {coaches.map((c, idx) => {
-          const isFirstClass =
-            c.coachClass && c.coachClass.toLowerCase().includes("first");
-          return (
-            <span
-              key={`clbl-${c.coachNumber}-${idx}`}
-              className="truncate text-center font-mono text-[10px] leading-none text-[var(--text-muted)]"
-            >
-              {c.coachNumber}
-              {isFirstClass ? " · 1st" : ""}
-            </span>
-          );
-        })}
-      </div>
-
-      <div className="relative pb-[3px]" role="img" aria-label={ariaLabel}>
-        <div className="grid items-end gap-1" style={gridStyle}>
-          {coaches.map((c, idx) => {
-            const avgClamped = Math.max(0, Math.min(100, c.avgPct));
-            const maxClamped = Math.max(avgClamped, Math.min(100, c.maxPct));
-            const avgHeight = avgClamped === 0 ? 0 : Math.max(4, avgClamped);
-            const maxHeight =
-              maxClamped === 0 ? 0 : Math.max(avgHeight, Math.max(4, maxClamped));
-            const maxDeltaHeight = Math.max(0, maxHeight - avgHeight);
-            const isFirst = idx === 0;
-            const isLast = idx === coaches.length - 1 && coaches.length > 1;
-            const shapeClass = isFirst
-              ? "rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[3px] rounded-br-[3px]"
-              : isLast
-                ? "rounded-tr-[10px] rounded-br-[3px] rounded-tl-[3px] rounded-bl-[3px]"
-                : "rounded-[3px]";
-
-            return (
-              <div
-                key={`ccar-${c.coachNumber}-${idx}`}
-                className="relative min-w-0"
-                title={`Coach ${c.coachNumber}: max ${maxClamped}%, average ${avgClamped}%`}
-              >
-                <div
-                  className={`relative flex w-full flex-col justify-end overflow-hidden border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${shapeClass} ${carHeight}`}
-                >
-                  {maxDeltaHeight > 0 ? (
-                    <div
-                      className="w-full shrink-0 bg-[var(--text-muted)]/24 transition-[height] duration-200 motion-reduce:transition-none"
-                      style={{ height: `${maxDeltaHeight}%` }}
-                    />
-                  ) : null}
-                  {avgHeight > 0 ? (
-                    <div
-                      className="w-full shrink-0 bg-[var(--text-muted)]/55 transition-[height] duration-200 motion-reduce:transition-none"
-                      style={{ height: `${avgHeight}%` }}
-                    />
-                  ) : null}
-                  {avgHeight > 0 ? (
-                    <span
-                      className="pointer-events-none absolute inset-x-0 border-t-2 border-dotted border-[var(--text-primary)]/70"
-                      style={{
-                        bottom:
-                          avgHeight >= 98
-                            ? "calc(100% - 2px)"
-                            : `calc(${avgHeight}% - 1px)`,
-                      }}
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </div>
-                {idx < coaches.length - 1 ? (
-                  <span
-                    className="pointer-events-none absolute -right-[4px] top-1/2 h-[3px] w-[4px] -translate-y-1/2 bg-[var(--border-control)]"
-                    aria-hidden="true"
-                  />
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-        <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
-          aria-hidden="true"
-        />
-      </div>
-
-      <div className="grid gap-1 pt-0.5" style={gridStyle}>
-        {coaches.map((c, idx) => {
-          const avgClamped = Math.max(0, Math.min(100, c.avgPct));
-          const maxClamped = Math.max(avgClamped, Math.min(100, c.maxPct));
-          return (
-            <div
-              key={`cpct-${c.coachNumber}-${idx}`}
-              className="flex flex-col items-center gap-0.5 text-center font-mono tabular-nums"
-            >
-              <span className="text-[11px] font-normal leading-none text-[var(--text-muted)]/85">
-                <span className="sr-only">Max </span>
-                {maxClamped}%
-              </span>
-              <span className="text-[11px] font-semibold leading-none text-[var(--text-muted)]">
-                <span className="sr-only">Average </span>
-                {avgClamped}%
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="space-y-2.5">
-      <div className="flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
-            aria-hidden="true"
-          />
-          <span>{statusText}</span>
-        </span>
-        {rightText ? (
-          <span className="font-mono tabular-nums text-[var(--text-muted)]">
-            {rightText}
-          </span>
-        ) : null}
-      </div>
-
-      <figure className="space-y-1.5">
-        {isWide ? (
-          <div className="no-scrollbar overflow-x-auto pb-1">{trainBody}</div>
-        ) : (
-          trainBody
-        )}
-        <CompletedCapacityLegend orientation="vertical" />
-      </figure>
-    </div>
-  );
-}
-
-function CompletedWholeTrainBar({
-  avgPct,
-  maxPct,
-  statusText,
-  carriageCount,
-  isCompact,
-  ariaLabel,
-}: {
-  avgPct: number;
-  maxPct: number;
-  statusText: string;
-  carriageCount?: number | null;
-  isCompact: boolean;
-  ariaLabel: string;
-}) {
-  const avgClamped = Math.max(0, Math.min(100, avgPct));
-  const maxClamped = Math.max(avgClamped, Math.min(100, maxPct));
-  const avgWidth = avgClamped === 0 ? 0 : Math.max(4, avgClamped);
-  const maxWidth =
-    maxClamped === 0 ? 0 : Math.max(avgWidth, Math.max(4, maxClamped));
-  const maxDeltaWidth = Math.max(0, maxWidth - avgWidth);
-  const barHeight = isCompact ? "h-9" : "h-11";
-
-  return (
-    <div className="space-y-2.5">
-      <div className="flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-muted)]">
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-muted)]"
-            aria-hidden="true"
-          />
-          <span>{statusText}</span>
-        </span>
-        <span className="font-mono tabular-nums text-[var(--text-muted)]">
-          <span className="font-semibold">Avg {avgClamped}%</span> · Max{" "}
-          {maxClamped}%{carriageCount ? ` · ${carriageCount} coaches` : ""}
-        </span>
-      </div>
-
-      <figure className="space-y-1.5">
-        <div className="relative pb-[3px]" role="img" aria-label={ariaLabel}>
-          <div
-            className={`relative flex w-full items-stretch overflow-hidden rounded-tl-[16px] rounded-bl-[3px] rounded-tr-[10px] rounded-br-[3px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-page)] ${barHeight}`}
-          >
-            {avgWidth > 0 ? (
-              <div
-                className="h-full shrink-0 bg-[var(--text-muted)]/55 transition-[width] duration-200 motion-reduce:transition-none"
-                style={{ width: `${avgWidth}%` }}
-              />
-            ) : null}
-            {maxDeltaWidth > 0 ? (
-              <div
-                className="h-full shrink-0 bg-[var(--text-muted)]/24 transition-[width] duration-200 motion-reduce:transition-none"
-                style={{ width: `${maxDeltaWidth}%` }}
-              />
-            ) : null}
-            {avgWidth > 0 ? (
-              <span
-                className="pointer-events-none absolute inset-y-0 border-r-2 border-dotted border-[var(--text-primary)]/70"
-                style={{
-                  left:
-                    avgWidth >= 98
-                      ? "calc(100% - 2px)"
-                      : `calc(${avgWidth}% - 1px)`,
-                }}
-                aria-hidden="true"
-              />
-            ) : null}
-          </div>
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--border-control)]/35"
-            aria-hidden="true"
-          />
-        </div>
-        <CompletedCapacityLegend orientation="horizontal" />
-      </figure>
-    </div>
-  );
-}
-
 /**
  * Distinct, easy-to-scan train view:
  * - Colored per-carriage diagram or whole-train bar with green live dot when live
  * - Muted-gray per-carriage or whole-train historical estimate when not live
- * - Muted-gray max and average capacity summary when completed with readings
+ * - Muted-gray max capacity summary when completed with readings
  * - Clean status strip (Cancelled, Completed, Not running, or no-data fallback)
  */
 export function LiveTrainView({
@@ -1151,7 +882,7 @@ export function LiveTrainView({
     }
   }
 
-  // 3b. Completed service: show recorded max & average capacity in muted gray
+  // 3b. Completed service: show recorded max capacity in muted gray
   if (trip.status === "completed") {
     const completedStatusText =
       arrTimeText !== "-"
@@ -1160,26 +891,26 @@ export function LiveTrainView({
 
     if (trip.completedCoaches && trip.completedCoaches.length > 0) {
       return (
-        <CompletedCarriagesDiagram
+        <MutedCarriagesDiagram
           coaches={trip.completedCoaches}
           statusText={completedStatusText}
-          rightText={`${trip.completedCoaches.length} coaches`}
+          rightText={`Max · ${trip.completedCoaches.length} coaches`}
           isCompact={isCompact}
-          ariaLabel={`Completed run max and average capacity across ${trip.completedCoaches.length} carriages`}
+          ariaLabel={`Completed run max capacity across ${trip.completedCoaches.length} carriages`}
+          titleSuffix="max"
         />
       );
     }
 
-    if (trip.completedWholeTrain != null) {
-      const { avgPct, maxPct } = trip.completedWholeTrain;
+    if (trip.completedWholeTrainPct != null) {
       return (
-        <CompletedWholeTrainBar
-          avgPct={avgPct}
-          maxPct={maxPct}
+        <MutedWholeTrainBar
+          pct={trip.completedWholeTrainPct}
+          pctPrefix="Max"
           statusText={completedStatusText}
           carriageCount={trip.carriageCount}
           isCompact={isCompact}
-          ariaLabel={`Completed run whole train average ${avgPct}%, max ${maxPct}%`}
+          ariaLabel={`Completed run whole train max ${trip.completedWholeTrainPct}% full`}
         />
       );
     }
