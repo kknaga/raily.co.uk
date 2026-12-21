@@ -338,7 +338,6 @@ export function JourneyServicesExplorer({
               return (
                 <SaveTripButton
                   compact
-                  shortLabel
                   trip={{
                     uid: r.uid,
                     depTimeHm: depHm,

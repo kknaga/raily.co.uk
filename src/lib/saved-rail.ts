@@ -1233,6 +1233,53 @@ export function getClientSavedStateSnapshot(): SavedStateSnapshot {
   return cachedStateSnapshot;
 }
 
+export interface PinServiceTooltipContent {
+  action: "Pin" | "Unpin";
+  depTimeHm: string;
+  operatorShortName: string | null;
+  continuingToName: string | null;
+  targetPrefix: "To" | "Pinned to";
+  routeLabel: string;
+  targetSuffix: "route and Home";
+  headline: string;
+  subline: string;
+}
+
+export function formatPinServiceTooltip(
+  trip: Pick<
+    SavedTrip,
+    "depTimeHm" | "fromName" | "toName" | "operatorShortName" | "trainDestName"
+  >,
+  pinned: boolean,
+): PinServiceTooltipContent {
+  const depTimeHm = trip.depTimeHm.trim();
+  const rawOperator = trip.operatorShortName?.trim() ?? "";
+  const operatorShortName =
+    rawOperator && rawOperator.toUpperCase() !== "UNK" ? rawOperator : null;
+  const toName = trip.toName.trim();
+  const rawDest = trip.trainDestName?.trim() ?? "";
+  const continuingToName =
+    rawDest && rawDest.toLowerCase() !== toName.toLowerCase() ? rawDest : null;
+  const routeLabel = `${trip.fromName.trim()} → ${toName}`;
+  const action = pinned ? "Unpin" : "Pin";
+  const targetPrefix = pinned ? "Pinned to" : "To";
+  const targetSuffix = "route and Home" as const;
+  const headline = `${action} ${depTimeHm}${operatorShortName ? ` ${operatorShortName}` : ""} service${continuingToName ? ` (to ${continuingToName})` : ""}`;
+  const subline = `${targetPrefix} ${routeLabel} ${targetSuffix}`;
+
+  return {
+    action,
+    depTimeHm,
+    operatorShortName,
+    continuingToName,
+    targetPrefix,
+    routeLabel,
+    targetSuffix,
+    headline,
+    subline,
+  };
+}
+
 export function getServerSavedStateSnapshot(): SavedStateSnapshot {
   return SERVER_SAVED_STATE_SNAPSHOT;
 }

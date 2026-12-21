@@ -4,6 +4,7 @@ import {
   applyRailVisit,
   computeFrecencyScore,
   filterTripsForCorridor,
+  formatPinServiceTooltip,
   FRECENCY_HALF_LIFE_MS,
   getUkTimeSlot,
   parseCommuteCookie,
@@ -479,4 +480,69 @@ test("filterTripsForCorridor filters case-insensitively and preserves direction"
     filterTripsForCorridor(trips, "lst", "stl").map((t) => t.id),
     [2],
   );
+});
+
+test("formatPinServiceTooltip describes exact service and destination for unpinned and pinned states", () => {
+  const baseTrip = {
+    depTimeHm: "08:15",
+    fromName: "Reading",
+    toName: "London Paddington",
+    operatorShortName: "GWR",
+    trainDestName: "London Paddington",
+  };
+
+  const unpinned = formatPinServiceTooltip(baseTrip, false);
+  assert.equal(unpinned.headline, "Pin 08:15 GWR service");
+  assert.equal(unpinned.subline, "To Reading → London Paddington route and Home");
+  assert.equal(unpinned.continuingToName, null);
+
+  const pinned = formatPinServiceTooltip(baseTrip, true);
+  assert.equal(pinned.headline, "Unpin 08:15 GWR service");
+  assert.equal(
+    pinned.subline,
+    "Pinned to Reading → London Paddington route and Home",
+  );
+
+  // Case-insensitive matching destination omits continuing-to suffix
+  const sameDestCase = formatPinServiceTooltip(
+    { ...baseTrip, trainDestName: " london paddington " },
+    false,
+  );
+  assert.equal(sameDestCase.continuingToName, null);
+  assert.equal(sameDestCase.headline, "Pin 08:15 GWR service");
+
+  // Continuing service includes train destination
+  const continuing = formatPinServiceTooltip(
+    {
+      depTimeHm: " 08:42 ",
+      fromName: "Slough",
+      toName: "Reading",
+      operatorShortName: "GWR",
+      trainDestName: "Oxford",
+    },
+    false,
+  );
+  assert.equal(continuing.continuingToName, "Oxford");
+  assert.equal(continuing.headline, "Pin 08:42 GWR service (to Oxford)");
+  assert.equal(continuing.subline, "To Slough → Reading route and Home");
+
+  // Missing or UNK operator is omitted cleanly
+  const missingOp = formatPinServiceTooltip(
+    { depTimeHm: "08:15", fromName: "Reading", toName: "London Paddington" },
+    false,
+  );
+  assert.equal(missingOp.operatorShortName, null);
+  assert.equal(missingOp.headline, "Pin 08:15 service");
+
+  const unkOp = formatPinServiceTooltip(
+    {
+      depTimeHm: "08:15",
+      fromName: "Reading",
+      toName: "London Paddington",
+      operatorShortName: "unk",
+    },
+    true,
+  );
+  assert.equal(unkOp.operatorShortName, null);
+  assert.equal(unkOp.headline, "Unpin 08:15 service");
 });

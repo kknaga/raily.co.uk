@@ -166,7 +166,6 @@ export function RouteRunsTable({
               return (
                 <SaveTripButton
                   compact
-                  shortLabel
                   trip={{
                     uid: r.uid,
                     depTimeHm: depHm,
