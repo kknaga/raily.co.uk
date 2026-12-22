@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildCorridorTimeBars,
+  buildCorridorTimeSlots,
   computeAnchoredScrollLeft,
   computeBarTickMask,
+  computeTimeSlotTicks,
   findNowDividerIndex,
+  findNowSlotRatio,
   getTripMaxCapacityPct,
   mergeSelectedBarIfMissing,
   resolveCorridorStep,
@@ -654,5 +657,167 @@ test("resolveCorridorStep moves slot-by-slot within a block and fetches adjacent
       anchor: "after",
       autoSelectBar: "first",
     },
+  );
+});
+
+test("buildCorridorTimeSlots expands onto a linear 1-minute grid with empty slots for gaps", () => {
+  const barBusy = buildCorridorTimeBars([
+    makeTrip({
+      uid: "U1",
+      depTimeHm: "09:10",
+      scheduledDeparture: "2026-12-21T09:10:00.000Z",
+      status: "live",
+      liveWholeTrainPct: 88,
+    }),
+  ])[0];
+  const barLater = buildCorridorTimeBars([
+    makeTrip({
+      uid: "U2",
+      depTimeHm: "09:25",
+      scheduledDeparture: "2026-12-21T09:25:00.000Z",
+      status: "scheduled",
+      historicalWholeTrainPct: 45,
+    }),
+  ])[0];
+
+  const wStart = Date.parse("2026-12-21T09:00:00.000Z");
+  const wEnd = Date.parse("2026-12-21T09:30:00.000Z");
+  const slots = buildCorridorTimeSlots([barBusy, barLater], wStart, wEnd);
+
+  // 30-minute window [09:00, 09:30) => 30 slots (09:00..09:29)
+  assert.equal(slots.length, 30);
+  assert.equal(slots[0].depTimeHm, "09:00");
+  assert.equal(slots[29].depTimeHm, "09:29");
+
+  // 10 empty slots before the 09:10 train (09:00..09:09)
+  for (let i = 0; i < 10; i++) {
+    assert.equal(slots[i].bar, null);
+    assert.equal(slots[i].key, `empty:${slots[i].slotMs}`);
+  }
+  assert.equal(slots[10].bar?.key, barBusy.key);
+  assert.equal(slots[10].depTimeHm, "09:10");
+
+  // 14 empty slots between 09:10 and 09:25 (15-minute slot spacing)
+  const emptyBetween = slots.slice(11, 25);
+  assert.equal(emptyBetween.length, 14);
+  assert.ok(emptyBetween.every((s) => s.bar === null));
+  assert.equal(slots[25].bar?.key, barLater.key);
+
+  // Non-zero seconds in window bounds floor cleanly to inclusive minute slots
+  const secsSlots = buildCorridorTimeSlots(
+    [barBusy],
+    Date.parse("2026-12-21T09:00:30.000Z"),
+    Date.parse("2026-12-21T09:30:15.000Z"),
+  );
+  assert.equal(secsSlots.length, 31); // 09:00..09:30 inclusive because (09:30:15 - 1ms) is in minute 09:30
+  assert.equal(secsSlots[0].depTimeHm, "09:00");
+  assert.equal(secsSlots[30].depTimeHm, "09:30");
+
+  // Aged-out fallback bar outside window expands range to include it
+  const agedBar = buildCorridorTimeBars([
+    makeTrip({
+      uid: "U0",
+      depTimeHm: "08:55",
+      scheduledDeparture: "2026-12-21T08:55:00.000Z",
+    }),
+  ])[0];
+  const expanded = buildCorridorTimeSlots([agedBar, barBusy], wStart, wEnd);
+  assert.equal(expanded.length, 35); // 08:55..09:29
+  assert.equal(expanded[0].depTimeHm, "08:55");
+  assert.equal(expanded[0].bar?.key, agedBar.key);
+  assert.equal(expanded[15].bar?.key, barBusy.key);
+
+  // Fallback without window bounds spans min..max bar minutes
+  const noWindow = buildCorridorTimeSlots([barBusy, barLater]);
+  assert.equal(noWindow.length, 16); // 09:10..09:25 inclusive
+  assert.equal(noWindow[0].bar?.key, barBusy.key);
+  assert.equal(noWindow[15].bar?.key, barLater.key);
+
+  // Caps at 720 slots (12h) for oversized ranges
+  const capped = buildCorridorTimeSlots(
+    [],
+    Date.parse("2026-12-21T00:00:00.000Z"),
+    Date.parse("2026-12-22T00:00:00.000Z"),
+  );
+  assert.equal(capped.length, 720);
+  assert.equal(capped[0].depTimeHm, "00:00");
+  assert.equal(capped[719].depTimeHm, "11:59");
+});
+
+test("findNowSlotRatio maps nowMs linearly inside the slot axis", () => {
+  const wStart = Date.parse("2026-12-21T09:00:00.000Z");
+  const wEnd = Date.parse("2026-12-21T10:00:00.000Z");
+  const slots = buildCorridorTimeSlots([], wStart, wEnd);
+
+  assert.equal(findNowSlotRatio([], wStart, wStart, wEnd), null);
+  assert.equal(findNowSlotRatio(slots, wStart - 1000, wStart, wEnd), null);
+  assert.equal(findNowSlotRatio(slots, wEnd + 1000, wStart, wEnd), null);
+  assert.equal(findNowSlotRatio(slots, wStart, wStart, wEnd), 0);
+  assert.equal(findNowSlotRatio(slots, wStart + 30 * 60_000, wStart, wEnd), 0.5);
+  assert.equal(findNowSlotRatio(slots, wEnd, wStart, wEnd), 1);
+});
+
+test("computeTimeSlotTicks picks clock-aligned intervals and keeps selected slot clear", () => {
+  const makeWindowSlots = (durationMin: number) =>
+    buildCorridorTimeSlots(
+      [],
+      Date.parse("2026-12-21T09:00:00.000Z"),
+      Date.parse("2026-12-21T09:00:00.000Z") + durationMin * 60_000,
+    );
+
+  // 30m window -> 5-min ticks
+  const ticks30 = computeTimeSlotTicks(makeWindowSlots(30), null);
+  assert.deepEqual(
+    ticks30.map((t) => t.label),
+    ["09:00", "09:05", "09:10", "09:15", "09:20", "09:25"],
+  );
+
+  // 60m window -> 10-min ticks
+  const ticks60 = computeTimeSlotTicks(makeWindowSlots(60), null);
+  assert.deepEqual(
+    ticks60.map((t) => t.label),
+    ["09:00", "09:10", "09:20", "09:30", "09:40", "09:50"],
+  );
+
+  // 120m window -> 15-min ticks
+  const ticks120 = computeTimeSlotTicks(makeWindowSlots(120), null);
+  assert.deepEqual(
+    ticks120.map((t) => t.label),
+    ["09:00", "09:15", "09:30", "09:45", "10:00", "10:15", "10:30", "10:45"],
+  );
+
+  // 240m window -> 30-min ticks
+  const ticks240 = computeTimeSlotTicks(makeWindowSlots(240), null);
+  assert.deepEqual(
+    ticks240.map((t) => t.label),
+    ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30", "12:00", "12:30"],
+  );
+
+  // Selected slot suppresses nearby ticks (minGapSlots = max(4, ceil(5*0.65)) = 4 for 30m window)
+  const ticksSelected30 = computeTimeSlotTicks(makeWindowSlots(30), 12); // 09:12
+  assert.deepEqual(
+    ticksSelected30.map((t) => ({ label: t.label, isSelected: t.isSelected })),
+    [
+      { label: "09:00", isSelected: false },
+      { label: "09:05", isSelected: false },
+      { label: "09:12", isSelected: true },
+      { label: "09:20", isSelected: false },
+      { label: "09:25", isSelected: false },
+    ],
+  );
+
+  // 120m window (minGapSlots = max(8, ceil(15*0.65)) = 10) suppresses 09:30 and 09:45 around 09:37
+  const ticksSelected120 = computeTimeSlotTicks(makeWindowSlots(120), 37); // 09:37
+  assert.deepEqual(
+    ticksSelected120.map((t) => ({ label: t.label, isSelected: t.isSelected })),
+    [
+      { label: "09:00", isSelected: false },
+      { label: "09:15", isSelected: false },
+      { label: "09:37", isSelected: true },
+      { label: "10:00", isSelected: false },
+      { label: "10:15", isSelected: false },
+      { label: "10:30", isSelected: false },
+      { label: "10:45", isSelected: false },
+    ],
   );
 });

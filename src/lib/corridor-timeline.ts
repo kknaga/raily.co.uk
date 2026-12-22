@@ -26,6 +26,20 @@ export interface CorridorTimeBar {
   hasDelayed: boolean;
 }
 
+export interface CorridorTimeSlot {
+  slotMs: number;
+  key: string;
+  depDate: string;
+  depTimeHm: string;
+  bar: CorridorTimeBar | null;
+}
+
+export interface CorridorTimeSlotTick {
+  slotIndex: number;
+  label: string;
+  isSelected: boolean;
+}
+
 const UK_DATE_FMT = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/London",
   year: "numeric",
@@ -557,4 +571,171 @@ export function resolveCorridorStep({
     anchor: "after",
     autoSelectBar: "first",
   };
+}
+
+const MAX_TIME_SLOTS = 720;
+
+/**
+ * Expands departure bars onto a linear 1-minute grid covering the window (and any
+ * bar falling outside it, such as an aged-out selected fallback bar), capped at
+ * 720 slots (12 hours). Minutes with no departure produce empty slots (`bar: null`).
+ */
+export function buildCorridorTimeSlots(
+  bars: ReadonlyArray<CorridorTimeBar>,
+  windowStartMs?: number | null,
+  windowEndMs?: number | null,
+): CorridorTimeSlot[] {
+  const byMinute = new Map<number, CorridorTimeBar>();
+  let minBarMinute = Number.POSITIVE_INFINITY;
+  let maxBarMinute = Number.NEGATIVE_INFINITY;
+
+  for (const bar of bars) {
+    if (bar.depMs != null && Number.isFinite(bar.depMs)) {
+      const minuteMs = Math.floor(bar.depMs / 60_000) * 60_000;
+      if (!byMinute.has(minuteMs)) {
+        byMinute.set(minuteMs, bar);
+      }
+      if (minuteMs < minBarMinute) minBarMinute = minuteMs;
+      if (minuteMs > maxBarMinute) maxBarMinute = minuteMs;
+    }
+  }
+
+  let rangeStartMs: number;
+  let rangeEndMs: number;
+  const hasWindow =
+    windowStartMs != null &&
+    windowEndMs != null &&
+    Number.isFinite(windowStartMs) &&
+    Number.isFinite(windowEndMs) &&
+    windowEndMs > windowStartMs;
+
+  if (hasWindow) {
+    rangeStartMs = Math.floor(windowStartMs / 60_000) * 60_000;
+    rangeEndMs = Math.floor((windowEndMs - 1) / 60_000) * 60_000;
+  } else if (byMinute.size > 0) {
+    rangeStartMs = minBarMinute;
+    rangeEndMs = maxBarMinute;
+  } else {
+    return bars.map((bar, idx) => ({
+      slotMs: idx * 60_000,
+      key: bar.key,
+      depDate: bar.depDate,
+      depTimeHm: bar.depTimeHm,
+      bar,
+    }));
+  }
+
+  if (byMinute.size > 0) {
+    if (minBarMinute < rangeStartMs) rangeStartMs = minBarMinute;
+    if (maxBarMinute > rangeEndMs) rangeEndMs = maxBarMinute;
+  }
+
+  const slotCount = Math.floor((rangeEndMs - rangeStartMs) / 60_000) + 1;
+  if (slotCount > MAX_TIME_SLOTS) {
+    rangeEndMs = rangeStartMs + (MAX_TIME_SLOTS - 1) * 60_000;
+  }
+
+  const slots: CorridorTimeSlot[] = [];
+  for (let ms = rangeStartMs; ms <= rangeEndMs; ms += 60_000) {
+    const bar = byMinute.get(ms) ?? null;
+    if (bar) {
+      slots.push({
+        slotMs: ms,
+        key: bar.key,
+        depDate: bar.depDate,
+        depTimeHm: bar.depTimeHm,
+        bar,
+      });
+    } else {
+      const d = new Date(ms);
+      slots.push({
+        slotMs: ms,
+        key: `empty:${ms}`,
+        depDate: UK_DATE_FMT.format(d),
+        depTimeHm: normalizeHm(UK_TIME_FMT.format(d)),
+        bar: null,
+      });
+    }
+  }
+
+  return slots;
+}
+
+/**
+ * Returns the linear horizontal ratio [0, 1] for the "Now" hairline along the
+ * time-slot axis, or null when now falls outside the visible window / slot range.
+ */
+export function findNowSlotRatio(
+  slots: ReadonlyArray<CorridorTimeSlot>,
+  nowMs: number,
+  windowStartMs?: number | null,
+  windowEndMs?: number | null,
+): number | null {
+  if (slots.length === 0 || !Number.isFinite(nowMs)) return null;
+  if (windowStartMs != null && windowEndMs != null) {
+    if (nowMs < windowStartMs || nowMs > windowEndMs) return null;
+  }
+  const axisStartMs = slots[0].slotMs;
+  const axisEndMs = slots[slots.length - 1].slotMs + 60_000;
+  if (nowMs < axisStartMs || nowMs > axisEndMs) return null;
+  return Math.max(0, Math.min(1, (nowMs - axisStartMs) / (axisEndMs - axisStartMs)));
+}
+
+/**
+ * Picks clock-aligned HH:MM ticks along the 1-minute slot axis, always keeping
+ * the selected bar's timestamp visible and suppressing colliding neighbors.
+ */
+export function computeTimeSlotTicks(
+  slots: ReadonlyArray<CorridorTimeSlot>,
+  selectedSlotIndex: number | null,
+): CorridorTimeSlotTick[] {
+  if (slots.length === 0) return [];
+
+  const stepMin =
+    slots.length <= 35
+      ? 5
+      : slots.length <= 70
+        ? 10
+        : slots.length <= 140
+          ? 15
+          : 30;
+
+  const hasValidSelection =
+    selectedSlotIndex != null &&
+    selectedSlotIndex >= 0 &&
+    selectedSlotIndex < slots.length;
+  const minGapSlots =
+    slots.length > 60
+      ? Math.max(8, Math.ceil(stepMin * 0.65))
+      : Math.max(4, Math.ceil(stepMin * 0.65));
+
+  const ticks: CorridorTimeSlotTick[] = [];
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i];
+    const minute = Number(slot.depTimeHm.slice(3, 5));
+    if (!Number.isFinite(minute) || minute % stepMin !== 0) continue;
+    if (
+      hasValidSelection &&
+      selectedSlotIndex != null &&
+      Math.abs(i - selectedSlotIndex) < minGapSlots
+    ) {
+      continue;
+    }
+    ticks.push({
+      slotIndex: i,
+      label: slot.depTimeHm,
+      isSelected: false,
+    });
+  }
+
+  if (hasValidSelection && selectedSlotIndex != null) {
+    ticks.push({
+      slotIndex: selectedSlotIndex,
+      label: slots[selectedSlotIndex].depTimeHm,
+      isSelected: true,
+    });
+    ticks.sort((a, b) => a.slotIndex - b.slotIndex);
+  }
+
+  return ticks;
 }
