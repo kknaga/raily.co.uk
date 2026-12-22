@@ -69,6 +69,60 @@ function computeFeedStatus(
 
 let shuttingDown = false;
 
+const TRANSIENT_DB_CODES = new Set([
+  "57P01",
+  "57P02",
+  "57P03",
+  "ECONNREFUSED",
+  "53300",
+  "08006",
+  "08003",
+]);
+
+function isTransientDbError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const candidate = err as { code?: unknown; cause?: unknown };
+  if (typeof candidate.code === "string" && TRANSIENT_DB_CODES.has(candidate.code)) {
+    return true;
+  }
+  if (candidate.cause && typeof candidate.cause === "object") {
+    const cause = candidate.cause as { code?: unknown };
+    if (typeof cause.code === "string" && TRANSIENT_DB_CODES.has(cause.code)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function withStartupDbRetry(
+  label: string,
+  fn: () => Promise<void>,
+  maxAttempts = 5,
+  delayMs = 2000,
+): Promise<void> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await fn();
+      return;
+    } catch (err) {
+      if (!isTransientDbError(err)) {
+        throw err;
+      }
+      if (attempt < maxAttempts) {
+        console.warn(
+          `[worker] Transient DB error during ${label} (attempt ${attempt}/${maxAttempts}), retrying in ${delayMs}ms...`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      } else {
+        console.warn(
+          `[worker] ${label} skipped after ${maxAttempts} transient DB errors; will retry on flush.`,
+          err,
+        );
+      }
+    }
+  }
+}
+
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
   if (!value) {
@@ -186,20 +240,24 @@ async function run(): Promise<void> {
     fromBeginning: false,
   });
 
-  await updateHeartbeat("darwin", {
-    status: "connected",
-    lastMessageAt: null,
-    messagesProcessed: 0,
-    activeInMemory: 0,
-    lastError: null,
-  });
-  await updateHeartbeat("consist", {
-    status: "connected",
-    lastMessageAt: null,
-    messagesProcessed: 0,
-    activeInMemory: 0,
-    lastError: null,
-  });
+  await withStartupDbRetry("darwin startup heartbeat", () =>
+    updateHeartbeat("darwin", {
+      status: "connected",
+      lastMessageAt: null,
+      messagesProcessed: 0,
+      activeInMemory: 0,
+      lastError: null,
+    }),
+  );
+  await withStartupDbRetry("consist startup heartbeat", () =>
+    updateHeartbeat("consist", {
+      status: "connected",
+      lastMessageAt: null,
+      messagesProcessed: 0,
+      activeInMemory: 0,
+      lastError: null,
+    }),
+  );
 
   void darwinConsumer
     .run({

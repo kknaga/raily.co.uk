@@ -21,12 +21,16 @@ function getConnectionString(): string {
 
 export function getPool(): Pool {
   if (!globalForDb.__railyPool) {
-    globalForDb.__railyPool = new Pool({
+    const pool = new Pool({
       connectionString: getConnectionString(),
       max: 12,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
     });
+    pool.on("error", (err) => {
+      console.error("[db] Unexpected idle client error:", err);
+    });
+    globalForDb.__railyPool = pool;
   }
   return globalForDb.__railyPool;
 }
