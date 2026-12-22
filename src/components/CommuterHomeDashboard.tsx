@@ -216,7 +216,6 @@ export function CommuterHomeDashboard({
   const [showAllCorridor, setShowAllCorridor] = useState(false);
 
   useEffect(() => {
-    fromInputRef.current?.focus({ preventScroll: true });
     // Backfill raily_frecency cookie for returning visitors with existing localStorage visits
     syncHomeCookies();
   }, []);
@@ -971,7 +970,6 @@ export function CommuterHomeDashboard({
                 enterKeyHint="next"
                 inputRef={fromInputRef}
                 required
-                autoFocus
                 heightClass="h-12"
               />
             </div>
