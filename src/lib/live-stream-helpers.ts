@@ -1,9 +1,12 @@
-export const LIVE_STREAM_KEEPALIVE_MS = 25_000;
-export const LIVE_STREAM_HEARTBEAT_STALE_MS = 65_000;
-export const LIVE_STREAM_CONNECT_TIMEOUT_MS = 12_000;
-export const LIVE_STREAM_FOCUS_STALE_MS = 35_000;
-export const LIVE_STREAM_WATCHDOG_MS = 15_000;
+export const LIVE_STREAM_KEEPALIVE_MS = 15_000;
+export const LIVE_STREAM_HEARTBEAT_STALE_MS = 40_000;
+export const LIVE_STREAM_CONNECT_TIMEOUT_MS = 10_000;
+export const LIVE_STREAM_FOCUS_STALE_MS = 20_000;
+export const LIVE_STREAM_WATCHDOG_MS = 10_000;
 export const LIVE_STREAM_RESUME_DEBOUNCE_MS = 2_000;
+export const LIVE_STREAM_FALLBACK_POLL_MS = 20_000;
+export const LIVE_STREAM_RESUME_SNAPSHOT_AGE_MS = 15_000;
+export const LIVE_STREAM_FALLBACK_THRESHOLD = 2;
 
 export const EVENT_SOURCE_CONNECTING = 0;
 export const EVENT_SOURCE_OPEN = 1;
@@ -81,4 +84,21 @@ export function shouldReconnectOnFocus({
     return true;
   }
   return nowMs - lastActivityAtMs > LIVE_STREAM_FOCUS_STALE_MS;
+}
+
+export function shouldEnterFallbackPolling(consecutiveErrors: number): boolean {
+  return consecutiveErrors >= LIVE_STREAM_FALLBACK_THRESHOLD;
+}
+
+export function shouldFetchSnapshotOnResume({
+  hiddenDurationMs,
+  lastActivityAgeMs,
+}: {
+  hiddenDurationMs: number;
+  lastActivityAgeMs: number;
+}): boolean {
+  return (
+    hiddenDurationMs >= LIVE_STREAM_RESUME_SNAPSHOT_AGE_MS ||
+    lastActivityAgeMs >= LIVE_STREAM_FOCUS_STALE_MS
+  );
 }

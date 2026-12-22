@@ -1,6 +1,17 @@
 import type { LiveTripSnapshot } from "./queries/live-trips";
+import { addCalendarDays } from "./rail/operators";
 
 export type CorridorBlockAnchor = "center" | "before" | "after";
+
+export type CorridorStepResult =
+  | { kind: "selectBar"; bar: CorridorTimeBar }
+  | {
+      kind: "fetchBlock";
+      date: string;
+      atTime: string;
+      anchor: "before" | "after";
+      autoSelectBar: "first" | "last";
+    };
 
 export interface CorridorTimeBar {
   key: string;
@@ -378,4 +389,172 @@ export function computeAnchoredScrollLeft({
   if (Math.abs(delta) <= 0.5) return null;
 
   return Math.max(0, prevScrollLeft + delta);
+}
+
+function addOneMinuteToDateHm(
+  date: string,
+  hm: string,
+): { date: string; atTime: string } {
+  const [rawH, rawM] = hm.split(":").map(Number);
+  if (!Number.isFinite(rawH) || !Number.isFinite(rawM)) {
+    return { date, atTime: hm };
+  }
+  const total = rawH * 60 + rawM + 1;
+  const dayOffset = Math.floor(total / 1440);
+  const mod = ((total % 1440) + 1440) % 1440;
+  const hh = Math.floor(mod / 60);
+  const mm = mod % 60;
+  return {
+    date: dayOffset === 0 ? date : addCalendarDays(date, dayOffset),
+    atTime: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
+  };
+}
+
+/**
+ * Resolves a single "earlier" or "later" step across departure bars in the current block,
+ * falling back to an adjacent block fetch only when crossing past the block boundary.
+ */
+export function resolveCorridorStep({
+  direction,
+  bars,
+  selectedBarKey,
+  referenceMs,
+  windowStartMs,
+  windowStartDate,
+  windowStartHm,
+  windowEndDate,
+  windowEndHm,
+  selectedDate,
+  selectedTime,
+}: {
+  direction: "earlier" | "later";
+  bars: ReadonlyArray<CorridorTimeBar>;
+  selectedBarKey: string | null;
+  referenceMs: number | null;
+  windowStartMs?: number | null;
+  windowStartDate?: string;
+  windowStartHm?: string;
+  windowEndDate?: string;
+  windowEndHm?: string;
+  selectedDate: string;
+  selectedTime: string;
+}): CorridorStepResult {
+  if (bars.length === 0) {
+    if (direction === "earlier") {
+      return {
+        kind: "fetchBlock",
+        date: windowStartDate ?? selectedDate,
+        atTime: windowStartHm ?? selectedTime,
+        anchor: "before",
+        autoSelectBar: "last",
+      };
+    }
+    return {
+      kind: "fetchBlock",
+      date: windowEndDate ?? selectedDate,
+      atTime: windowEndHm ?? selectedTime,
+      anchor: "after",
+      autoSelectBar: "first",
+    };
+  }
+
+  const selectedIdx = selectedBarKey
+    ? bars.findIndex((b) => b.key === selectedBarKey)
+    : -1;
+
+  if (selectedIdx >= 0) {
+    if (direction === "earlier") {
+      if (selectedIdx > 0) {
+        return { kind: "selectBar", bar: bars[selectedIdx - 1] };
+      }
+      const first = bars[0];
+      const isAgedOutFallback =
+        first.depMs != null &&
+        windowStartMs != null &&
+        Number.isFinite(windowStartMs) &&
+        first.depMs < windowStartMs;
+      if (isAgedOutFallback) {
+        return {
+          kind: "fetchBlock",
+          date: first.depDate,
+          atTime: first.depTimeHm,
+          anchor: "before",
+          autoSelectBar: "last",
+        };
+      }
+      return {
+        kind: "fetchBlock",
+        date: windowStartDate && windowStartHm ? windowStartDate : first.depDate,
+        atTime: windowStartDate && windowStartHm ? windowStartHm : first.depTimeHm,
+        anchor: "before",
+        autoSelectBar: "last",
+      };
+    }
+
+    if (selectedIdx < bars.length - 1) {
+      return { kind: "selectBar", bar: bars[selectedIdx + 1] };
+    }
+    if (windowEndDate && windowEndHm) {
+      return {
+        kind: "fetchBlock",
+        date: windowEndDate,
+        atTime: windowEndHm,
+        anchor: "after",
+        autoSelectBar: "first",
+      };
+    }
+    const last = bars[bars.length - 1];
+    const nextMin = addOneMinuteToDateHm(last.depDate, last.depTimeHm);
+    return {
+      kind: "fetchBlock",
+      date: nextMin.date,
+      atTime: nextMin.atTime,
+      anchor: "after",
+      autoSelectBar: "first",
+    };
+  }
+
+  const refMinuteMs =
+    referenceMs != null && Number.isFinite(referenceMs)
+      ? Math.floor(referenceMs / 60_000) * 60_000
+      : null;
+  const refKey = `${selectedDate}|${selectedTime}`;
+
+  if (direction === "earlier") {
+    for (let i = bars.length - 1; i >= 0; i--) {
+      const bar = bars[i];
+      const isBefore =
+        bar.depMs != null && refMinuteMs != null
+          ? bar.depMs < refMinuteMs
+          : bar.key < refKey;
+      if (isBefore) {
+        return { kind: "selectBar", bar };
+      }
+    }
+    return {
+      kind: "fetchBlock",
+      date: windowStartDate ?? selectedDate,
+      atTime: windowStartHm ?? selectedTime,
+      anchor: "before",
+      autoSelectBar: "last",
+    };
+  }
+
+  for (let i = 0; i < bars.length; i++) {
+    const bar = bars[i];
+    const isAfter =
+      bar.depMs != null && refMinuteMs != null
+        ? bar.depMs > refMinuteMs
+        : bar.key > refKey;
+    if (isAfter) {
+      return { kind: "selectBar", bar };
+    }
+  }
+  return {
+    kind: "fetchBlock",
+    date: windowEndDate ?? selectedDate,
+    atTime: windowEndHm ?? selectedTime,
+    anchor: "after",
+    autoSelectBar: "first",
+  };
 }

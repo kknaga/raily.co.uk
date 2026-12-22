@@ -86,6 +86,7 @@ export function TripLiveAndHistoryView({
   const {
     data: streamPayload,
     connected,
+    polling,
     paused,
     refreshing,
     nowMs,
@@ -311,13 +312,9 @@ export function TripLiveAndHistoryView({
           ) : null}
         </div>
 
-        {activeTab === "live" &&
-        isToday &&
-        liveTrip &&
-        liveTrip.status !== "not_running" ? (
-          <div className="inline-flex items-center gap-1 pb-2">
-            {connected &&
-            (liveTrip.status === "live" || liveTrip.status === "running") ? (
+        {activeTab === "live" && isToday && liveTrip ? (
+          <div className="inline-flex items-center gap-2 pb-2">
+            {shouldStream && (connected || polling) ? (
               <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
                 <span
                   className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
@@ -325,20 +322,17 @@ export function TripLiveAndHistoryView({
                 />
                 Live
               </span>
-            ) : shouldStream &&
-              paused &&
-              (liveTrip.status === "live" || liveTrip.status === "running") ? (
+            ) : shouldStream && paused ? (
               <span className="font-mono text-[11px] text-[var(--text-muted)]">
                 Paused
               </span>
-            ) : shouldStream &&
-              (liveTrip.status === "live" || liveTrip.status === "running") ? (
+            ) : shouldStream ? (
               <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
                 <span
                   className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
                   aria-hidden="true"
                 />
-                Live
+                Reconnecting…
               </span>
             ) : null}
             <LiveRefreshButton

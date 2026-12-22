@@ -6,6 +6,7 @@ import {
   computeAnchoredScrollLeft,
   computeBarTickMask,
   findNowDividerIndex,
+  resolveCorridorStep,
   type CorridorBlockAnchor,
   type CorridorTimeBar,
 } from "@/lib/corridor-timeline";
@@ -16,6 +17,7 @@ export interface CorridorBlockSelection {
   atTime: string;
   mode: "now" | "custom";
   anchor: CorridorBlockAnchor;
+  autoSelectBar?: "first" | "last" | null;
 }
 
 function getUkNowParts(): { date: string; hm: string } {
@@ -35,26 +37,6 @@ function getUkNowParts(): { date: string; hm: string } {
   return {
     date,
     hm: rawHm.startsWith("24:") ? `00:${rawHm.slice(3)}` : rawHm,
-  };
-}
-
-function hmToMinutes(hm: string): number {
-  const [h, m] = hm.split(":").map(Number);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return 0;
-  return h * 60 + m;
-}
-
-function formatMinutesAsHm(totalMinutes: number): {
-  hm: string;
-  dayOffset: number;
-} {
-  const dayOffset = Math.floor(totalMinutes / 1440);
-  const mod = ((totalMinutes % 1440) + 1440) % 1440;
-  const hh = Math.floor(mod / 60);
-  const mm = mod % 60;
-  return {
-    hm: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
-    dayOffset,
   };
 }
 
@@ -82,6 +64,7 @@ export function CorridorTimeBarChart({
   onSelectBlock,
   scrollResetSeq = 0,
   nowMs,
+  referenceMs = null,
   loading = false,
   rightSlot,
 }: {
@@ -101,6 +84,7 @@ export function CorridorTimeBarChart({
   onSelectBlock: (next: CorridorBlockSelection) => void;
   scrollResetSeq?: number;
   nowMs: number;
+  referenceMs?: number | null;
   loading?: boolean;
   rightSlot?: ReactNode;
 }) {
@@ -119,6 +103,7 @@ export function CorridorTimeBarChart({
     scrollResetSeq: number;
     barKeysSig: string;
     nowDividerIdx: number | null;
+    selectedBarKey: string | null;
     scrollLeft: number;
     offsets: Map<string, number>;
   } | null>(null);
@@ -196,18 +181,52 @@ export function CorridorTimeBarChart({
     const needsCenter = hasCenteredForSeqRef.current !== scrollResetSeq;
     if (needsCenter) {
       if (scroller.scrollWidth > scroller.clientWidth + 2) {
-        const focusIdx =
-          nowDividerIdx != null
-            ? Math.min(bars.length - 1, Math.max(0, nowDividerIdx))
-            : Math.floor(bars.length / 2);
-        const ratio = (focusIdx + 0.5) / bars.length;
-        const targetLeft =
-          ratio * scroller.scrollWidth - scroller.clientWidth / 2;
-        scroller.scrollLeft = Math.max(0, targetLeft);
+        const selectedEl = selectedBarKey
+          ? barElMapRef.current.get(selectedBarKey)
+          : undefined;
+        if (selectedEl) {
+          const targetLeft =
+            selectedEl.offsetLeft +
+            selectedEl.offsetWidth / 2 -
+            scroller.clientWidth / 2;
+          scroller.scrollLeft = Math.max(0, targetLeft);
+        } else {
+          const focusIdx =
+            nowDividerIdx != null
+              ? Math.min(bars.length - 1, Math.max(0, nowDividerIdx))
+              : Math.floor(bars.length / 2);
+          const ratio = (focusIdx + 0.5) / bars.length;
+          const targetLeft =
+            ratio * scroller.scrollWidth - scroller.clientWidth / 2;
+          scroller.scrollLeft = Math.max(0, targetLeft);
+        }
       } else {
         scroller.scrollLeft = 0;
       }
       hasCenteredForSeqRef.current = scrollResetSeq;
+    } else if (
+      prevLayoutRef.current &&
+      prevLayoutRef.current.scrollResetSeq === scrollResetSeq &&
+      prevLayoutRef.current.selectedBarKey !== selectedBarKey &&
+      selectedBarKey != null &&
+      scroller.scrollWidth > scroller.clientWidth + 2
+    ) {
+      const selectedEl = barElMapRef.current.get(selectedBarKey);
+      if (selectedEl) {
+        const pad = 24;
+        const elLeft = selectedEl.offsetLeft;
+        const elRight = elLeft + selectedEl.offsetWidth;
+        const viewLeft = scroller.scrollLeft;
+        const viewRight = viewLeft + scroller.clientWidth;
+        if (elLeft < viewLeft + pad) {
+          scroller.scrollLeft = Math.max(0, elLeft - pad);
+        } else if (elRight > viewRight - pad) {
+          scroller.scrollLeft = Math.max(
+            0,
+            elRight - scroller.clientWidth + pad,
+          );
+        }
+      }
     } else if (
       prevLayoutRef.current &&
       prevLayoutRef.current.scrollResetSeq === scrollResetSeq &&
@@ -232,10 +251,11 @@ export function CorridorTimeBarChart({
       scrollResetSeq,
       barKeysSig,
       nowDividerIdx,
+      selectedBarKey,
       scrollLeft: scroller.scrollLeft,
       offsets: currentOffsets,
     };
-  }, [barKeysSig, bars, nowDividerIdx, scrollResetSeq]);
+  }, [barKeysSig, bars, nowDividerIdx, scrollResetSeq, selectedBarKey]);
 
   const topDate = selectedBar ? selectedBar.depDate : selectedDate;
   const topTime = selectedBar ? selectedBar.depTimeHm : selectedTime;
@@ -255,41 +275,61 @@ export function CorridorTimeBarChart({
     return `${startPrefix}${windowStartHm}–${endPrefix}${windowEndHm}`;
   }, [selectedTime, todayUk, windowEndDate, windowEndHm, windowStartDate, windowStartHm]);
 
+  const effectiveReferenceMs = referenceMs ?? (isNowMode ? nowMs : null);
+
   function stepEarlier() {
-    if (windowStartDate && windowStartHm) {
-      onSelectBlock({
-        date: windowStartDate,
-        atTime: windowStartHm,
-        mode: "custom",
-        anchor: "before",
-      });
+    if (loading) return;
+    const step = resolveCorridorStep({
+      direction: "earlier",
+      bars,
+      selectedBarKey,
+      referenceMs: effectiveReferenceMs,
+      windowStartMs,
+      windowStartDate,
+      windowStartHm,
+      windowEndDate,
+      windowEndHm,
+      selectedDate,
+      selectedTime,
+    });
+    if (step.kind === "selectBar") {
+      onSelectBar(step.bar.key);
       return;
     }
-    const { hm, dayOffset } = formatMinutesAsHm(hmToMinutes(selectedTime) - 180);
     onSelectBlock({
-      date: addCalendarDays(selectedDate, dayOffset),
-      atTime: hm,
+      date: step.date,
+      atTime: step.atTime,
       mode: "custom",
-      anchor: "center",
+      anchor: step.anchor,
+      autoSelectBar: step.autoSelectBar,
     });
   }
 
   function stepLater() {
-    if (windowEndDate && windowEndHm) {
-      onSelectBlock({
-        date: windowEndDate,
-        atTime: windowEndHm,
-        mode: "custom",
-        anchor: "after",
-      });
+    if (loading) return;
+    const step = resolveCorridorStep({
+      direction: "later",
+      bars,
+      selectedBarKey,
+      referenceMs: effectiveReferenceMs,
+      windowStartMs,
+      windowStartDate,
+      windowStartHm,
+      windowEndDate,
+      windowEndHm,
+      selectedDate,
+      selectedTime,
+    });
+    if (step.kind === "selectBar") {
+      onSelectBar(step.bar.key);
       return;
     }
-    const { hm, dayOffset } = formatMinutesAsHm(hmToMinutes(selectedTime) + 180);
     onSelectBlock({
-      date: addCalendarDays(selectedDate, dayOffset),
-      atTime: hm,
+      date: step.date,
+      atTime: step.atTime,
       mode: "custom",
-      anchor: "center",
+      anchor: step.anchor,
+      autoSelectBar: step.autoSelectBar,
     });
   }
 
@@ -325,8 +365,10 @@ export function CorridorTimeBarChart({
             <button
               type="button"
               onClick={stepEarlier}
-              aria-label="Earlier time block"
-              className="inline-flex min-h-10 w-10 cursor-pointer items-center justify-center text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-8 sm:w-8"
+              aria-label="Previous departure slot"
+              title="Previous departure slot"
+              aria-disabled={loading || undefined}
+              className="inline-flex min-h-10 w-10 cursor-pointer items-center justify-center text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] aria-disabled:cursor-default aria-disabled:opacity-50 sm:min-h-8 sm:w-8"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -358,8 +400,10 @@ export function CorridorTimeBarChart({
             <button
               type="button"
               onClick={stepLater}
-              aria-label="Later time block"
-              className="inline-flex min-h-10 w-10 cursor-pointer items-center justify-center text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:min-h-8 sm:w-8"
+              aria-label="Next departure slot"
+              title="Next departure slot"
+              aria-disabled={loading || undefined}
+              className="inline-flex min-h-10 w-10 cursor-pointer items-center justify-center text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] aria-disabled:cursor-default aria-disabled:opacity-50 sm:min-h-8 sm:w-8"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>

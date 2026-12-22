@@ -419,6 +419,7 @@ export function CommuterHomeDashboard({
   const {
     data: liveCorridorPayload,
     connected: corridorConnected,
+    polling: corridorPolling,
     paused: corridorPaused,
     refreshing: corridorRefreshing,
     nowMs: corridorNowMs,
@@ -552,6 +553,7 @@ export function CommuterHomeDashboard({
   const {
     data: livePayload,
     connected: tripsConnected,
+    polling: tripsPolling,
     paused: tripsPaused,
     refreshing: tripsRefreshing,
     nowMs: tripsNowMs,
@@ -663,7 +665,8 @@ export function CommuterHomeDashboard({
 
   const nowMs = Math.max(corridorNowMs, tripsNowMs);
   const connected = corridorConnected || tripsConnected;
-  const paused = !connected && (corridorPaused || tripsPaused);
+  const polling = !connected && (corridorPolling || tripsPolling);
+  const paused = !connected && !polling && (corridorPaused || tripsPaused);
   const anyStreamEnabled = corridorStreamEnabled || shouldStream;
   const refreshing = corridorRefreshing || tripsRefreshing;
   const canRefreshBoard = Boolean(activeCorridorKey || serializedTrips);
@@ -678,8 +681,8 @@ export function CommuterHomeDashboard({
   }
 
   const liveStatusCluster = (
-    <span className="inline-flex items-center gap-1">
-      {connected ? (
+    <span className="inline-flex items-center gap-2">
+      {connected || polling ? (
         <span className="inline-flex items-center gap-1.5 font-medium text-[var(--live-ink)]">
           <span
             className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"

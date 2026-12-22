@@ -1,8 +1,4 @@
-import {
-  fetchTopicPayload,
-  getLiveStreamHub,
-  type LiveTopicSpec,
-} from "@/lib/live-stream";
+import { getLiveStreamHub, type LiveTopicSpec } from "@/lib/live-stream";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -47,9 +43,10 @@ export async function GET(request: Request) {
     );
   }
 
+  const hub = getLiveStreamHub();
   if (searchParams.get("snapshot") === "1") {
     try {
-      const payload = await fetchTopicPayload(spec);
+      const payload = await hub.getTopicPayload(spec, { forceFresh: true });
       return new Response(JSON.stringify(payload.data), {
         status: 200,
         headers: {
@@ -71,33 +68,13 @@ export async function GET(request: Request) {
     }
   }
 
-  const hub = getLiveStreamHub();
   if (!hub.canAccept()) {
     return new Response(
       JSON.stringify({ error: "Too many live stream subscribers" }),
       {
         status: 503,
-        headers: { "Content-Type": "application/json" },
-      },
-    );
-  }
-
-  if (request.signal.aborted) {
-    return new Response(null, { status: 499 });
-  }
-
-  const clientHash = searchParams.get("v")?.trim() ?? "";
-  let initial: Awaited<ReturnType<typeof fetchTopicPayload>>;
-  try {
-    initial = await fetchTopicPayload(spec);
-  } catch {
-    return new Response(
-      JSON.stringify({ error: "Unable to load live stream" }),
-      {
-        status: 503,
         headers: {
-          "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": "no-store",
+          "Content-Type": "application/json",
         },
       },
     );
@@ -107,6 +84,7 @@ export async function GET(request: Request) {
     return new Response(null, { status: 499 });
   }
 
+  const clientHash = searchParams.get("v")?.trim() ?? "";
   const encoder = new TextEncoder();
 
   let unsubscribe: (() => void) | null = null;
@@ -115,24 +93,41 @@ export async function GET(request: Request) {
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      if (request.signal.aborted) {
+      const cleanup = () => {
         closed = true;
+        if (onAbort) {
+          request.signal.removeEventListener("abort", onAbort);
+          onAbort = null;
+        }
+        unsubscribe?.();
+        unsubscribe = null;
+      };
+
+      const closeController = () => {
+        cleanup();
         try {
           controller.close();
         } catch {
           // Stream already closed
         }
+      };
+
+      if (request.signal.aborted) {
+        closeController();
         return;
       }
+
+      onAbort = () => {
+        closeController();
+      };
+      request.signal.addEventListener("abort", onAbort, { once: true });
 
       const enqueueRaw = (chunk: string) => {
         if (closed) return;
         try {
           controller.enqueue(encoder.encode(chunk));
         } catch {
-          closed = true;
-          unsubscribe?.();
-          unsubscribe = null;
+          cleanup();
         }
       };
 
@@ -144,27 +139,33 @@ export async function GET(request: Request) {
         enqueueRaw("event: ping\ndata: {}\n\n");
       };
 
-      enqueueRaw("retry: 3000\n\n");
-      if (clientHash && clientHash === initial.hash) {
-        sendEvent("ready", JSON.stringify({ unchanged: true, hash: initial.hash }));
-      } else {
-        sendEvent("update", JSON.stringify(initial.data));
-      }
+      // Flush SSE headers immediately before awaiting database queries
+      enqueueRaw("retry: 3000\n: open\n\n");
 
-      unsubscribe = hub.subscribe(spec, initial.hash, sendEvent, sendKeepalive);
-
-      onAbort = () => {
-        closed = true;
-        unsubscribe?.();
-        unsubscribe = null;
-        onAbort = null;
+      void (async () => {
         try {
-          controller.close();
+          const initial = await hub.getTopicPayload(spec);
+          if (closed || request.signal.aborted) return;
+          if (clientHash && clientHash === initial.hash) {
+            sendEvent("ready", JSON.stringify({ unchanged: true, hash: initial.hash }));
+          } else {
+            sendEvent("update", JSON.stringify(initial.data));
+          }
+          if (closed || request.signal.aborted) return;
+          unsubscribe = hub.subscribe(
+            spec,
+            initial.hash,
+            sendEvent,
+            sendKeepalive,
+            initial,
+          );
         } catch {
-          // Stream already closed
+          if (!closed && !request.signal.aborted) {
+            sendEvent("stream_error", JSON.stringify({ retry: true }));
+            closeController();
+          }
         }
-      };
-      request.signal.addEventListener("abort", onAbort, { once: true });
+      })();
     },
     cancel() {
       closed = true;
@@ -180,8 +181,7 @@ export async function GET(request: Request) {
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-store, no-cache, no-transform",
-      Connection: "keep-alive",
+      "Cache-Control": "no-store, no-cache, must-revalidate, no-transform",
       "X-Accel-Buffering": "no",
     },
   });

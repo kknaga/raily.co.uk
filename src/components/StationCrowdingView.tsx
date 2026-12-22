@@ -1,11 +1,13 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatTimeHm } from "@/lib/format";
 import type {
   StationCrowdingDetailResult,
   StationLiveCrowdingResult,
 } from "@/lib/queries/crowding";
+import { LiveRefreshButton } from "./LiveRefreshButton";
 import { StationLineExplorer } from "./StationLineExplorer";
 import { formatYearMonthLabel } from "./crowdingChartHelpers";
 
@@ -20,7 +22,55 @@ export function StationCrowdingView({
   stationLive: StationLiveCrowdingResult;
   stationDetail: StationCrowdingDetailResult | null;
 }) {
-  const { stationCrowding, services } = stationLive;
+  const [refreshed, setRefreshed] = useState<{
+    code: string;
+    data: StationLiveCrowdingResult;
+  } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      refreshAbortRef.current?.abort();
+      refreshAbortRef.current = null;
+    };
+  }, []);
+
+  const activeLive =
+    refreshed && refreshed.code === stationLive.station.code
+      ? refreshed.data
+      : stationLive;
+  const { stationCrowding, services } = activeLive;
+
+  async function handleRefresh() {
+    refreshAbortRef.current?.abort();
+    const ac = new AbortController();
+    refreshAbortRef.current = ac;
+    setRefreshing(true);
+    try {
+      const sp = new URLSearchParams({
+        from: activeLive.station.code,
+        limit: "12",
+        fresh: "1",
+        _: String(Date.now()),
+      });
+      const res = await fetch(`/api/commute/crowding?${sp.toString()}`, {
+        cache: "no-store",
+        signal: ac.signal,
+      });
+      if (res.ok && !ac.signal.aborted) {
+        const json = (await res.json()) as StationLiveCrowdingResult;
+        setRefreshed({ code: stationLive.station.code, data: json });
+      }
+    } catch {
+      // Ignore abort or transient network errors
+    } finally {
+      if (refreshAbortRef.current === ac) {
+        refreshAbortRef.current = null;
+        setRefreshing(false);
+      }
+    }
+  }
   const livePct = stationDetail?.livePct ?? stationCrowding.livePct;
   const typicalNowPct = stationCrowding.typicalNowPct;
   const liveUpdatedLabel =
@@ -67,6 +117,15 @@ export function StationCrowdingView({
   return (
     <div className="space-y-8">
       {/* 4 Station-Only Headline Cards */}
+      {services.length === 0 ? (
+        <div className="flex justify-end">
+          <LiveRefreshButton
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            label="Refresh departures"
+          />
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
           <p
@@ -170,13 +229,20 @@ export function StationCrowdingView({
           aria-label="Upcoming departures"
           className="space-y-3 border-t border-[var(--border-subtle)] pt-6"
         >
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-serif text-base font-semibold text-[var(--text-primary)]">
               Upcoming departures
             </h2>
-            <span className="font-mono text-[11px] text-[var(--text-muted)]">
-              Select a train for carriage crowding
-            </span>
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                Select a train for carriage crowding
+              </span>
+              <LiveRefreshButton
+                refreshing={refreshing}
+                onRefresh={handleRefresh}
+                label="Refresh departures"
+              />
+            </div>
           </div>
 
           <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">

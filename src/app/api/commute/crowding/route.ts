@@ -13,6 +13,7 @@ export async function GET(request: Request) {
   const date = searchParams.get("date")?.trim() ?? null;
   const atTime = searchParams.get("at")?.trim() ?? null;
   const rawLimit = Number.parseInt(searchParams.get("limit") ?? "8", 10);
+  const isFresh = searchParams.get("fresh") === "1";
   const limit = Number.isFinite(rawLimit)
     ? Math.max(1, Math.min(40, rawLimit))
     : 8;
@@ -52,7 +53,9 @@ export async function GET(request: Request) {
 
   return NextResponse.json(data, {
     headers: {
-      "Cache-Control": "public, s-maxage=20, stale-while-revalidate=40",
+      "Cache-Control": isFresh
+        ? "no-store, no-cache, must-revalidate"
+        : "public, s-maxage=20, stale-while-revalidate=40",
     },
   });
 }

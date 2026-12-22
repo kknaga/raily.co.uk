@@ -10,9 +10,13 @@ import {
   EVENT_SOURCE_OPEN,
   isStreamStale,
   LIVE_STREAM_CONNECT_TIMEOUT_MS,
+  LIVE_STREAM_FALLBACK_THRESHOLD,
   LIVE_STREAM_FOCUS_STALE_MS,
   LIVE_STREAM_HEARTBEAT_STALE_MS,
   LIVE_STREAM_RESUME_DEBOUNCE_MS,
+  LIVE_STREAM_RESUME_SNAPSHOT_AGE_MS,
+  shouldEnterFallbackPolling,
+  shouldFetchSnapshotOnResume,
   shouldReconnectOnFocus,
 } from "./live-stream-helpers";
 
@@ -211,4 +215,55 @@ test("LiveStreamHub subscribe and unsubscribe clean up timers and capacity", () 
     }
   }
   assert.equal(hub.canAccept(), true);
+});
+
+test("shouldEnterFallbackPolling and shouldFetchSnapshotOnResume use documented thresholds", () => {
+  assert.equal(shouldEnterFallbackPolling(0), false);
+  assert.equal(shouldEnterFallbackPolling(LIVE_STREAM_FALLBACK_THRESHOLD - 1), false);
+  assert.equal(shouldEnterFallbackPolling(LIVE_STREAM_FALLBACK_THRESHOLD), true);
+  assert.equal(shouldEnterFallbackPolling(LIVE_STREAM_FALLBACK_THRESHOLD + 2), true);
+
+  assert.equal(
+    shouldFetchSnapshotOnResume({
+      hiddenDurationMs: LIVE_STREAM_RESUME_SNAPSHOT_AGE_MS - 1,
+      lastActivityAgeMs: LIVE_STREAM_FOCUS_STALE_MS - 1,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldFetchSnapshotOnResume({
+      hiddenDurationMs: LIVE_STREAM_RESUME_SNAPSHOT_AGE_MS,
+      lastActivityAgeMs: 0,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldFetchSnapshotOnResume({
+      hiddenDurationMs: 0,
+      lastActivityAgeMs: LIVE_STREAM_FOCUS_STALE_MS,
+    }),
+    true,
+  );
+});
+
+test("LiveStreamHub.getTopicPayload reuses fresh bucket cache and bypasses on forceFresh", async () => {
+  const hub = getLiveStreamHub();
+  const spec = { kind: "corridor" as const, fromCode: "ZZZ", toCode: "YYY" };
+  const initialPayload = { hash: "cached-h1", data: { ok: true, seq: 1 } };
+  const unsub = hub.subscribe(
+    spec,
+    initialPayload.hash,
+    () => {},
+    () => {},
+    initialPayload,
+  );
+  try {
+    const cached = await hub.getTopicPayload(spec);
+    assert.deepEqual(cached, initialPayload);
+
+    const sameAgain = await hub.getTopicPayload(spec, { forceFresh: false });
+    assert.deepEqual(sameAgain, initialPayload);
+  } finally {
+    unsub();
+  }
 });

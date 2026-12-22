@@ -6,13 +6,18 @@ import {
   buildStreamUrl,
   computeReconnectDelayMs,
   isStreamStale,
+  LIVE_STREAM_FALLBACK_POLL_MS,
+  LIVE_STREAM_RESUME_SNAPSHOT_AGE_MS,
   LIVE_STREAM_WATCHDOG_MS,
+  shouldEnterFallbackPolling,
+  shouldFetchSnapshotOnResume,
   shouldReconnectOnFocus,
 } from "@/lib/live-stream-helpers";
 
 export interface UseLiveStreamResult<T> {
   data: T;
   connected: boolean;
+  polling: boolean;
   paused: boolean;
   refreshing: boolean;
   nowMs: number;
@@ -20,15 +25,16 @@ export interface UseLiveStreamResult<T> {
 }
 
 /**
- * Frugal SSE live-stream hook:
- * - Only opens an EventSource when `enabled` is true AND the user is actively watching
- *   (tab visible, not bfcache-hidden/frozen, online, and container near/within viewport).
+ * Resilient SSE live-stream hook:
+ * - Opens an EventSource whenever `enabled` is true and the tab is visible,
+ *   not bfcache-hidden/frozen, and online (independent of viewport scroll).
  * - Cleanly disconnects on leave/background and force-reconnects on return
- *   (`visibilitychange`, `pageshow`, `resume`, `focus`, `online`).
- * - Monitors observable server `ping` events via a watchdog to recover from half-open
- *   sockets, `EventSource.CLOSED` states, and stalled handshakes.
- * - Sends `&v=<lastHash>` on reconnect so unchanged data costs 0 redundant payload,
- *   and exposes `refresh()` for a one-shot JSON snapshot fallback + stream recycle.
+ *   (`visibilitychange`, `pageshow`, `resume`, `focus`, `online`), firing an
+ *   immediate snapshot refresh if backgrounded/stale.
+ * - Tracks confirmed server frames (`ready`, `update`, `ping`) separately from
+ *   transport `open` so a flushed `: open` followed by `stream_error` cannot mask
+ *   failures. Falls back to periodic JSON snapshot polling after consecutive SSE
+ *   failures while continuing to retry SSE in the background.
  */
 export function useLiveStream<T>({
   url,
@@ -43,6 +49,8 @@ export function useLiveStream<T>({
   enabled: boolean;
   containerRef?: RefObject<HTMLElement | null>;
 }): UseLiveStreamResult<T> {
+  void containerRef;
+
   const [streamed, setStreamed] = useState<{
     url: string;
     baseHash: string;
@@ -54,6 +62,11 @@ export function useLiveStream<T>({
     gen: number;
     status: "open" | "error";
   } | null>(null);
+  const [pollingState, setPollingState] = useState<{
+    url: string;
+    gen: number;
+    healthy: boolean;
+  } | null>(null);
   const [streamGen, setStreamGen] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [tabVisible, setTabVisible] = useState(() =>
@@ -62,7 +75,6 @@ export function useLiveStream<T>({
       : document.visibilityState === "visible",
   );
   const [pageHidden, setPageHidden] = useState(false);
-  const [inView, setInView] = useState(true);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
@@ -71,10 +83,15 @@ export function useLiveStream<T>({
   const lastHashRef = useRef(initialHash);
   const esRef = useRef<EventSource | null>(null);
   const lastActivityAtRef = useRef(0);
+  const lastDataAtRef = useRef(0);
+  const hiddenAtRef = useRef(0);
   const lastResumeAtRef = useRef(0);
   const reconnectAttemptRef = useRef(0);
+  const consecutiveErrorsRef = useRef(0);
   const refreshAbortRef = useRef<AbortController | null>(null);
+  const bgSnapshotAbortRef = useRef<AbortController | null>(null);
   const refreshSeqRef = useRef(0);
+  const bgSnapshotSeqRef = useRef(0);
 
   const activeStreamed =
     streamed && streamed.url === url && streamed.baseHash === initialHash
@@ -87,21 +104,97 @@ export function useLiveStream<T>({
   }, [activeStreamed?.latestHash, initialHash]);
 
   useEffect(() => {
+    if (lastDataAtRef.current === 0) {
+      lastDataAtRef.current = Date.now();
+    }
+    if (lastActivityAtRef.current === 0) {
+      lastActivityAtRef.current = Date.now();
+    }
+  }, []);
+
+  useEffect(() => {
     return () => {
       refreshAbortRef.current?.abort();
       refreshAbortRef.current = null;
+      bgSnapshotAbortRef.current?.abort();
+      bgSnapshotAbortRef.current = null;
     };
   }, []);
+
+  const fetchSnapshotQuiet = useCallback(
+    async (targetUrl: string): Promise<boolean> => {
+      bgSnapshotAbortRef.current?.abort();
+      const ac = new AbortController();
+      bgSnapshotAbortRef.current = ac;
+      const seq = ++bgSnapshotSeqRef.current;
+
+      try {
+        const res = await fetch(buildSnapshotUrl(targetUrl, Date.now()), {
+          cache: "no-store",
+          signal: ac.signal,
+        });
+        if (!res.ok || ac.signal.aborted || seq !== bgSnapshotSeqRef.current) {
+          return false;
+        }
+        const parsed = (await res.json()) as T & { hash?: string };
+        if (ac.signal.aborted || seq !== bgSnapshotSeqRef.current) {
+          return false;
+        }
+        const now = Date.now();
+        const nextHash =
+          parsed &&
+          typeof parsed === "object" &&
+          "hash" in parsed &&
+          parsed.hash
+            ? String(parsed.hash)
+            : lastHashRef.current;
+        lastHashRef.current = nextHash;
+        lastDataAtRef.current = now;
+        lastActivityAtRef.current = now;
+        setStreamed({
+          url: targetUrl,
+          baseHash: initialHash,
+          value: parsed,
+          latestHash: nextHash,
+        });
+        setNowMs(now);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        if (seq === bgSnapshotSeqRef.current) {
+          bgSnapshotAbortRef.current = null;
+        }
+      }
+    },
+    [initialHash],
+  );
 
   useEffect(() => {
     if (typeof document === "undefined") return;
 
-    const triggerResume = () => {
+    const triggerResume = (checkSnapshot: boolean) => {
       const now = Date.now();
+      const hiddenDurationMs =
+        hiddenAtRef.current > 0 ? now - hiddenAtRef.current : 0;
+      const lastActivityAgeMs =
+        lastDataAtRef.current > 0
+          ? now - lastDataAtRef.current
+          : Number.POSITIVE_INFINITY;
+      hiddenAtRef.current = 0;
       reconnectAttemptRef.current = 0;
+      consecutiveErrorsRef.current = 0;
       lastResumeAtRef.current = now;
       setStreamGen((g) => g + 1);
       setNowMs(now);
+      if (
+        checkSnapshot &&
+        enabled &&
+        url &&
+        shouldFetchSnapshotOnResume({ hiddenDurationMs, lastActivityAgeMs })
+      ) {
+        void fetchSnapshotQuiet(url);
+      }
     };
 
     const onVisibility = () => {
@@ -110,11 +203,14 @@ export function useLiveStream<T>({
       if (visible) {
         setPageHidden(false);
         setIsOnline(navigator.onLine);
-        triggerResume();
+        triggerResume(true);
+      } else {
+        hiddenAtRef.current = Date.now();
       }
     };
 
     const onPageHide = () => {
+      hiddenAtRef.current = Date.now();
       setPageHidden(true);
     };
 
@@ -123,11 +219,12 @@ export function useLiveStream<T>({
       setTabVisible(document.visibilityState === "visible");
       setIsOnline(navigator.onLine);
       if (ev.persisted) {
-        triggerResume();
+        triggerResume(true);
       }
     };
 
     const onFreeze = () => {
+      hiddenAtRef.current = Date.now();
       setPageHidden(true);
     };
 
@@ -135,7 +232,7 @@ export function useLiveStream<T>({
       setPageHidden(false);
       setTabVisible(document.visibilityState === "visible");
       setIsOnline(navigator.onLine);
-      triggerResume();
+      triggerResume(true);
     };
 
     const onFocus = () => {
@@ -153,13 +250,13 @@ export function useLiveStream<T>({
           readyState: esRef.current?.readyState ?? null,
         })
       ) {
-        triggerResume();
+        triggerResume(false);
       }
     };
 
     const onOnline = () => {
       setIsOnline(true);
-      triggerResume();
+      triggerResume(true);
     };
 
     const onOffline = () => {
@@ -184,41 +281,10 @@ export function useLiveStream<T>({
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, []);
-
-  // Re-observe container when conditional UI mounts/switches or page returns from background
-  useEffect(() => {
-    const el = containerRef?.current;
-    if (!el || typeof window === "undefined") return;
-
-    const onContentVis = (ev: Event) => {
-      const skipped = (ev as Event & { skipped?: boolean }).skipped;
-      if (typeof skipped === "boolean") {
-        setInView(!skipped);
-      }
-    };
-    el.addEventListener("contentvisibilityautostatechange", onContentVis);
-
-    const observer =
-      "IntersectionObserver" in window
-        ? new IntersectionObserver(
-            (entries) => {
-              const entry = entries.at(-1);
-              if (entry) setInView(entry.isIntersecting);
-            },
-            { rootMargin: "200px" },
-          )
-        : null;
-    observer?.observe(el);
-
-    return () => {
-      el.removeEventListener("contentvisibilityautostatechange", onContentVis);
-      observer?.disconnect();
-    };
-  }, [containerRef, enabled, pageHidden, streamGen, tabVisible, url]);
+  }, [enabled, fetchSnapshotQuiet, url]);
 
   const isWatching =
-    enabled && Boolean(url) && tabVisible && !pageHidden && inView && isOnline;
+    enabled && Boolean(url) && tabVisible && !pageHidden && isOnline;
 
   useEffect(() => {
     if (!isWatching || !url) {
@@ -228,12 +294,20 @@ export function useLiveStream<T>({
     let disposed = false;
     let currentEs: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let fallbackPollTimer: ReturnType<typeof setInterval> | null = null;
     let connectStartedAt = Date.now();
 
     const clearReconnectTimer = () => {
       if (reconnectTimer !== null) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
+      }
+    };
+
+    const stopFallbackTimer = () => {
+      if (fallbackPollTimer !== null) {
+        clearInterval(fallbackPollTimer);
+        fallbackPollTimer = null;
       }
     };
 
@@ -261,10 +335,50 @@ export function useLiveStream<T>({
       }, delayMs);
     };
 
-    const markActivity = () => {
+    const runFallbackPoll = async () => {
+      const ok = await fetchSnapshotQuiet(url);
+      if (!disposed) {
+        setPollingState({ url, gen: streamGen, healthy: ok });
+      }
+    };
+
+    const ensureFallbackPolling = () => {
+      if (disposed || fallbackPollTimer !== null) return;
+      void runFallbackPoll();
+      fallbackPollTimer = setInterval(() => {
+        if (!disposed) {
+          void runFallbackPoll();
+        }
+      }, LIVE_STREAM_FALLBACK_POLL_MS);
+    };
+
+    const markConfirmed = () => {
       lastActivityAtRef.current = Date.now();
       reconnectAttemptRef.current = 0;
+      consecutiveErrorsRef.current = 0;
+      stopFallbackTimer();
+      setPollingState(null);
       setConnState({ url, gen: streamGen, status: "open" });
+    };
+
+    const handleFailure = (immediateDelay: boolean) => {
+      if (disposed) return;
+      closeCurrentEs();
+      setConnState({ url, gen: streamGen, status: "error" });
+      consecutiveErrorsRef.current += 1;
+      const errs = consecutiveErrorsRef.current;
+      if (
+        errs === 1 &&
+        Date.now() - lastDataAtRef.current > LIVE_STREAM_RESUME_SNAPSHOT_AGE_MS
+      ) {
+        void fetchSnapshotQuiet(url);
+      }
+      if (shouldEnterFallbackPolling(errs)) {
+        ensureFallbackPolling();
+      }
+      const attempt = Math.min(reconnectAttemptRef.current, 5);
+      reconnectAttemptRef.current = Math.min(attempt + 1, 5);
+      scheduleReconnect(computeReconnectDelayMs(attempt, immediateDelay));
     };
 
     openStream = () => {
@@ -283,7 +397,9 @@ export function useLiveStream<T>({
 
       const handleUpdate = (ev: MessageEvent) => {
         if (disposed || currentEs !== es) return;
-        markActivity();
+        const ts = Date.now();
+        lastDataAtRef.current = ts;
+        markConfirmed();
         try {
           const parsed = JSON.parse(ev.data) as T & { hash?: string };
           const nextHash =
@@ -300,7 +416,7 @@ export function useLiveStream<T>({
             value: parsed,
             latestHash: nextHash,
           });
-          setNowMs(Date.now());
+          setNowMs(ts);
         } catch {
           // Ignore malformed frame
         }
@@ -314,31 +430,38 @@ export function useLiveStream<T>({
         } catch {
           // Ignore
         }
-        markActivity();
-        setNowMs(Date.now());
+        const ts = Date.now();
+        lastDataAtRef.current = ts;
+        markConfirmed();
+        setNowMs(ts);
       };
 
       const handlePing = () => {
         if (disposed || currentEs !== es) return;
-        markActivity();
+        markConfirmed();
       };
 
+      const handleStreamError = () => {
+        if (disposed || currentEs !== es) return;
+        handleFailure(false);
+      };
+
+      // Transport open updates UI activity only; error counter & fallback polling
+      // stay armed until a confirmed server frame (`ready`, `update`, `ping`) arrives.
       es.onopen = () => {
         if (disposed || currentEs !== es) return;
-        markActivity();
+        lastActivityAtRef.current = Date.now();
+        setConnState({ url, gen: streamGen, status: "open" });
       };
 
       es.addEventListener("update", handleUpdate as EventListener);
       es.addEventListener("ready", handleReady as EventListener);
       es.addEventListener("ping", handlePing as EventListener);
+      es.addEventListener("stream_error", handleStreamError as EventListener);
 
       es.onerror = () => {
         if (disposed || currentEs !== es) return;
-        closeCurrentEs();
-        setConnState({ url, gen: streamGen, status: "error" });
-        const attempt = Math.min(reconnectAttemptRef.current, 5);
-        reconnectAttemptRef.current = Math.min(attempt + 1, 5);
-        scheduleReconnect(computeReconnectDelayMs(attempt, false));
+        handleFailure(false);
       };
     };
 
@@ -353,25 +476,17 @@ export function useLiveStream<T>({
         lastActivityAtMs: lastActivityAtRef.current,
       });
       if (!staleReason) return;
-
-      closeCurrentEs();
-      setConnState({ url, gen: streamGen, status: "error" });
-      if (staleReason === "connect_timeout") {
-        const attempt = Math.min(reconnectAttemptRef.current, 5);
-        reconnectAttemptRef.current = Math.min(attempt + 1, 5);
-        scheduleReconnect(computeReconnectDelayMs(attempt, false));
-      } else {
-        scheduleReconnect(computeReconnectDelayMs(0, true));
-      }
+      handleFailure(staleReason !== "connect_timeout");
     }, LIVE_STREAM_WATCHDOG_MS);
 
     return () => {
       disposed = true;
       clearReconnectTimer();
+      stopFallbackTimer();
       window.clearInterval(watchdog);
       closeCurrentEs();
     };
-  }, [initialHash, isWatching, streamGen, url]);
+  }, [fetchSnapshotQuiet, initialHash, isWatching, streamGen, url]);
 
   const refresh = useCallback(async () => {
     if (!url) return;
@@ -382,6 +497,7 @@ export function useLiveStream<T>({
 
     setRefreshing(true);
     reconnectAttemptRef.current = 0;
+    consecutiveErrorsRef.current = 0;
 
     try {
       const res = await fetch(buildSnapshotUrl(url, Date.now()), {
@@ -391,6 +507,7 @@ export function useLiveStream<T>({
       if (res.ok && !ac.signal.aborted && seq === refreshSeqRef.current) {
         const parsed = (await res.json()) as T & { hash?: string };
         if (ac.signal.aborted || seq !== refreshSeqRef.current) return;
+        const now = Date.now();
         const nextHash =
           parsed &&
           typeof parsed === "object" &&
@@ -399,19 +516,20 @@ export function useLiveStream<T>({
             ? String(parsed.hash)
             : lastHashRef.current;
         lastHashRef.current = nextHash;
+        lastDataAtRef.current = now;
+        lastActivityAtRef.current = now;
         setStreamed({
           url,
           baseHash: initialHash,
           value: parsed,
           latestHash: nextHash,
         });
-        setNowMs(Date.now());
+        setNowMs(now);
         setIsOnline(true);
         setPageHidden(false);
         if (typeof document !== "undefined") {
           setTabVisible(document.visibilityState === "visible");
         }
-        setInView(true);
       }
     } catch {
       // Ignore abort or transient network errors; stream recycle still runs below
@@ -436,14 +554,24 @@ export function useLiveStream<T>({
     return () => window.clearInterval(timer);
   }, [tabVisible]);
 
+  const connected =
+    isWatching &&
+    Boolean(url) &&
+    connState?.url === url &&
+    connState?.gen === streamGen &&
+    connState?.status === "open";
+  const polling =
+    isWatching &&
+    Boolean(url) &&
+    !connected &&
+    pollingState?.url === url &&
+    pollingState?.gen === streamGen &&
+    pollingState?.healthy === true;
+
   return {
     data,
-    connected:
-      isWatching &&
-      Boolean(url) &&
-      connState?.url === url &&
-      connState?.gen === streamGen &&
-      connState?.status === "open",
+    connected,
+    polling,
     paused: enabled && !isWatching,
     refreshing,
     nowMs,

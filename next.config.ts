@@ -92,7 +92,11 @@ const nextConfig: NextConfig = {
         headers: [
           {
             key: "Cache-Control",
-            value: "no-cache, no-transform",
+            value: "no-store, no-cache, must-revalidate, no-transform",
+          },
+          {
+            key: "X-Accel-Buffering",
+            value: "no",
           },
         ],
       },

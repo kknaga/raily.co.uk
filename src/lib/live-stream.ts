@@ -38,10 +38,15 @@ interface TopicBucket {
   subscribers: Map<number, Subscriber>;
   lastHash: string | null;
   lastData: unknown;
+  lastFetchedAtMs: number;
+  lastCheckedFlushIso: string | null;
 }
 
 const POLL_INTERVAL_MS = 15_000;
 const MAX_SUBSCRIBERS = 250;
+const TOPIC_FRESH_MS = 5_000;
+const TOPIC_MAX_AGE_MS = 45_000;
+const TICK_CONCURRENCY = 4;
 
 export function buildTopicKey(spec: LiveTopicSpec): string {
   if (spec.kind === "trips") {
@@ -105,15 +110,62 @@ export async function fetchTopicPayload(
 
 class LiveStreamHub {
   private readonly topics = new Map<string, TopicBucket>();
+  private readonly inFlight = new Map<string, Promise<LiveTopicPayload>>();
   private nextSubId = 1;
   private totalSubscribers = 0;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private polling = false;
-  private lastWorkerFlushIso: string | null = null;
 
   canAccept(): boolean {
     return this.totalSubscribers < MAX_SUBSCRIBERS;
+  }
+
+  async getTopicPayload(
+    spec: LiveTopicSpec,
+    opts?: { forceFresh?: boolean },
+  ): Promise<LiveTopicPayload> {
+    const topicKey = buildTopicKey(spec);
+    const forceFresh = Boolean(opts?.forceFresh);
+    const bucket = this.topics.get(topicKey);
+
+    if (
+      !forceFresh &&
+      bucket &&
+      bucket.lastHash !== null &&
+      bucket.lastData !== null &&
+      Date.now() - bucket.lastFetchedAtMs < TOPIC_FRESH_MS
+    ) {
+      return { hash: bucket.lastHash, data: bucket.lastData };
+    }
+
+    if (!forceFresh) {
+      const existing = this.inFlight.get(topicKey);
+      if (existing) return existing;
+    }
+
+    const promise = fetchTopicPayload(spec).then((payload) => {
+      const current = this.topics.get(topicKey);
+      if (current) {
+        current.lastHash = payload.hash;
+        current.lastData = payload.data;
+        current.lastFetchedAtMs = Date.now();
+      }
+      return payload;
+    });
+
+    if (!forceFresh) {
+      this.inFlight.set(topicKey, promise);
+      try {
+        return await promise;
+      } finally {
+        if (this.inFlight.get(topicKey) === promise) {
+          this.inFlight.delete(topicKey);
+        }
+      }
+    }
+
+    return promise;
   }
 
   subscribe(
@@ -121,17 +173,29 @@ class LiveStreamHub {
     initialHash: string,
     sendEvent: (event: string, data: string) => void,
     sendKeepalive: () => void,
+    initialPayload?: LiveTopicPayload,
   ): () => void {
     const topicKey = buildTopicKey(spec);
+    const nowMs = Date.now();
     let bucket = this.topics.get(topicKey);
     if (!bucket) {
       bucket = {
         spec,
         subscribers: new Map(),
-        lastHash: null,
-        lastData: null,
+        lastHash: initialPayload?.hash ?? null,
+        lastData: initialPayload?.data ?? null,
+        lastFetchedAtMs: initialPayload ? nowMs : 0,
+        lastCheckedFlushIso: null,
       };
       this.topics.set(topicKey, bucket);
+    } else if (
+      initialPayload &&
+      (bucket.lastFetchedAtMs === 0 ||
+        nowMs - bucket.lastFetchedAtMs > TOPIC_FRESH_MS)
+    ) {
+      bucket.lastHash = initialPayload.hash;
+      bucket.lastData = initialPayload.data;
+      bucket.lastFetchedAtMs = nowMs;
     }
 
     const id = this.nextSubId++;
@@ -170,7 +234,11 @@ class LiveStreamHub {
       this.keepaliveTimer = setInterval(() => {
         for (const bucket of Array.from(this.topics.values())) {
           for (const sub of Array.from(bucket.subscribers.values())) {
-            sub.sendKeepalive();
+            try {
+              sub.sendKeepalive();
+            } catch {
+              // Ignore dead subscriber write error
+            }
           }
         }
       }, LIVE_STREAM_KEEPALIVE_MS);
@@ -192,39 +260,51 @@ class LiveStreamHub {
     if (this.polling || this.topics.size === 0) return;
     this.polling = true;
     try {
-      // Frugal change-gate: only query active topics if worker flushed new data since last tick
+      // Frugal change-gate: query active buckets when worker flushed new data or bucket aged out
       const hbRes = await db.execute(sql`
         SELECT MAX(last_flush_at) AS ts
         FROM worker_heartbeats
-        WHERE feed_name = 'darwin'
       `);
       const tsRaw = (hbRes.rows[0] as { ts?: Date | string | null } | undefined)
         ?.ts;
       const flushIso = tsRaw ? new Date(tsRaw).toISOString() : null;
-      if (flushIso && flushIso === this.lastWorkerFlushIso) {
-        return;
-      }
-      if (flushIso) {
-        this.lastWorkerFlushIso = flushIso;
-      }
+      const nowMs = Date.now();
 
-      const buckets = Array.from(this.topics.values());
-      for (const bucket of buckets) {
-        if (bucket.subscribers.size === 0) continue;
-        try {
-          const payload = await fetchTopicPayload(bucket.spec);
-          bucket.lastHash = payload.hash;
-          bucket.lastData = payload.data;
-          const serialized = JSON.stringify(payload.data);
-          for (const sub of bucket.subscribers.values()) {
-            if (sub.lastSentHash !== payload.hash) {
-              sub.lastSentHash = payload.hash;
-              sub.sendEvent("update", serialized);
+      const dueBuckets = Array.from(this.topics.values()).filter(
+        (bucket) =>
+          bucket.subscribers.size > 0 &&
+          (flushIso === null ||
+            flushIso !== bucket.lastCheckedFlushIso ||
+            nowMs - bucket.lastFetchedAtMs >= TOPIC_MAX_AGE_MS),
+      );
+
+      for (let i = 0; i < dueBuckets.length; i += TICK_CONCURRENCY) {
+        const batch = dueBuckets.slice(i, i + TICK_CONCURRENCY);
+        await Promise.allSettled(
+          batch.map(async (bucket) => {
+            if (bucket.subscribers.size === 0) return;
+            const payload = await fetchTopicPayload(bucket.spec);
+            const topicKey = buildTopicKey(bucket.spec);
+            if (this.topics.get(topicKey) !== bucket || bucket.subscribers.size === 0) {
+              return;
             }
-          }
-        } catch {
-          // Skip transient topic errors on background tick
-        }
+            bucket.lastHash = payload.hash;
+            bucket.lastData = payload.data;
+            bucket.lastFetchedAtMs = Date.now();
+            bucket.lastCheckedFlushIso = flushIso;
+            const serialized = JSON.stringify(payload.data);
+            for (const sub of Array.from(bucket.subscribers.values())) {
+              if (sub.lastSentHash !== payload.hash) {
+                sub.lastSentHash = payload.hash;
+                try {
+                  sub.sendEvent("update", serialized);
+                } catch {
+                  // Ignore dead subscriber write error
+                }
+              }
+            }
+          }),
+        );
       }
     } catch {
       // Ignore transient heartbeat check error

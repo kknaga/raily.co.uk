@@ -105,6 +105,7 @@ export function CorridorLivePicker({
   const [corridor, setCorridor] =
     useState<CorridorLiveTripsResult>(initialCorridor);
   const [loading, setLoading] = useState(false);
+  const [manualRefreshing, setManualRefreshing] = useState(false);
   const [isNowMode, setIsNowMode] = useState(!initialDate && !initialAtTime);
   const [selectedBarState, setSelectedBarState] = useState<{
     key: string;
@@ -150,6 +151,7 @@ export function CorridorLivePicker({
   const {
     data: livePayload,
     connected,
+    polling,
     paused,
     refreshing,
     nowMs: corridorNowMs,
@@ -318,6 +320,7 @@ export function CorridorLivePicker({
   const {
     data: livePinnedPayload,
     connected: pinnedConnected,
+    polling: pinnedPolling,
     paused: pinnedPaused,
     refreshing: pinnedRefreshing,
     nowMs: pinnedNowMs,
@@ -392,7 +395,6 @@ export function CorridorLivePicker({
     const ac = new AbortController();
     fetchAbortRef.current = ac;
 
-    setSelectedBarState(null);
     setVisibleCount(12);
     setLoading(true);
     try {
@@ -409,8 +411,20 @@ export function CorridorLivePicker({
       });
       if (res.ok && seq === reqSeqRef.current) {
         const json = (await res.json()) as CorridorLiveTripsResult;
+        const nextBars = buildCorridorTimeBars(json.trips);
+        const autoSelected =
+          next.autoSelectBar === "first" && nextBars.length > 0
+            ? nextBars[0]
+            : next.autoSelectBar === "last" && nextBars.length > 0
+              ? nextBars[nextBars.length - 1]
+              : null;
         setCorridor(json);
         setIsNowMode(next.mode === "now");
+        setSelectedBarState(
+          autoSelected
+            ? { key: autoSelected.key, fallbackBar: autoSelected }
+            : null,
+        );
         setVisibleCount(12);
         setScrollResetSeq((n) => n + 1);
 
@@ -420,8 +434,8 @@ export function CorridorLivePicker({
             url.searchParams.delete("date");
             url.searchParams.delete("at");
           } else {
-            url.searchParams.set("date", json.date);
-            url.searchParams.set("at", json.atTime);
+            url.searchParams.set("date", autoSelected?.depDate ?? json.date);
+            url.searchParams.set("at", autoSelected?.depTimeHm ?? json.atTime);
           }
           window.history.replaceState(null, "", url.toString());
         }
@@ -437,16 +451,66 @@ export function CorridorLivePicker({
 
   const anyStreamEnabled = shouldStream || shouldStreamPinned;
   const anyConnected = connected || pinnedConnected;
-  const anyPaused = !anyConnected && (paused || pinnedPaused);
-  const anyRefreshing = refreshing || pinnedRefreshing;
+  const anyPolling = !anyConnected && (polling || pinnedPolling);
+  const anyPaused = !anyConnected && !anyPolling && (paused || pinnedPaused);
+  const anyRefreshing = refreshing || pinnedRefreshing || manualRefreshing;
   const nowMs = Math.max(corridorNowMs, pinnedNowMs);
 
   async function handleRefresh() {
-    await Promise.all(
-      [refresh(), shouldStreamPinned ? refreshPinned() : null].filter(
-        (p): p is Promise<void> => p !== null,
-      ),
-    );
+    if (isNowMode) {
+      await Promise.all(
+        [
+          refresh(),
+          isViewingToday && serializedMissing ? refreshPinned() : null,
+        ].filter((p): p is Promise<void> => p !== null),
+      );
+      return;
+    }
+
+    const seq = ++reqSeqRef.current;
+    fetchAbortRef.current?.abort();
+    const ac = new AbortController();
+    fetchAbortRef.current = ac;
+    setManualRefreshing(true);
+    try {
+      const sp = new URLSearchParams({
+        from: corridor.from.code,
+        to: corridor.to.code,
+        date: corridor.date,
+        at: corridor.atTime,
+        mode: "block",
+        anchor: corridor.blockAnchor ?? "center",
+        _: String(Date.now()),
+      });
+      const corridorFetch = fetch(`/api/live/corridor?${sp.toString()}`, {
+        cache: "no-store",
+        signal: ac.signal,
+      }).then(async (res) => {
+        if (res.ok && !ac.signal.aborted && seq === reqSeqRef.current) {
+          const json = (await res.json()) as CorridorLiveTripsResult;
+          if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+          const refreshedBars = buildCorridorTimeBars(json.trips);
+          setCorridor(json);
+          setSelectedBarState((prev) => {
+            if (!prev) return null;
+            const hit = refreshedBars.find((b) => b.key === prev.key);
+            return hit ? { key: hit.key, fallbackBar: hit } : prev;
+          });
+        }
+      });
+      await Promise.all(
+        [
+          corridorFetch,
+          isViewingToday && serializedMissing ? refreshPinned() : null,
+        ].filter((p): p is Promise<void> => p !== null),
+      );
+    } catch {
+      // Ignore aborted/transient network errors
+    } finally {
+      if (seq === reqSeqRef.current) {
+        setManualRefreshing(false);
+      }
+    }
   }
 
   const rawBars = useMemo(
@@ -529,9 +593,9 @@ export function CorridorLivePicker({
     activeCorridor.to.name,
   );
 
-  const liveStatusSlot = isNowMode ? (
-    <div className="inline-flex items-center gap-1">
-      {anyConnected ? (
+  const liveStatusSlot = (
+    <div className="inline-flex items-center gap-2">
+      {isNowMode && (anyConnected || anyPolling) ? (
         <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
           <span
             className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
@@ -539,17 +603,17 @@ export function CorridorLivePicker({
           />
           Live
         </span>
-      ) : anyStreamEnabled && anyPaused ? (
+      ) : isNowMode && anyStreamEnabled && anyPaused ? (
         <span className="font-mono text-[11px] text-[var(--text-muted)]">
           Paused
         </span>
-      ) : anyStreamEnabled ? (
+      ) : isNowMode && anyStreamEnabled ? (
         <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
           <span
             className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
             aria-hidden="true"
           />
-          Live
+          Reconnecting…
         </span>
       ) : null}
       <LiveRefreshButton
@@ -558,7 +622,7 @@ export function CorridorLivePicker({
         label="Refresh live departures"
       />
     </div>
-  ) : null;
+  );
 
   return (
     <div ref={containerRef} className="space-y-5">
@@ -579,6 +643,7 @@ export function CorridorLivePicker({
         onSelectBlock={(next) => void handleBlockChange(next)}
         scrollResetSeq={scrollResetSeq}
         nowMs={nowMs}
+        referenceMs={targetMs}
         loading={loading}
         rightSlot={liveStatusSlot}
       />

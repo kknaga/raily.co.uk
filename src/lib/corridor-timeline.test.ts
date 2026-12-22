@@ -7,6 +7,7 @@ import {
   findNowDividerIndex,
   getTripMaxCapacityPct,
   mergeSelectedBarIfMissing,
+  resolveCorridorStep,
   selectVisibleBlockTrips,
 } from "./corridor-timeline";
 import type { LiveTripSnapshot } from "./queries/live-trips";
@@ -446,5 +447,212 @@ test("computeAnchoredScrollLeft compensates left-edge bar shifts without moving 
       nextOffsets: new Map([["2026-12-21|12:00", 0]]),
     }),
     null,
+  );
+});
+
+test("resolveCorridorStep moves slot-by-slot within a block and fetches adjacent blocks at edges", () => {
+  const bars = buildCorridorTimeBars([
+    makeTrip({ uid: "U1", depTimeHm: "08:15", scheduledDeparture: "2026-12-21T08:15:00.000Z" }),
+    makeTrip({ uid: "U2", depTimeHm: "08:30", scheduledDeparture: "2026-12-21T08:30:00.000Z" }),
+    makeTrip({ uid: "U3", depTimeHm: "08:45", scheduledDeparture: "2026-12-21T08:45:00.000Z" }),
+    makeTrip({ uid: "U4", depTimeHm: "08:50", scheduledDeparture: "2026-12-21T08:50:00.000Z" }),
+  ]);
+  const windowBounds = {
+    windowStartMs: Date.parse("2026-12-21T08:00:00.000Z"),
+    windowStartDate: "2026-12-21",
+    windowStartHm: "08:00",
+    windowEndDate: "2026-12-21",
+    windowEndHm: "09:00",
+  };
+
+  // No selection, reference between bars (08:42:35)
+  const betweenEarlier = resolveCorridorStep({
+    direction: "earlier",
+    bars,
+    selectedBarKey: null,
+    referenceMs: Date.parse("2026-12-21T08:42:35.000Z"),
+    ...windowBounds,
+    selectedDate: "2026-12-21",
+    selectedTime: "08:42",
+  });
+  assert.equal(betweenEarlier.kind, "selectBar");
+  assert.equal(betweenEarlier.bar.depTimeHm, "08:30");
+
+  const betweenLater = resolveCorridorStep({
+    direction: "later",
+    bars,
+    selectedBarKey: null,
+    referenceMs: Date.parse("2026-12-21T08:42:35.000Z"),
+    ...windowBounds,
+    selectedDate: "2026-12-21",
+    selectedTime: "08:42",
+  });
+  assert.equal(betweenLater.kind, "selectBar");
+  assert.equal(betweenLater.bar.depTimeHm, "08:45");
+
+  // No selection, reference on exact minute of a bar (08:30:20)
+  const onMinEarlier = resolveCorridorStep({
+    direction: "earlier",
+    bars,
+    selectedBarKey: null,
+    referenceMs: Date.parse("2026-12-21T08:30:20.000Z"),
+    ...windowBounds,
+    selectedDate: "2026-12-21",
+    selectedTime: "08:30",
+  });
+  assert.equal(onMinEarlier.kind, "selectBar");
+  assert.equal(onMinEarlier.bar.depTimeHm, "08:15");
+
+  const onMinLater = resolveCorridorStep({
+    direction: "later",
+    bars,
+    selectedBarKey: null,
+    referenceMs: Date.parse("2026-12-21T08:30:20.000Z"),
+    ...windowBounds,
+    selectedDate: "2026-12-21",
+    selectedTime: "08:30",
+  });
+  assert.equal(onMinLater.kind, "selectBar");
+  assert.equal(onMinLater.bar.depTimeHm, "08:45");
+
+  // Selected bar steps inside block
+  const selEarlier = resolveCorridorStep({
+    direction: "earlier",
+    bars,
+    selectedBarKey: bars[2].key,
+    referenceMs: null,
+    ...windowBounds,
+    selectedDate: "2026-12-21",
+    selectedTime: "08:45",
+  });
+  assert.equal(selEarlier.kind, "selectBar");
+  assert.equal(selEarlier.bar.depTimeHm, "08:30");
+
+  const selLater = resolveCorridorStep({
+    direction: "later",
+    bars,
+    selectedBarKey: bars[2].key,
+    referenceMs: null,
+    ...windowBounds,
+    selectedDate: "2026-12-21",
+    selectedTime: "08:45",
+  });
+  assert.equal(selLater.kind, "selectBar");
+  assert.equal(selLater.bar.depTimeHm, "08:50");
+
+  // Left edge fetches previous block anchored before windowStart
+  const leftEdge = resolveCorridorStep({
+    direction: "earlier",
+    bars,
+    selectedBarKey: bars[0].key,
+    referenceMs: null,
+    ...windowBounds,
+    selectedDate: "2026-12-21",
+    selectedTime: "08:15",
+  });
+  assert.deepEqual(leftEdge, {
+    kind: "fetchBlock",
+    date: "2026-12-21",
+    atTime: "08:00",
+    anchor: "before",
+    autoSelectBar: "last",
+  });
+
+  // Aged-out fallback bar before windowStartMs anchors before the fallback bar
+  const agedOutFallback = buildCorridorTimeBars([
+    makeTrip({ uid: "U0", depTimeHm: "07:45", scheduledDeparture: "2026-12-21T07:45:00.000Z" }),
+  ])[0];
+  const merged = mergeSelectedBarIfMissing(bars, agedOutFallback);
+  const agedLeftEdge = resolveCorridorStep({
+    direction: "earlier",
+    bars: merged,
+    selectedBarKey: agedOutFallback.key,
+    referenceMs: null,
+    ...windowBounds,
+    selectedDate: "2026-12-21",
+    selectedTime: "07:45",
+  });
+  assert.deepEqual(agedLeftEdge, {
+    kind: "fetchBlock",
+    date: "2026-12-21",
+    atTime: "07:45",
+    anchor: "before",
+    autoSelectBar: "last",
+  });
+
+  // Right edge fetches next block anchored after windowEnd
+  const rightEdge = resolveCorridorStep({
+    direction: "later",
+    bars,
+    selectedBarKey: bars[bars.length - 1].key,
+    referenceMs: null,
+    ...windowBounds,
+    selectedDate: "2026-12-21",
+    selectedTime: "08:50",
+  });
+  assert.deepEqual(rightEdge, {
+    kind: "fetchBlock",
+    date: "2026-12-21",
+    atTime: "09:00",
+    anchor: "after",
+    autoSelectBar: "first",
+  });
+
+  // Right edge without windowEnd rolls minute (+1m) across midnight
+  const lateBars = buildCorridorTimeBars([
+    makeTrip({ uid: "UM", serviceDate: "2026-12-21", depTimeHm: "23:59", scheduledDeparture: "2026-12-21T23:59:00.000Z" }),
+  ]);
+  const midnightEdge = resolveCorridorStep({
+    direction: "later",
+    bars: lateBars,
+    selectedBarKey: lateBars[0].key,
+    referenceMs: null,
+    selectedDate: "2026-12-21",
+    selectedTime: "23:59",
+  });
+  assert.deepEqual(midnightEdge, {
+    kind: "fetchBlock",
+    date: "2026-12-22",
+    atTime: "00:00",
+    anchor: "after",
+    autoSelectBar: "first",
+  });
+
+  // Empty bars fall back to fetchBlock in both directions
+  assert.deepEqual(
+    resolveCorridorStep({
+      direction: "earlier",
+      bars: [],
+      selectedBarKey: null,
+      referenceMs: null,
+      ...windowBounds,
+      selectedDate: "2026-12-21",
+      selectedTime: "08:30",
+    }),
+    {
+      kind: "fetchBlock",
+      date: "2026-12-21",
+      atTime: "08:00",
+      anchor: "before",
+      autoSelectBar: "last",
+    },
+  );
+  assert.deepEqual(
+    resolveCorridorStep({
+      direction: "later",
+      bars: [],
+      selectedBarKey: null,
+      referenceMs: null,
+      ...windowBounds,
+      selectedDate: "2026-12-21",
+      selectedTime: "08:30",
+    }),
+    {
+      kind: "fetchBlock",
+      date: "2026-12-21",
+      atTime: "09:00",
+      anchor: "after",
+      autoSelectBar: "first",
+    },
   );
 });
