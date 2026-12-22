@@ -86,6 +86,7 @@ const STORAGE_KEY_V2 = "raily:saved:v2";
 const STORAGE_KEY_V1 = "raily:saved:v1";
 const VISITS_STORAGE_KEY = "raily:visits:v1";
 export const TRIPS_STORAGE_KEY = "raily:saved-trips:v1";
+export const SELECTED_CORRIDOR_STORAGE_KEY = "raily:selected-corridor:v1";
 const MAX_ITEMS = 8;
 const MAX_VISITS = 24;
 const MAX_VISITED_JOURNEYS = 12;
@@ -96,6 +97,7 @@ const MAX_COOKIE_TRIPS = 8;
 export const COMMUTE_COOKIE_NAME = "raily_commute";
 export const FRECENCY_COOKIE_NAME = "raily_frecency";
 export const TRIPS_COOKIE_NAME = "raily_trips";
+export const SELECTED_CORRIDOR_COOKIE_NAME = "raily_selected_corridor";
 export const SAVED_CHANGE_EVENT = "raily:saved-change";
 export const FRECENCY_HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
 export const VISIT_COOLDOWN_MS = 15 * 60 * 1000;
@@ -703,6 +705,151 @@ export function parseFrecencyCookie(
   return out;
 }
 
+const STATION_CODE_RE = /^[A-Z0-9_-]{1,16}$/i;
+
+export function normalizeCorridorKey(
+  raw: string | undefined | null,
+): string | null {
+  if (!raw) return null;
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const trimmed = decoded.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(":");
+  if (parts.length !== 2) return null;
+  const fromCode = parts[0]?.trim() ?? "";
+  const toCode = parts[1]?.trim() ?? "";
+  if (
+    !STATION_CODE_RE.test(fromCode) ||
+    !STATION_CODE_RE.test(toCode) ||
+    fromCode.toUpperCase() === toCode.toUpperCase()
+  ) {
+    return null;
+  }
+  return `${fromCode.toUpperCase()}:${toCode.toUpperCase()}`;
+}
+
+export function parseSelectedCorridorCookie(
+  raw: string | undefined | null,
+): string | null {
+  return normalizeCorridorKey(raw);
+}
+
+export function resolveSelectedHomeCorridor<T extends { key: string }>(
+  corridors: ReadonlyArray<T>,
+  selectedKey: string | null | undefined,
+): T | null {
+  if (corridors.length === 0) return null;
+  const norm = normalizeCorridorKey(selectedKey);
+  if (norm) {
+    const match = corridors.find((c) => c.key.toUpperCase() === norm);
+    if (match) return match;
+  }
+  return corridors[0];
+}
+
+function readCookieValue(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      const raw = trimmed.slice(prefix.length);
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    }
+  }
+  return null;
+}
+
+let memorySelectedCorridorKey: string | null | undefined = undefined;
+
+export function readSelectedHomeCorridor(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SELECTED_CORRIDOR_STORAGE_KEY);
+    if (raw !== null) {
+      return normalizeCorridorKey(raw);
+    }
+  } catch {
+    // Fall through to in-memory / cookie fallback
+  }
+  if (memorySelectedCorridorKey !== undefined) {
+    return memorySelectedCorridorKey;
+  }
+  return parseSelectedCorridorCookie(
+    readCookieValue(SELECTED_CORRIDOR_COOKIE_NAME),
+  );
+}
+
+export function syncSelectedCorridorCookie(keyOverride?: string | null): void {
+  if (typeof document === "undefined") return;
+  try {
+    const norm =
+      keyOverride !== undefined
+        ? normalizeCorridorKey(keyOverride)
+        : readSelectedHomeCorridor();
+    if (norm) {
+      document.cookie = `${SELECTED_CORRIDOR_COOKIE_NAME}=${encodeURIComponent(norm)}; path=/; max-age=31536000; SameSite=Lax`;
+    } else {
+      document.cookie = `${SELECTED_CORRIDOR_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+    }
+  } catch {
+    // Ignore cookie errors in restricted contexts
+  }
+}
+
+function persistSelectedHomeCorridorValue(key: string | null): string | null {
+  const norm = normalizeCorridorKey(key);
+  memorySelectedCorridorKey = norm;
+  if (typeof window !== "undefined") {
+    try {
+      if (norm) {
+        window.localStorage.setItem(SELECTED_CORRIDOR_STORAGE_KEY, norm);
+      } else {
+        window.localStorage.removeItem(SELECTED_CORRIDOR_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  syncSelectedCorridorCookie(norm);
+  return norm;
+}
+
+export function writeSelectedHomeCorridor(key: string | null): void {
+  if (typeof window === "undefined") return;
+  persistSelectedHomeCorridorValue(key);
+  window.dispatchEvent(new Event(SAVED_CHANGE_EVENT));
+}
+
+function clearSelectedCorridorIfMissing(
+  candidateKey: string,
+  saved: SavedRailItem[],
+  visited: VisitedRailEntry[],
+  trips: SavedTrip[],
+): void {
+  const norm = normalizeCorridorKey(candidateKey);
+  if (!norm || readSelectedHomeCorridor() !== norm) return;
+  const stillPresent = rankHomeCorridors({
+    saved,
+    savedTrips: trips,
+    visited,
+    maxCorridors: 6,
+  }).some((c) => c.key === norm);
+  if (!stillPresent) {
+    persistSelectedHomeCorridorValue(null);
+  }
+}
+
 export function syncHomeCookies(
   savedOverride?: SavedRailItem[],
   visitedOverride?: VisitedRailEntry[],
@@ -710,6 +857,8 @@ export function syncHomeCookies(
 ): void {
   if (typeof document === "undefined") return;
   try {
+    syncSelectedCorridorCookie();
+
     const saved = savedOverride ?? readSavedRailItems();
     const visited = visitedOverride ?? readVisitedRailItems();
     const savedTrips = tripsOverride ?? readSavedTrips();
@@ -878,6 +1027,14 @@ export function removeVisitedRailItem(target: SavedRailItem): void {
   } catch {
     // Ignore storage errors
   }
+  if (target.kind === "journey") {
+    clearSelectedCorridorIfMissing(
+      `${target.fromCode}:${target.toCode}`,
+      nextSaved,
+      nextVisits,
+      readSavedTrips(),
+    );
+  }
   writeVisitedRailItems(nextVisits, nextSaved);
 }
 
@@ -908,7 +1065,18 @@ export function toggleSavedRailItem(target: SavedRailItem): boolean {
   const key = savedItemKey(target);
   const exists = current.some((item) => savedItemKey(item) === key);
   if (exists) {
-    writeSavedRailItems(current.filter((item) => savedItemKey(item) !== key));
+    const nextSaved = normalizeDefaultJourney(
+      current.filter((item) => savedItemKey(item) !== key),
+    ).slice(0, MAX_ITEMS);
+    if (target.kind === "journey") {
+      clearSelectedCorridorIfMissing(
+        `${target.fromCode}:${target.toCode}`,
+        nextSaved,
+        readVisitedRailItems(),
+        readSavedTrips(),
+      );
+    }
+    writeSavedRailItems(nextSaved);
     return false;
   }
   const hasJourney = current.some((i) => i.kind === "journey");
@@ -933,6 +1101,7 @@ export function saveAndSetDefaultJourney(journey: Omit<SavedJourneyItem, "kind">
     .map((item) =>
       item.kind === "journey" ? { ...item, isDefault: false } : item,
     );
+  persistSelectedHomeCorridorValue(`${journey.fromCode}:${journey.toCode}`);
   writeSavedRailItems([target, ...others]);
 }
 
@@ -948,9 +1117,18 @@ export function setDefaultJourneyByKey(fromCode: string, toCode: string): void {
 
 export function removeSavedRailItem(target: SavedRailItem): void {
   const key = savedItemKey(target);
-  writeSavedRailItems(
+  const nextSaved = normalizeDefaultJourney(
     readSavedRailItems().filter((item) => savedItemKey(item) !== key),
-  );
+  ).slice(0, MAX_ITEMS);
+  if (target.kind === "journey") {
+    clearSelectedCorridorIfMissing(
+      `${target.fromCode}:${target.toCode}`,
+      nextSaved,
+      readVisitedRailItems(),
+      readSavedTrips(),
+    );
+  }
+  writeSavedRailItems(nextSaved);
 }
 
 export function savedTripKey(params: {
@@ -1182,6 +1360,7 @@ export interface SavedStateSnapshot {
   trips: SavedTrip[];
   saved: SavedRailItem[];
   visited: VisitedRailEntry[];
+  selectedCorridorKey: string | null;
 }
 
 const SERVER_SAVED_STATE_SNAPSHOT: SavedStateSnapshot = Object.freeze({
@@ -1189,6 +1368,7 @@ const SERVER_SAVED_STATE_SNAPSHOT: SavedStateSnapshot = Object.freeze({
   trips: [],
   saved: [],
   visited: [],
+  selectedCorridorKey: null,
 });
 
 let cachedStateRaw = "";
@@ -1210,25 +1390,39 @@ export function getClientSavedStateSnapshot(): SavedStateSnapshot {
   let savedV2Raw = "";
   let savedV1Raw = "";
   let visitedRaw = "";
+  let selectedRaw = "";
+  let storageFailed = false;
   try {
     tripsRaw = window.localStorage.getItem(TRIPS_STORAGE_KEY) ?? "";
     savedV2Raw = window.localStorage.getItem(STORAGE_KEY_V2) ?? "";
     savedV1Raw = window.localStorage.getItem(STORAGE_KEY_V1) ?? "";
     visitedRaw = window.localStorage.getItem(VISITS_STORAGE_KEY) ?? "";
+    selectedRaw =
+      window.localStorage.getItem(SELECTED_CORRIDOR_STORAGE_KEY) ?? "";
   } catch {
-    return cachedStateSnapshot.mounted
-      ? cachedStateSnapshot
-      : { mounted: true, trips: [], saved: [], visited: [] };
+    storageFailed = true;
   }
-  const combinedRaw = `${tripsRaw}\0${savedV2Raw}\0${savedV1Raw}\0${visitedRaw}`;
+  const selectedCorridorKey = readSelectedHomeCorridor();
+  const combinedRaw = storageFailed
+    ? `__err__\0${selectedCorridorKey ?? ""}`
+    : `${tripsRaw}\0${savedV2Raw}\0${savedV1Raw}\0${visitedRaw}\0${selectedRaw}\0${selectedCorridorKey ?? ""}`;
   if (combinedRaw !== cachedStateRaw || !cachedStateSnapshot.mounted) {
     cachedStateRaw = combinedRaw;
-    cachedStateSnapshot = {
-      mounted: true,
-      trips: readSavedTrips(),
-      saved: readSavedRailItems(),
-      visited: readVisitedRailItems(),
-    };
+    cachedStateSnapshot = storageFailed
+      ? {
+          mounted: true,
+          trips: cachedStateSnapshot.trips,
+          saved: cachedStateSnapshot.saved,
+          visited: cachedStateSnapshot.visited,
+          selectedCorridorKey,
+        }
+      : {
+          mounted: true,
+          trips: readSavedTrips(),
+          saved: readSavedRailItems(),
+          visited: readVisitedRailItems(),
+          selectedCorridorKey,
+        };
   }
   return cachedStateSnapshot;
 }

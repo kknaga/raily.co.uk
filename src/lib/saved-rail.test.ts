@@ -6,19 +6,32 @@ import {
   filterTripsForCorridor,
   formatPinServiceTooltip,
   FRECENCY_HALF_LIFE_MS,
+  getClientSavedStateSnapshot,
   getUkTimeSlot,
+  normalizeCorridorKey,
   parseCommuteCookie,
   parseFrecencyCookie,
   parseHomeCommuteCookie,
+  parseSelectedCorridorCookie,
   parseTripsCookie,
   rankHomeCorridors,
   rankHomeJourneys,
   rankHomeLines,
+  readSelectedHomeCorridor,
+  removeSavedRailItem,
+  removeVisitedRailItem,
+  resolveSelectedHomeCorridor,
+  saveAndSetDefaultJourney,
+  SAVED_CHANGE_EVENT,
   savedItemKey,
   savedTripKey,
+  SELECTED_CORRIDOR_COOKIE_NAME,
+  SELECTED_CORRIDOR_STORAGE_KEY,
   serializeFrecencyCookie,
   serializeTripsCookie,
+  toggleSavedRailItem,
   VISIT_COOLDOWN_MS,
+  writeSelectedHomeCorridor,
   type SavedRailItem,
   type VisitedRailEntry,
 } from "./saved-rail";
@@ -545,4 +558,179 @@ test("formatPinServiceTooltip describes exact service and destination for unpinn
   );
   assert.equal(unkOp.operatorShortName, null);
   assert.equal(unkOp.headline, "Unpin 08:15 service");
+});
+
+test("normalizeCorridorKey and parseSelectedCorridorCookie validate and normalize station pairs", () => {
+  assert.equal(normalizeCorridorKey("stl:lst"), "STL:LST");
+  assert.equal(normalizeCorridorKey(" pad : rdg "), "PAD:RDG");
+  assert.equal(parseSelectedCorridorCookie(encodeURIComponent("ebswr:livstll")), "EBSWR:LIVSTLL");
+  assert.equal(normalizeCorridorKey("AB_1:CD-2"), "AB_1:CD-2");
+  assert.equal(normalizeCorridorKey(null), null);
+  assert.equal(normalizeCorridorKey(""), null);
+  assert.equal(normalizeCorridorKey("STL:STL"), null);
+  assert.equal(normalizeCorridorKey("stl:STL"), null);
+  assert.equal(normalizeCorridorKey("STL"), null);
+  assert.equal(normalizeCorridorKey("STL:LST:PAD"), null);
+  assert.equal(normalizeCorridorKey("STL LST:PAD"), null);
+  assert.equal(parseSelectedCorridorCookie("BAD<SCRIPT>:PAD"), null);
+});
+
+test("resolveSelectedHomeCorridor prefers matching corridor and falls back to first or null", () => {
+  const corridors = [
+    { key: "PAD:RDG", label: "First" },
+    { key: "STL:LST", label: "Second" },
+    { key: "ECR:LBG", label: "Third" },
+  ];
+  assert.deepEqual(resolveSelectedHomeCorridor(corridors, "STL:LST"), corridors[1]);
+  assert.deepEqual(resolveSelectedHomeCorridor(corridors, "ecr:lbg"), corridors[2]);
+  assert.deepEqual(resolveSelectedHomeCorridor(corridors, null), corridors[0]);
+  assert.deepEqual(resolveSelectedHomeCorridor(corridors, "UNK:XYZ"), corridors[0]);
+  assert.deepEqual(resolveSelectedHomeCorridor(corridors, "STL:STL"), corridors[0]);
+  assert.equal(resolveSelectedHomeCorridor([], "STL:LST"), null);
+});
+
+test("selected home corridor persists to localStorage/cookie, keeps snapshot stable, and clears on removal", () => {
+  const g = globalThis as unknown as {
+    window?: unknown;
+    document?: unknown;
+  };
+  const prevWindow = g.window;
+  const prevDocument = g.document;
+
+  const storage = new Map<string, string>();
+  const cookies = new Map<string, string>();
+  const target = new EventTarget();
+  let changeEvents = 0;
+  target.addEventListener(SAVED_CHANGE_EVENT, () => {
+    changeEvents += 1;
+  });
+
+  const fakeWindow = {
+    localStorage: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storage.set(k, v);
+      },
+      removeItem: (k: string) => {
+        storage.delete(k);
+      },
+    },
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
+    dispatchEvent: target.dispatchEvent.bind(target),
+  };
+
+  const fakeDocument = {
+    get cookie() {
+      return Array.from(cookies.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join("; ");
+    },
+    set cookie(raw: string) {
+      const segments = raw.split(";").map((s) => s.trim());
+      const eq = segments[0]?.indexOf("=") ?? -1;
+      if (eq <= 0) return;
+      const name = segments[0].slice(0, eq);
+      const val = segments[0].slice(eq + 1);
+      const isExpired = segments.some((s) => s.toLowerCase() === "max-age=0");
+      if (isExpired || val === "") {
+        cookies.delete(name);
+      } else {
+        cookies.set(name, val);
+      }
+    },
+  };
+
+  g.window = fakeWindow;
+  g.document = fakeDocument;
+
+  try {
+    writeSelectedHomeCorridor("stl:lst");
+    assert.equal(changeEvents, 1);
+    assert.equal(storage.get(SELECTED_CORRIDOR_STORAGE_KEY), "STL:LST");
+    assert.equal(
+      decodeURIComponent(cookies.get(SELECTED_CORRIDOR_COOKIE_NAME) ?? ""),
+      "STL:LST",
+    );
+    assert.equal(readSelectedHomeCorridor(), "STL:LST");
+
+    const snap1 = getClientSavedStateSnapshot();
+    const snap2 = getClientSavedStateSnapshot();
+    assert.equal(snap1, snap2, "unchanged snapshot must be referentially stable");
+    assert.equal(snap1.selectedCorridorKey, "STL:LST");
+
+    // Saving a new default journey updates the selected corridor
+    saveAndSetDefaultJourney({
+      fromCode: "PAD",
+      fromName: "London Paddington",
+      toCode: "RDG",
+      toName: "Reading",
+    });
+    assert.equal(readSelectedHomeCorridor(), "PAD:RDG");
+    assert.equal(
+      decodeURIComponent(cookies.get(SELECTED_CORRIDOR_COOKIE_NAME) ?? ""),
+      "PAD:RDG",
+    );
+    const snap3 = getClientSavedStateSnapshot();
+    assert.notEqual(snap3, snap1);
+    assert.equal(snap3.selectedCorridorKey, "PAD:RDG");
+
+    // Removing the selected saved journey clears the stale key and cookie
+    removeSavedRailItem({
+      kind: "journey",
+      fromCode: "PAD",
+      fromName: "London Paddington",
+      toCode: "RDG",
+      toName: "Reading",
+    });
+    assert.equal(readSelectedHomeCorridor(), null);
+    assert.equal(storage.has(SELECTED_CORRIDOR_STORAGE_KEY), false);
+    assert.equal(cookies.has(SELECTED_CORRIDOR_COOKIE_NAME), false);
+
+    // Toggling off the selected journey also clears the stale key
+    toggleSavedRailItem({
+      kind: "journey",
+      fromCode: "ECR",
+      fromName: "East Croydon",
+      toCode: "LBG",
+      toName: "London Bridge",
+    });
+    writeSelectedHomeCorridor("ECR:LBG");
+    assert.equal(readSelectedHomeCorridor(), "ECR:LBG");
+    toggleSavedRailItem({
+      kind: "journey",
+      fromCode: "ECR",
+      fromName: "East Croydon",
+      toCode: "LBG",
+      toName: "London Bridge",
+    });
+    assert.equal(readSelectedHomeCorridor(), null);
+
+    // removeVisitedRailItem clears the selected corridor when it is removed
+    writeSelectedHomeCorridor("BTN:VIC");
+    assert.equal(readSelectedHomeCorridor(), "BTN:VIC");
+    removeVisitedRailItem({
+      kind: "journey",
+      fromCode: "BTN",
+      fromName: "Brighton",
+      toCode: "VIC",
+      toName: "London Victoria",
+    });
+    assert.equal(readSelectedHomeCorridor(), null);
+    assert.equal(cookies.has(SELECTED_CORRIDOR_COOKIE_NAME), false);
+
+    // Keep global state clean before restoring
+    writeSelectedHomeCorridor(null);
+  } finally {
+    if (prevWindow === undefined) {
+      delete g.window;
+    } else {
+      g.window = prevWindow;
+    }
+    if (prevDocument === undefined) {
+      delete g.document;
+    } else {
+      g.document = prevDocument;
+    }
+  }
 });

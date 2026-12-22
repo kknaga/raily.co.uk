@@ -15,10 +15,12 @@ export function PinButton({
   item,
   showLabel = false,
   size = "md",
+  onToggle,
 }: {
   item: SavedRailItem;
   showLabel?: boolean;
   size?: "sm" | "md";
+  onToggle?: (saved: boolean) => void;
 }) {
   const store = useSyncExternalStore(
     subscribeSavedStore,
@@ -57,7 +59,10 @@ export function PinButton({
             : `Save ${itemLabel} ${kindWord} to home`
       }
       title={saved ? `Saved ${kindWord}` : `Save ${kindWord} to home`}
-      onClick={() => toggleSavedRailItem(item)}
+      onClick={() => {
+        const nextSaved = toggleSavedRailItem(item);
+        onToggle?.(nextSaved);
+      }}
       className={`inline-flex cursor-pointer items-center justify-center rounded-[3px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${sizeClass} ${
         saved
           ? "border-[var(--train-ink)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"

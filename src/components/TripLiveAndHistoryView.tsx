@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { formatTimeHm } from "@/lib/format";
 import type { LiveTripSnapshot } from "@/lib/queries/live-trips";
@@ -100,6 +100,36 @@ export function TripLiveAndHistoryView({
   });
 
   const liveTrip = streamPayload.trip ?? initialLive;
+  const hasCallingPoints = Boolean(liveTrip?.stops && liveTrip.stops.length > 0);
+  const stickyTrainRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (activeTab !== "live" || !hasCallingPoints) return;
+    const el = stickyTrainRef.current;
+    if (!el) return;
+    if (
+      typeof CSS !== "undefined" &&
+      typeof CSS.supports === "function" &&
+      CSS.supports("container-type: scroll-state")
+    ) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const stuck =
+          entry.intersectionRatio < 1 && entry.boundingClientRect.top <= 2;
+        el.classList.toggle("is-stuck", stuck);
+      },
+      { threshold: [0, 1], rootMargin: "-1px 0px 0px 0px" },
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      el.classList.remove("is-stuck");
+    };
+  }, [activeTab, hasCallingPoints]);
 
   // Interactive stop preview (hover or click any stop to inspect its past/scheduled state)
   const [hoveredStopSeq, setHoveredStopSeq] = useState<number | null>(null);
@@ -350,31 +380,50 @@ export function TripLiveAndHistoryView({
           ref={liveContainerRef}
           role="tabpanel"
           aria-labelledby="tab-live"
-          className="space-y-8"
+          className={
+            hasCallingPoints
+              ? "raily-sticky-train-scope -mt-3 space-y-5"
+              : "space-y-8"
+          }
         >
-          <section className="space-y-4">
-            <LiveTrainView
-              trip={liveTrip}
-              nowMs={nowMs}
-              previewStop={previewStop}
-            />
-
-            {delayRepayEligible ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
-                <span className="font-medium text-[var(--text-primary)]">
-                  This run qualifies for Delay Repay compensation.
-                </span>
-                <a
-                  href={delayRepayUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex shrink-0 items-center rounded-[3px] bg-[var(--rail-blue)] px-3 py-1.5 font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
-                >
-                  Claim with {operatorShortName} →
-                </a>
+          {hasCallingPoints ? (
+            <div
+              ref={stickyTrainRef}
+              className="raily-sticky-train -mx-4 sm:-mx-6"
+            >
+              <div className="raily-sticky-train-inner px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] sm:px-6">
+                <LiveTrainView
+                  trip={liveTrip}
+                  nowMs={nowMs}
+                  previewStop={previewStop}
+                />
               </div>
-            ) : null}
-          </section>
+            </div>
+          ) : (
+            <section className="space-y-4">
+              <LiveTrainView
+                trip={liveTrip}
+                nowMs={nowMs}
+                previewStop={previewStop}
+              />
+            </section>
+          )}
+
+          {delayRepayEligible ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
+              <span className="font-medium text-[var(--text-primary)]">
+                This run qualifies for Delay Repay compensation.
+              </span>
+              <a
+                href={delayRepayUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center rounded-[3px] bg-[var(--rail-blue)] px-3 py-1.5 font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
+              >
+                Claim with {operatorShortName} →
+              </a>
+            </div>
+          ) : null}
 
           {/* Live Calling Points Timeline */}
           {liveTrip.stops && liveTrip.stops.length > 0 ? (() => {
@@ -399,7 +448,9 @@ export function TripLiveAndHistoryView({
                   Calling points ({liveTrip.serviceDate})
                 </h2>
                 <ol
-                  onMouseLeave={() => setHoveredStopSeq(null)}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType === "mouse") setHoveredStopSeq(null);
+                  }}
                   className="-mx-2"
                 >
                   {stops.map((st, idx) => {
@@ -428,7 +479,11 @@ export function TripLiveAndHistoryView({
                     return (
                       <Fragment key={`${st.stopSeq}-${st.tiploc}`}>
                         <li
-                          onMouseEnter={() => setHoveredStopSeq(st.stopSeq)}
+                          onPointerEnter={(e) => {
+                            if (e.pointerType === "mouse") {
+                              setHoveredStopSeq(st.stopSeq);
+                            }
+                          }}
                           onClick={() =>
                             setSelectedStopSeq((prev) =>
                               prev === st.stopSeq || (st.isCurrent && !isCompleted)
@@ -436,7 +491,7 @@ export function TripLiveAndHistoryView({
                                 : st.stopSeq,
                             )
                           }
-                          className={`group flex cursor-pointer items-stretch gap-3 rounded-md px-2 text-xs transition-colors ${
+                          className={`group flex cursor-pointer scroll-mt-[calc(11rem+env(safe-area-inset-top,0px))] items-stretch gap-3 rounded-md px-2 text-xs transition-colors ${
                             isPreviewing
                               ? "bg-[var(--border-subtle)]/50"
                               : st.isCurrent && isAtStation

@@ -14,8 +14,11 @@ import {
   FRECENCY_COOKIE_NAME,
   parseFrecencyCookie,
   parseHomeCommuteCookie,
+  parseSelectedCorridorCookie,
   parseTripsCookie,
   rankHomeCorridors,
+  resolveSelectedHomeCorridor,
+  SELECTED_CORRIDOR_COOKIE_NAME,
   TRIPS_COOKIE_NAME,
   type HomeCorridorEntry,
   type SavedRailItem,
@@ -127,13 +130,19 @@ export default async function HomePage() {
   const commuteCookie = parseHomeCommuteCookie(
     cookieStore.get(COMMUTE_COOKIE_NAME)?.value,
   );
+  const initialSelectedCorridorKey = parseSelectedCorridorCookie(
+    cookieStore.get(SELECTED_CORRIDOR_COOKIE_NAME)?.value,
+  );
   const { serverNowMs, initialCorridors } = buildInitialHomeState({
     initialSpecs,
     frecencyEntries,
     commuteCookie,
   });
 
-  const initialCorridorSpec = initialCorridors[0] ?? null;
+  const initialCorridorSpec = resolveSelectedHomeCorridor(
+    initialCorridors,
+    initialSelectedCorridorKey,
+  );
 
   const [initialTrips, initialCorridor, initialCityId]: [
     LiveTripSnapshot[],
@@ -180,6 +189,7 @@ export default async function HomePage() {
         initialHash={initialHash}
         initialCorridor={initialCorridor}
         initialCorridors={initialCorridors}
+        initialSelectedCorridorKey={initialSelectedCorridorKey}
         initialNowMs={serverNowMs}
         initialCityId={initialCityId}
       />

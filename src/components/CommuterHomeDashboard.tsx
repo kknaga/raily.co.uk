@@ -30,12 +30,14 @@ import {
   rankHomeCorridors,
   rankHomeLines,
   removeVisitedRailItem,
+  resolveSelectedHomeCorridor,
   saveAndSetDefaultJourney,
   savedItemKey,
   savedTripKey,
   serializeTripsCookie,
   subscribeSavedStore,
   syncHomeCookies,
+  writeSelectedHomeCorridor,
   type HomeCorridorEntry,
   type SavedRailItem,
   type SavedTrip,
@@ -162,6 +164,7 @@ export function CommuterHomeDashboard({
   initialHash,
   initialCorridor,
   initialCorridors = [],
+  initialSelectedCorridorKey = null,
   initialNowMs,
   initialCityId = ALL_UK_CITY_ID,
 }: {
@@ -170,6 +173,7 @@ export function CommuterHomeDashboard({
   initialHash: string;
   initialCorridor: CorridorLiveTripsResult | null;
   initialCorridors?: HomeCorridorEntry[];
+  initialSelectedCorridorKey?: string | null;
   initialNowMs?: number;
   initialCityId?: string;
 }) {
@@ -209,9 +213,6 @@ export function CommuterHomeDashboard({
   );
   const [addingRoute, setAddingRoute] = useState(false);
   const [mountTimeMs] = useState(() => initialNowMs ?? Date.now());
-  const [selectedCorridorKey, setSelectedCorridorKey] = useState<string | null>(
-    null,
-  );
   const [reversed, setReversed] = useState(false);
   const [showAllCorridor, setShowAllCorridor] = useState(false);
 
@@ -230,7 +231,11 @@ export function CommuterHomeDashboard({
     trips: savedTrips,
     saved: savedItems,
     visited: visitedItems,
+    selectedCorridorKey: storedSelectedCorridorKey,
   } = store;
+  const effectiveSelectedCorridorKey = mounted
+    ? storedSelectedCorridorKey
+    : (initialSelectedCorridorKey ?? null);
 
   const recentStations = useMemo(
     () => deriveRecentStations(savedTrips, savedItems, visitedItems),
@@ -327,13 +332,11 @@ export function CommuterHomeDashboard({
     visitedItems,
   ]);
 
-  const baseCorridor = useMemo(() => {
-    if (homeCorridors.length === 0) return null;
-    return (
-      homeCorridors.find((c) => c.key === selectedCorridorKey) ??
-      homeCorridors[0]
-    );
-  }, [homeCorridors, selectedCorridorKey]);
+  const baseCorridor = useMemo(
+    () =>
+      resolveSelectedHomeCorridor(homeCorridors, effectiveSelectedCorridorKey),
+    [effectiveSelectedCorridorKey, homeCorridors],
+  );
 
   const activeCorridorTarget = useMemo<HomeCorridorOption | null>(() => {
     if (!baseCorridor) return null;
@@ -1069,7 +1072,7 @@ export function CommuterHomeDashboard({
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => {
-                            setSelectedCorridorKey(c.key);
+                            writeSelectedHomeCorridor(c.key);
                             setReversed(false);
                             setShowAllCorridor(false);
                           }}
@@ -1102,7 +1105,6 @@ export function CommuterHomeDashboard({
                                 toName: c.toName,
                               });
                               if (isSelected) {
-                                setSelectedCorridorKey(null);
                                 setReversed(false);
                                 setShowAllCorridor(false);
                               }
@@ -1167,6 +1169,13 @@ export function CommuterHomeDashboard({
                       toCode: activeCorridorTarget.toCode,
                       toName: activeDisplayToName,
                     }}
+                    onToggle={(nowSaved) => {
+                      if (nowSaved && reversed && activeCorridorTarget) {
+                        writeSelectedHomeCorridor(activeCorridorTarget.key);
+                        setReversed(false);
+                        setShowAllCorridor(false);
+                      }
+                    }}
                   />
                   {activeIsFrecencyOnly && homeCorridors.length === 1 ? (
                     <button
@@ -1179,7 +1188,6 @@ export function CommuterHomeDashboard({
                           toCode: activeCorridorTarget.toCode,
                           toName: activeDisplayToName,
                         });
-                        setSelectedCorridorKey(null);
                         setReversed(false);
                         setShowAllCorridor(false);
                       }}
