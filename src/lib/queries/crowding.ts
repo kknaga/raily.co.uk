@@ -2506,7 +2506,7 @@ function slot30mLabel(slot: number): string {
   return `${String(hh).padStart(2, "0")}:${mm}`;
 }
 
-async function getCorridorRouteIds(
+export async function getCorridorRouteIds(
   fromCode: string,
   toCode: string,
 ): Promise<number[]> {

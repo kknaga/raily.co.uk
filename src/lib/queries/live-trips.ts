@@ -17,6 +17,10 @@ import {
 } from "@/lib/rail/stations";
 import { savedTripKey } from "@/lib/saved-rail";
 import {
+  getCorridorDayPeakSummary,
+  type CorridorDayPeakSummary,
+} from "./corridor-peak-summary";
+import {
   resolveHistoricalCrowdingBatch,
   type HistoricalLookupTarget,
 } from "./historical-crowding";
@@ -1355,6 +1359,7 @@ export interface CorridorLiveTripsResult {
   windowEndDate?: string;
   windowEndHm?: string;
   windowDurationMin?: number;
+  dayPeakSummary?: CorridorDayPeakSummary | null;
 }
 
 const BLOCK_CANDIDATE_SPANS_MIN = [360, 240, 180, 120, 60, 30] as const;
@@ -1677,7 +1682,33 @@ export async function getCorridorLiveOnlyTrips({
   }
 
   const rids = rows.map((r) => String(r.rid));
-  const stopsMap = await fetchStopsMapForRids(rids);
+  const observedTocs = Array.from(
+    new Set(
+      rows
+        .map((r) => (r.toc_code != null ? String(r.toc_code) : ""))
+        .filter(Boolean),
+    ),
+  );
+  const corridorRouteIds = Array.from(
+    new Set(
+      rows
+        .map((r) => (r.route_id != null ? Number(r.route_id) : null))
+        .filter((v): v is number => v != null && Number.isFinite(v)),
+    ),
+  );
+
+  const [stopsMap, dayPeakSummary] = await Promise.all([
+    fetchStopsMapForRids(rids),
+    blockMeta
+      ? getCorridorDayPeakSummary({
+          fromCode,
+          toCode,
+          serviceDate: blockMeta.resultDate,
+          extraRouteIds: corridorRouteIds,
+          observedTocs,
+        }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
   const fromInfo = {
     code: fromCode,
@@ -1689,14 +1720,6 @@ export async function getCorridorLiveOnlyTrips({
     name: toResolved.name,
     crs: toResolved.crs,
   };
-
-  const corridorRouteIds = Array.from(
-    new Set(
-      rows
-        .map((r) => (r.route_id != null ? Number(r.route_id) : null))
-        .filter((v): v is number => v != null && Number.isFinite(v)),
-    ),
-  );
 
   const builtEntries = rows.map((row) => {
     const rid = String(row.rid);
@@ -1806,6 +1829,7 @@ export async function getCorridorLiveOnlyTrips({
       windowEndDate: formatUkDate(endDt),
       windowEndHm: formatUkHm(endDt),
       windowDurationMin: blockMeta.durationMin,
+      dayPeakSummary,
     };
   }
 

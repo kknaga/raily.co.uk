@@ -30,6 +30,7 @@ import {
   CorridorTimeBarChart,
   type CorridorBlockSelection,
 } from "./CorridorTimeBarChart";
+import { CorridorPeakSummary } from "./CorridorPeakSummary";
 import { useLiveStream } from "./useLiveStream";
 
 function shouldStreamLiveTrips(
@@ -626,27 +627,43 @@ export function CorridorLivePicker({
 
   return (
     <div ref={containerRef} className="space-y-5">
-      <CorridorTimeBarChart
-        todayUk={activeCorridor.todayUk}
-        selectedDate={activeCorridor.date}
-        selectedTime={activeCorridor.atTime}
-        isNowMode={isNowMode}
-        windowStartDate={activeCorridor.windowStartDate}
-        windowStartHm={activeCorridor.windowStartHm}
-        windowEndDate={activeCorridor.windowEndDate}
-        windowEndHm={activeCorridor.windowEndHm}
-        windowStartIso={activeCorridor.windowStartIso}
-        windowEndIso={activeCorridor.windowEndIso}
-        bars={bars}
-        selectedBarKey={selectedBar?.key ?? null}
-        onSelectBar={handleSelectBar}
-        onSelectBlock={(next) => void handleBlockChange(next)}
-        scrollResetSeq={scrollResetSeq}
-        nowMs={nowMs}
-        referenceMs={targetMs}
-        loading={loading}
-        rightSlot={liveStatusSlot}
-      />
+      <div className="space-y-2.5">
+        <CorridorTimeBarChart
+          todayUk={activeCorridor.todayUk}
+          selectedDate={activeCorridor.date}
+          selectedTime={activeCorridor.atTime}
+          isNowMode={isNowMode}
+          windowStartDate={activeCorridor.windowStartDate}
+          windowStartHm={activeCorridor.windowStartHm}
+          windowEndDate={activeCorridor.windowEndDate}
+          windowEndHm={activeCorridor.windowEndHm}
+          windowStartIso={activeCorridor.windowStartIso}
+          windowEndIso={activeCorridor.windowEndIso}
+          bars={bars}
+          selectedBarKey={selectedBar?.key ?? null}
+          onSelectBar={handleSelectBar}
+          onSelectBlock={(next) => void handleBlockChange(next)}
+          scrollResetSeq={scrollResetSeq}
+          nowMs={nowMs}
+          referenceMs={targetMs}
+          loading={loading}
+          rightSlot={liveStatusSlot}
+        />
+
+        {activeCorridor.dayPeakSummary ? (
+          <CorridorPeakSummary
+            summary={activeCorridor.dayPeakSummary}
+            onJumpToTime={(focusHm) =>
+              void handleBlockChange({
+                date: activeCorridor.date,
+                atTime: focusHm,
+                mode: "custom",
+                anchor: "center",
+              })
+            }
+          />
+        ) : null}
+      </div>
 
       {showPinnedSection && pinnedRouteTrips.length > 0 ? (
         <div className="space-y-2 border-l-2 border-l-[var(--train-ink)] pl-3">

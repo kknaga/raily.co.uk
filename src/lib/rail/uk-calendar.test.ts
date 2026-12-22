@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  describeUkTravelDay,
   getEasterSunday,
   getHistoricalDemandContext,
   getSameMonthYearMonths,
@@ -168,4 +169,109 @@ test("getSameMonthYearMonths returns up to 5 years ending in serviceDate year", 
     "2028-05",
     "2029-05",
   ]);
+});
+
+test("getUkBankHolidays handles Scotland vs England & Wales differences and substitutes", () => {
+  // 2026: Jan 1 Thu, Jan 2 Fri (Scotland BH), Easter Mon Apr 6 (E&W only), Aug BH Aug 3 (Scotland) vs Aug 31 (E&W)
+  const sc2026 = getUkBankHolidays(2026, "scotland");
+  assert.equal(sc2026.get("2026-01-01"), "new_years_day");
+  assert.equal(sc2026.get("2026-01-02"), "jan_2_scotland");
+  assert.equal(sc2026.has("2026-04-06"), false);
+  assert.equal(sc2026.get("2026-08-03"), "summer_scotland");
+  assert.equal(sc2026.has("2026-08-31"), false);
+
+  // Easter Monday in Scotland is a school holiday weekday, not a bank holiday
+  const scEasterMon = describeUkTravelDay("2026-04-06", { region: "scotland" });
+  assert.equal(scEasterMon.isHolidayPattern, false);
+  assert.equal(scEasterMon.specialKind, "easter_holiday");
+
+  // 2027: Jan 1 Fri, Jan 2 Sat -> Mon Jan 4 jan_2_scotland_sub
+  const sc2027 = getUkBankHolidays(2027, "scotland");
+  assert.equal(sc2027.get("2027-01-04"), "jan_2_scotland_sub");
+
+  // 2028: Jan 1 Sat, Jan 2 Sun -> Mon Jan 3 new_years_day_sub, Tue Jan 4 jan_2_scotland_sub
+  const sc2028 = getUkBankHolidays(2028, "scotland");
+  assert.equal(sc2028.get("2028-01-03"), "new_years_day_sub");
+  assert.equal(sc2028.get("2028-01-04"), "jan_2_scotland_sub");
+
+  // 2023: Jan 1 Sun, Jan 2 Mon -> Tue Jan 3 new_years_day_sub
+  const sc2023 = getUkBankHolidays(2023, "scotland");
+  assert.equal(sc2023.get("2023-01-02"), "jan_2_scotland");
+  assert.equal(sc2023.get("2023-01-03"), "new_years_day_sub");
+
+  // Post-New Year weekdays differ by region
+  assert.equal(describeUkTravelDay("2026-01-02", { region: "england_wales" }).specialKind, "post_new_year");
+  assert.equal(describeUkTravelDay("2026-01-02", { region: "scotland" }).specialKind, "bank_holiday");
+  assert.equal(describeUkTravelDay("2026-01-05", { region: "scotland" }).specialKind, "normal");
+  assert.equal(describeUkTravelDay("2025-01-03", { region: "scotland" }).specialKind, "post_new_year");
+});
+
+test("describeUkTravelDay detects UK school holidays, half-terms, and June May-half-term rollover", () => {
+  // Feb half-term 2026: Scotland Feb 9-13, E&W Feb 16-20
+  assert.equal(describeUkTravelDay("2026-02-10", { region: "scotland" }).specialKind, "feb_half_term");
+  assert.equal(describeUkTravelDay("2026-02-10", { region: "england_wales" }).specialKind, "normal");
+  assert.equal(describeUkTravelDay("2026-02-17", { region: "england_wales" }).specialKind, "feb_half_term");
+  assert.equal(getHistoricalDemandContext("2026-02-17", 16).scaleFactor, 0.92);
+  assert.equal(getHistoricalDemandContext("2026-02-17", 24).scaleFactor, 1.04);
+
+  // May half-term 2027 rolls into June (Spring BH = Mon May 31, 2027 -> Tue Jun 1..Fri Jun 4)
+  assert.equal(describeUkTravelDay("2027-06-02", { region: "england_wales" }).specialKind, "may_half_term");
+  assert.equal(describeUkTravelDay("2027-06-02", { region: "scotland" }).specialKind, "normal");
+
+  // Summer holidays: Scotland Jul 1..Aug 14, E&W Jul 23..Aug 31
+  assert.equal(describeUkTravelDay("2026-07-08", { region: "scotland" }).specialKind, "summer_holiday");
+  assert.equal(describeUkTravelDay("2026-07-08", { region: "england_wales" }).specialKind, "normal");
+  assert.equal(describeUkTravelDay("2026-08-20", { region: "england_wales" }).specialKind, "summer_holiday");
+  assert.equal(describeUkTravelDay("2026-08-20", { region: "scotland" }).specialKind, "normal");
+
+  // Oct half-term 2026: Scotland Oct 12-16, E&W Oct 26-30
+  assert.equal(describeUkTravelDay("2026-10-14", { region: "scotland" }).specialKind, "oct_half_term");
+  assert.equal(describeUkTravelDay("2026-10-14", { region: "england_wales" }).specialKind, "normal");
+  assert.equal(describeUkTravelDay("2026-10-28", { region: "england_wales" }).specialKind, "oct_half_term");
+  assert.equal(describeUkTravelDay("2026-10-28", { region: "england_wales" }).isSchoolHoliday, true);
+});
+
+test("describeUkTravelDay prioritizes bank holiday getaways and special events correctly", () => {
+  // Maundy Thursday 2026-04-02 takes precedence over Easter school holiday
+  const maundyThu = describeUkTravelDay("2026-04-02");
+  assert.equal(maundyThu.specialKind, "bank_holiday_getaway");
+  assert.equal(maundyThu.specialLabel, "Easter getaway");
+  assert.equal(maundyThu.isGetawayOrBusyEvent, true);
+  assert.equal(getHistoricalDemandContext("2026-04-02", 34).scaleFactor, 1.1);
+  assert.equal(getHistoricalDemandContext("2026-04-02", 16).scaleFactor, 0.92);
+
+  // Friday before Summer BH takes precedence over Summer school holidays (E&W Aug 28, Scotland Jul 31)
+  assert.equal(describeUkTravelDay("2026-08-28", { region: "england_wales" }).specialKind, "bank_holiday_getaway");
+  assert.equal(describeUkTravelDay("2026-07-31", { region: "scotland" }).specialKind, "bank_holiday_getaway");
+  assert.equal(getHistoricalDemandContext("2026-05-01", 30).scaleFactor, 1.08);
+
+  // Bank holiday weekends (Easter + Early May)
+  assert.equal(describeUkTravelDay("2026-04-04").specialKind, "bank_holiday_weekend");
+  assert.equal(describeUkTravelDay("2026-04-05").specialKind, "bank_holiday_weekend");
+  assert.equal(describeUkTravelDay("2026-05-02").specialKind, "bank_holiday_weekend");
+  assert.equal(getHistoricalDemandContext("2026-05-02", 26).scaleFactor, 1.06);
+
+  // Mother's Day 2026-03-15 (Easter - 21d) & Black Friday 2026-11-27
+  const mothersDay = describeUkTravelDay("2026-03-15");
+  assert.equal(mothersDay.specialKind, "mothers_day");
+  assert.equal(mothersDay.specialLabel, "Mother's Day");
+  assert.equal(getHistoricalDemandContext("2026-03-15", 26).scaleFactor, 1.06);
+
+  const blackFriday = describeUkTravelDay("2026-11-27");
+  assert.equal(blackFriday.specialKind, "black_friday");
+  assert.equal(blackFriday.specialLabel, "Black Friday");
+  assert.equal(getHistoricalDemandContext("2026-11-27", 36).scaleFactor, 1.06);
+
+  // Pre-Christmas Friday 2026-12-18 & earlier weekend 2026-12-12
+  assert.equal(describeUkTravelDay("2026-12-18").specialLabel, "Pre-Christmas Friday");
+  assert.equal(getHistoricalDemandContext("2026-12-18", 36).scaleFactor, 1.06);
+  assert.equal(describeUkTravelDay("2026-12-12").specialKind, "pre_christmas_weekend");
+  assert.equal(getHistoricalDemandContext("2026-12-12", 24).scaleFactor, 1.04);
+
+  // Festive eves, Twixmas & Shutdown
+  assert.equal(describeUkTravelDay("2026-12-24").specialKind, "christmas_eve");
+  assert.equal(describeUkTravelDay("2026-12-25").isShutdown, true);
+  assert.equal(describeUkTravelDay("2026-12-26").specialKind, "boxing_day");
+  assert.equal(describeUkTravelDay("2026-12-29").specialKind, "twixmas");
+  assert.equal(describeUkTravelDay("2026-12-31").specialKind, "new_years_eve");
 });

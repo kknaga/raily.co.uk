@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import type { CoachMetaEntry } from "@/db/schema";
 import { cachedQuery } from "@/lib/cache";
+import { resolveOperator } from "@/lib/rail/operators";
 import {
   getHistoricalDemandContext,
   getSameMonthYearMonths,
@@ -542,7 +543,13 @@ export async function resolveHistoricalCrowdingBatch(
 
   for (const target of targets) {
     if (!target.tiploc || !target.tocCode) continue;
-    const ctx = getHistoricalDemandContext(target.serviceDate, target.slot30m);
+    const region =
+      resolveOperator(target.tocCode).ppmSector === "scotland"
+        ? "scotland"
+        : "england_wales";
+    const ctx = getHistoricalDemandContext(target.serviceDate, target.slot30m, {
+      region,
+    });
     if (ctx.suppress) continue;
     activeItems.push({ target, ctx });
   }
