@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Compass, MapPin } from "lucide-react";
+import { ChevronDown, Compass, MapPin } from "lucide-react";
 import { formatTimeHm } from "@/lib/format";
 import type { BusiestTrainsNowResult } from "@/lib/queries/busiest-now";
 import { ALL_UK_CITY_ID, requestOpenCityPicker } from "@/lib/rail/city-catalog";
@@ -34,18 +34,22 @@ export function BusiestTrainsNowSection({
         <button
           type="button"
           onClick={requestOpenCityPicker}
-          className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+          className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[3px] px-2 text-xs transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
             isFiltered
-              ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)] text-[var(--text-primary)] hover:border-[var(--train-border)]"
-              : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-control)] hover:text-[var(--text-primary)]"
+              ? "font-medium text-[var(--text-primary)]"
+              : "font-normal text-[var(--text-muted)]"
           }`}
         >
           {isFiltered ? (
-            <MapPin className="h-3 w-3 text-[var(--rail-blue)]" aria-hidden="true" />
+            <MapPin
+              className="h-3 w-3 text-[var(--text-primary)]"
+              aria-hidden="true"
+            />
           ) : (
             <Compass className="h-3 w-3" aria-hidden="true" />
           )}
           <span>{data.cityLabel}</span>
+          <ChevronDown className="h-3 w-3 opacity-60" aria-hidden="true" />
         </button>
       </div>
 

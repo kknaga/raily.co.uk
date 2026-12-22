@@ -273,8 +273,8 @@ export function SiteHeader() {
             </div>
 
             <div className="space-y-4 overflow-y-auto px-4 py-4">
-              <div className="space-y-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-3">
-                <div className="flex items-center justify-between gap-2">
+              <div className="space-y-1 border-b border-[var(--border-subtle)] pb-3">
+                <div className="flex items-center justify-between gap-2 px-3">
                   <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
                     Network scope
                   </span>
@@ -286,17 +286,24 @@ export function SiteHeader() {
                         dialogRef.current?.close();
                         router.refresh();
                       }}
-                      className="cursor-pointer text-[11px] font-medium text-[var(--rail-blue)] hover:underline"
+                      className="cursor-pointer text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
                     >
                       All UK
                     </button>
                   ) : null}
                 </div>
-                <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    dialogRef.current?.close();
+                    requestOpenCityPicker();
+                  }}
+                  className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-[3px] px-3 text-left transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
+                >
                   <div className="flex min-w-0 items-center gap-2">
                     {activeCity ? (
                       <MapPin
-                        className="h-3.5 w-3.5 shrink-0 text-[var(--rail-blue)]"
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]"
                         aria-hidden="true"
                       />
                     ) : (
@@ -305,30 +312,14 @@ export function SiteHeader() {
                         aria-hidden="true"
                       />
                     )}
-                    <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                    <span className="truncate text-sm font-medium text-[var(--text-primary)]">
                       {activeCity ? activeCity.label : "All UK"}
                     </span>
-                    <span
-                      className={`shrink-0 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider ${
-                        activeCity
-                          ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
-                          : "border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {activeCity ? activeCity.code : "UK"}
-                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      dialogRef.current?.close();
-                      requestOpenCityPicker();
-                    }}
-                    className="shrink-0 cursor-pointer rounded-[2px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
-                  >
+                  <span className="shrink-0 text-xs text-[var(--text-muted)]">
                     Change
-                  </button>
-                </div>
+                  </span>
+                </button>
               </div>
 
               <ul className="space-y-1">

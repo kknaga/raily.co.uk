@@ -217,35 +217,23 @@ export function CitySelector() {
         type="button"
         onClick={openPicker}
         aria-label={`Choose UK city filter (currently ${activeCity ? activeCity.label : "All UK"})`}
-        className={`inline-flex h-9 max-w-[168px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[3px] border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:max-w-none sm:gap-2 sm:px-3 ${
+        className={`inline-flex h-10 max-w-[168px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[3px] px-2.5 text-xs transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:max-w-none ${
           isFiltered
-            ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)] text-[var(--text-primary)] hover:border-[var(--train-border)]"
-            : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-control)] hover:bg-[var(--bg-subtle)]"
+            ? "font-medium text-[var(--text-primary)]"
+            : "font-normal text-[var(--text-muted)]"
         }`}
       >
         {isFiltered ? (
           <MapPin
-            className="h-3.5 w-3.5 shrink-0 text-[var(--rail-blue)]"
+            className="h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]"
             aria-hidden="true"
           />
         ) : (
-          <Compass
-            className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
-            aria-hidden="true"
-          />
+          <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         )}
         <span className="truncate">{activeCity ? activeCity.label : "All UK"}</span>
-        <span
-          className={`shrink-0 rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider ${
-            isFiltered
-              ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
-              : "border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-muted)]"
-          }`}
-        >
-          {activeCity ? activeCity.code : "UK"}
-        </span>
         <ChevronDown
-          className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
+          className="h-3.5 w-3.5 shrink-0 opacity-60"
           aria-hidden="true"
         />
       </button>
@@ -264,19 +252,14 @@ export function CitySelector() {
       >
         <div
           ref={panelRef}
-          className="flex max-h-[min(46rem,calc(100dvh-2rem))] flex-col overflow-hidden rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl"
+          className="flex max-h-[min(46rem,calc(100dvh-2rem))] flex-col overflow-hidden rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xl"
         >
-          <div className="rail-stripe shrink-0" aria-hidden="true" />
-
           {/* Header */}
-          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-page)] px-4 py-4 sm:px-6">
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-4 sm:px-6">
             <div className="space-y-1">
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--rail-blue)]">
-                Network scope
-              </p>
               <h1
                 id={titleId}
-                className="font-serif text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl"
+                className="font-serif text-lg font-semibold tracking-tight text-[var(--text-primary)] sm:text-xl"
               >
                 Choose your UK city
               </h1>
@@ -288,7 +271,7 @@ export function CitySelector() {
               type="button"
               onClick={closePicker}
               aria-label="Close city selector"
-              className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--border-control)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+              className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -311,7 +294,7 @@ export function CitySelector() {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search city, region, or station code (e.g. Manchester, BHM, York)…"
                 aria-label="Search UK cities"
-                className="h-10 w-full rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-9 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:outline-none focus:ring-2 focus:ring-[var(--rail-blue)]/20"
+                className="h-10 w-full rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] pl-9 pr-9 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--train-border)] focus:outline-none"
               />
               {query ? (
                 <button
@@ -336,20 +319,14 @@ export function CitySelector() {
                 type="button"
                 onClick={() => selectCity(ALL_UK_CITY_ID)}
                 aria-pressed={activeCityId === ALL_UK_CITY_ID}
-                className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-[3px] border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-[3px] px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
                   activeCityId === ALL_UK_CITY_ID
-                    ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-page)] hover:border-[var(--border-control)] hover:bg-[var(--bg-subtle)]"
+                    ? "bg-[var(--bg-subtle)]"
+                    : "hover:bg-[var(--bg-subtle)]/70"
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <span
-                    className={`inline-flex h-9 w-12 shrink-0 items-center justify-center rounded-[2px] font-mono text-xs font-semibold tracking-wider ${
-                      activeCityId === ALL_UK_CITY_ID
-                        ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
-                        : "border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                    }`}
-                  >
+                  <span className="inline-flex w-9 shrink-0 items-center font-mono text-[10px] tracking-wider text-[var(--text-muted)]">
                     UK
                   </span>
                   <div className="min-w-0">
@@ -362,9 +339,10 @@ export function CitySelector() {
                   </div>
                 </div>
                 {activeCityId === ALL_UK_CITY_ID ? (
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--rail-blue)] text-[var(--on-rail-blue)]">
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
+                  <Check
+                    className="h-4 w-4 shrink-0 text-[var(--text-primary)]"
+                    aria-hidden="true"
+                  />
                 ) : null}
               </button>
             ) : null}
@@ -374,7 +352,7 @@ export function CitySelector() {
                 <h2 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
                   Popular rail hubs
                 </h2>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                   {featuredCities.map((city) => {
                     const selected = activeCityId === city.id;
                     return (
@@ -383,25 +361,19 @@ export function CitySelector() {
                         type="button"
                         onClick={() => selectCity(city.id)}
                         aria-pressed={selected}
-                        className={`flex cursor-pointer flex-col justify-between gap-2 rounded-[3px] border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                        className={`flex cursor-pointer flex-col justify-between gap-1.5 rounded-[3px] p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
                           selected
-                            ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)]"
-                            : "border-[var(--border-subtle)] bg-[var(--bg-page)] hover:border-[var(--border-control)] hover:bg-[var(--bg-subtle)]"
+                            ? "bg-[var(--bg-subtle)]"
+                            : "hover:bg-[var(--bg-subtle)]/70"
                         }`}
                       >
                         <div className="flex w-full items-center justify-between gap-2">
-                          <span
-                            className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider ${
-                              selected
-                                ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
-                                : "border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                            }`}
-                          >
+                          <span className="font-mono text-[10px] tracking-wider text-[var(--text-muted)]">
                             {city.code}
                           </span>
                           {selected ? (
                             <Check
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--rail-blue)]"
+                              className="h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]"
                               aria-hidden="true"
                             />
                           ) : null}
@@ -435,7 +407,7 @@ export function CitySelector() {
                       <p className="text-xs font-medium text-[var(--text-muted)]">
                         {group.region}
                       </p>
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                      <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
                         {group.cities.map((city) => {
                           const selected = activeCityId === city.id;
                           return (
@@ -444,20 +416,14 @@ export function CitySelector() {
                               type="button"
                               onClick={() => selectCity(city.id)}
                               aria-pressed={selected}
-                              className={`flex cursor-pointer items-center justify-between gap-2 rounded-[3px] border px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+                              className={`flex cursor-pointer items-center justify-between gap-2 rounded-[3px] px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
                                 selected
-                                  ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)]"
-                                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-control)] hover:bg-[var(--bg-subtle)]"
+                                  ? "bg-[var(--bg-subtle)]"
+                                  : "hover:bg-[var(--bg-subtle)]/70"
                               }`}
                             >
                               <div className="flex min-w-0 items-center gap-2">
-                                <span
-                                  className={`shrink-0 rounded-[2px] px-1 py-0.5 font-mono text-[10px] font-semibold tracking-wider ${
-                                    selected
-                                      ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
-                                      : "border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-muted)]"
-                                  }`}
-                                >
+                                <span className="shrink-0 font-mono text-[10px] tracking-wider text-[var(--text-muted)]">
                                   {city.code}
                                 </span>
                                 <span className="truncate text-xs font-medium text-[var(--text-primary)]">
@@ -466,7 +432,7 @@ export function CitySelector() {
                               </div>
                               {selected ? (
                                 <Check
-                                  className="h-3.5 w-3.5 shrink-0 text-[var(--rail-blue)]"
+                                  className="h-3.5 w-3.5 shrink-0 text-[var(--text-primary)]"
                                   aria-hidden="true"
                                 />
                               ) : null}
@@ -481,12 +447,12 @@ export function CitySelector() {
             ) : null}
 
             {!hasMatches ? (
-              <div className="rounded-[3px] border border-dashed border-[var(--border-control)] bg-[var(--bg-page)] px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+              <div className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
                 No cities match &ldquo;{query.trim()}&rdquo;.{" "}
                 <button
                   type="button"
                   onClick={() => setQuery("")}
-                  className="cursor-pointer font-semibold text-[var(--rail-blue)] underline underline-offset-2"
+                  className="cursor-pointer font-semibold text-[var(--text-primary)] underline underline-offset-2"
                 >
                   Reset search
                 </button>
