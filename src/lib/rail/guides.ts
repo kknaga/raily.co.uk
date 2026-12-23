@@ -25,6 +25,115 @@ export interface RailGuide {
 
 export const RAIL_GUIDES: RailGuide[] = [
   {
+    slug: "uk-train-carriage-crowding-guide",
+    title: "How UK Train & Per-Carriage Crowding Data Works",
+    description:
+      "How Great Britain train operators measure carriage loading in real time, which operators publish per-carriage telemetry, and how live readings differ from historical crowding baselines.",
+    category: "Crowding",
+    readingTime: "6 min read",
+    publishedAt: "2026-12-23",
+    updatedAt: "2026-12-23",
+    intro:
+      "Modern commuter trains do far more than report whether they are running on time—many weigh every carriage or count passengers as they step through the doors. Understanding where those percentages come from helps you tell live sensor readings apart from typical historical busyness.",
+    sections: [
+      {
+        heading: "1. How Trains Measure Passenger Load",
+        paragraphs: [
+          "UK train operators generate crowding percentages primarily through two onboard technologies: air-suspension bogie weighing (which measures the extra downward pressure exerted by passengers inside each carriage) and automated infrared or optical door-frame counters (which tally boardings and alightings at every stop).",
+          "Both methods are normalised against each vehicle class's reference seating and standing capacity to produce a percentage. A reading around 50% generally indicates plenty of seats remaining; once a carriage crosses 80–100%, most seats are occupied and standing passengers begin clustering around vestibules.",
+        ],
+      },
+      {
+        heading: "2. Per-Carriage vs Whole-Train Operators",
+        paragraphs: [
+          "Not every Great Britain train operator publishes live crowding through National Rail Darwin—and those that do report at different levels of granularity. Operators including Elizabeth line, Thameslink, Southern, Great Northern, Gatwick Express, GWR, Southeastern, West Midlands Railway, London Northwestern Railway, Chiltern Railways, and London Overground supply live loading feeds.",
+          "Where per-carriage sensor data is published, raily.co.uk shows each individual coach fill so you can walk straight to the quietest section of the platform. Where only a whole-train average is available, a uniform silhouette fill indicates the overall load across the train without inventing per-coach splits.",
+        ],
+      },
+      {
+        heading: "3. Live Telemetry vs Historical Baselines",
+        paragraphs: [
+          "Live readings are only available for trains actively running right now. For upcoming departures, completed runs, and route planning, raily.co.uk pairs Rail Data Marketplace historical passenger loading datasets (including Elizabeth line Class 345 and South Western Railway), TfL NUMBAT 15-minute station flows, and our rolling 90-day observed rollups.",
+          "To prevent confusion, live sensor readings are always highlighted in green / solid live capacity fills, while typical historical baselines and past observed trains appear in muted monochrome or diagonally striped fills. Routes without live or historical loading feeds are never fabricated.",
+        ],
+      },
+      {
+        heading: "4. Why Short-Formations Spike Crowding",
+        paragraphs: [
+          "A train running with 5 carriages instead of its scheduled 10 doesn't carry half the passengers—it forces the same peak commuter wave into half the floor space. Checking carriage count alongside percentage load helps spot short-formed workings before you step onto the platform.",
+        ],
+      },
+    ],
+    relatedLinks: [
+      {
+        href: "/crowding",
+        label: "Live Crowding Hub",
+        description: "Inspect active per-carriage trains and operator sensor coverage right now.",
+      },
+      {
+        href: "/stats",
+        label: "Network Crowding Statistics",
+        description: "Compare crowding across operators, days of the week, and peak hours.",
+      },
+      {
+        href: "/about",
+        label: "Methodology & Sources",
+        description: "Read how raily.co.uk validates Darwin, Consist, RDM, and TfL NUMBAT feeds.",
+      },
+    ],
+  },
+  {
+    slug: "quieter-commute-crowding-patterns",
+    title: "Finding a Quieter Carriage & Avoiding Peak Crush Hours",
+    description:
+      "Practical patterns for beating crowded UK commuter trains: platform pinch points, midweek hybrid-work peaks, and shifting your departure by 10–15 minutes.",
+    category: "Commuter Tips",
+    readingTime: "5 min read",
+    publishedAt: "2026-12-23",
+    updatedAt: "2026-12-23",
+    intro:
+      "Even on the busiest Great Britain commuter lines, crowding is rarely spread evenly along the platform or across the morning peak. Small changes—moving two carriage lengths forward or catching the train ten minutes earlier—often make the difference between standing in a vestibule and getting a seat.",
+    sections: [
+      {
+        heading: "1. Walk Away From the Concourse & Escalator Pinch Points",
+        paragraphs: [
+          "Passengers naturally board whichever carriage lines up with the station entrance, footbridge, or terminus buffer stops. On outbound evening departures from major London termini, the rear coaches closest to the ticket gates frequently hit standing room only while the front coaches leave with empty seats.",
+          "Using per-carriage silhouettes on corridor and live train pages shows which exact coaches consistently run lighter for your boarding station—pay attention to coach numbering order rather than guessing front versus back.",
+        ],
+      },
+      {
+        heading: "2. The Tuesday–Thursday Hybrid Peak",
+        paragraphs: [
+          "Post-pandemic commuting concentrates office attendance midweek. Across most commuter networks, Tuesday, Wednesday, and Thursday mornings and evenings now record noticeably higher peak loads than Monday or Friday. If your schedule has flexibility, checking the day-of-week breakdown on a corridor's Route History tab quickly highlights how much quieter Mondays and Fridays are.",
+        ],
+      },
+      {
+        heading: "3. Shifting Your Departure by 10–15 Minutes",
+        paragraphs: [
+          "Peak demand spikes sharply rather than sitting flat across a two-hour window. One fast service arriving just before 09:00 can be near capacity while the stopping or slightly earlier service twelve minutes away runs much lighter.",
+          "Use the clickable timeline bar chart on any corridor page to compare adjacent departures side by side—each slot shows typical baseline capacity alongside live load when a train is running.",
+        ],
+      },
+    ],
+    relatedLinks: [
+      {
+        href: "/crowding",
+        label: "Browse Commuter Corridors",
+        description: "Check live carriage fills and adjacent departure slots.",
+      },
+      {
+        href: "/stats",
+        label: "Hybrid-Work Demand Curves",
+        description: "Explore busiest trains right now and weekday vs hour patterns.",
+      },
+      {
+        href: "/guides/uk-train-carriage-crowding-guide",
+        label: "How Crowding Data Works",
+        description: "Understand bogie load weighing, counters, and baseline fills.",
+      },
+    ],
+  },
+  {
     slug: "delay-repay-complete-guide",
     title: "Complete Guide to UK Rail Delay Repay & Train Refunds",
     description:
@@ -279,12 +388,17 @@ export const RAIL_GUIDES: RailGuide[] = [
     ],
     relatedLinks: [
       {
+        href: "/crowding",
+        label: "Live Train Crowding",
+        description: "Check per-carriage busyness and upcoming departures by corridor.",
+      },
+      {
         href: "/journey",
         label: "Journey & Through-Train Lookup",
         description: "Search all direct and calling trains between any two UK stations.",
       },
       {
-        href: "/stations",
+        href: "/reliability?tab=stations",
         label: "Station Live Boards",
         description: "Browse busiest UK stations and view live departures and arrivals.",
       },
@@ -325,9 +439,14 @@ export const RAIL_GUIDES: RailGuide[] = [
     ],
     relatedLinks: [
       {
-        href: "/operators",
+        href: "/reliability?tab=operators",
         label: "All UK Train Operators",
         description: "Compare every National Rail operator's live punctuality and cancellations.",
+      },
+      {
+        href: "/stats",
+        label: "Network Crowding & Stats",
+        description: "Explore operator crowding coverage and busiest trains right now.",
       },
       {
         href: "/delay-repay",

@@ -21,8 +21,8 @@ export function SiteFooter() {
             <Link href="/crowding" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Crowding
             </Link>
-            <Link href="/stations" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
-              Stations
+            <Link href="/stats" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
+              Stats
             </Link>
             <Link href="/delay-repay" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Delay Repay

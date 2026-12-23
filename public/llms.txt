@@ -8,25 +8,23 @@ URL conventions and caveats: Station `{code}` values use 3-letter National Rail 
 
 - [Homepage](https://raily.co.uk/): Search UK stations and commuter corridors for live and historical train crowding.
 - [Crowding hub](https://raily.co.uk/crowding): Active per-carriage trains and crowding sensor coverage across UK operators.
-- [Journey lookup](https://raily.co.uk/journey): Look up crowding, live departures, and Delay Repay for a specific origin-to-destination trip (supports `?from={code}&to={code}`).
-- [Random ride](https://raily.co.uk/random-ride): Explore a randomly selected UK rail corridor and its crowding profile.
+- [Journey lookup](https://raily.co.uk/journey): Timetable, delay, and Delay Repay lookup for a specific origin-to-destination trip (supports `?from={code}&to={code}`); canonical live crowding pages live at `/crowding/{from}-to-{to}`.
+- [Random ride](https://raily.co.uk/random-ride): Spontaneous Great Britain train route randomiser (direct and multi-leg).
 
 ## Reliability, operators and statistics
 
-- [Reliability](https://raily.co.uk/reliability): Punctuality, delay, and cancellation metrics by train operator and route.
+- [Reliability](https://raily.co.uk/reliability): Punctuality, delay, and cancellation metrics by train operator, route, and station (`?tab=routes|operators|stations|disruptions`).
 - [Statistics](https://raily.co.uk/stats): Network-wide UK rail crowding and reliability statistics.
-- [Stations](https://raily.co.uk/stations): Browse Great Britain National Rail stations.
-- [Operators](https://raily.co.uk/operators): Browse UK train operating companies (TOCs).
 - [Trains & rolling stock](https://raily.co.uk/trains): Browse UK train fleets and rolling stock classes.
 - [Delay Repay](https://raily.co.uk/delay-repay): How Delay Repay compensation works by operator and recently eligible delayed services.
 - [Guides](https://raily.co.uk/guides): Guides to UK rail data, crowding sensors, punctuality metrics, and Delay Repay.
 
 ## URL patterns
 
-- [Corridor crowding](https://raily.co.uk/crowding/{from}-to-{to}): Live and upcoming departures, per-carriage fill percentages, and 15/30-minute origin/destination station crowding.
+- [Corridor crowding](https://raily.co.uk/crowding/{from}-to-{to}): Canonical corridor page with live and upcoming departures, per-carriage fill percentages, and 15/30-minute origin/destination station crowding (plus an in-page timetable & reliability tab).
 - [Corridor crowding history](https://raily.co.uk/crowding/{from}-to-{to}/history): Aggregate historical corridor crowding by 30-minute time slot, day of week, month, and busiest departures.
-- [Station departures & crowding](https://raily.co.uk/station/{code}): Live departures with carriage loading, 15/30-minute station crowding scrubber, and station reliability metrics. Example: https://raily.co.uk/station/PAD
-- [Route reliability](https://raily.co.uk/route/{slug}): Timetable, PPM and 3-minute on-time punctuality, average delay, cancellation rate, and Delay Repay eligibility for a route.
+- [Station departures & crowding](https://raily.co.uk/station/{code}): Live departures with carriage loading, 15/30-minute station crowding scrubber, and lazy-loaded full timetable & reliability stats. Example: https://raily.co.uk/station/PAD
+- [Route reliability](https://raily.co.uk/route/{slug}): Operator-specific timetable, PPM and 3-minute on-time punctuality, average delay, cancellation rate, and Delay Repay eligibility (non-indexed; links to canonical `/crowding/{from}-to-{to}`).
 - [Train service](https://raily.co.uk/train/{id}): Live location, per-carriage crowding, and historical loading trends for one train service.
 - [Operator profile](https://raily.co.uk/operator/{toc}): Punctuality, cancellations, and reliability statistics for one train operating company.
 - [Rolling stock class](https://raily.co.uk/train-class/{slug}): Reliability, carriage/seating capacity, and routes served for one train class.

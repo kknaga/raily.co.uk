@@ -19,28 +19,29 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <article className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:space-y-8 sm:px-6 sm:py-12">
-      <header className="space-y-2 border-b-2 border-[var(--border-strong)] pb-5">
-        <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+    <article className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <header className="space-y-2 border-b border-[var(--border-subtle)] pb-5">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
           Terms of Use &amp; Data Disclaimer
         </h1>
-        <p className="text-sm text-[var(--text-muted)]">
-          Effective date: December 14, 2026
+        <p className="text-xs text-[var(--text-muted)]">
+          Effective date: December 23, 2026
         </p>
       </header>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-semibold">
           1. Informational Purpose Only
         </h2>
         <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
-          raily.co.uk provides public Great Britain rail timetable, live running,
-          punctuality, rolling stock formation, and Delay Repay reference data for
-          general informational purposes. While we apply validation checks
+          raily.co.uk provides public Great Britain live and historical train
+          and carriage crowding, station busyness, timetable, live running,
+          punctuality, rolling stock formation, and Delay Repay reference data
+          for general informational purposes. While we apply validation checks
           (documented on our{" "}
           <Link
             href="/about"
-            className="font-medium text-[var(--rail-blue)] underline underline-offset-4 hover:opacity-80"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-75"
           >
             About &amp; Methodology
           </Link>{" "}
@@ -50,8 +51,8 @@ export default function TermsPage() {
         </p>
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
+        <h2 className="font-serif text-lg font-semibold">
           2. Delay Repay &amp; Compensation Decisions
         </h2>
         <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
@@ -64,8 +65,8 @@ export default function TermsPage() {
         </p>
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
+        <h2 className="font-serif text-lg font-semibold">
           3. No Warranty &amp; Limitation of Liability
         </h2>
         <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
@@ -78,10 +79,8 @@ export default function TermsPage() {
         </p>
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">
-          4. Acceptable Use
-        </h2>
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
+        <h2 className="font-serif text-lg font-semibold">4. Acceptable Use</h2>
         <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
           You may browse, share, and cite statistics from raily.co.uk for
           personal, journalistic, or research purposes with attribution. Automated
@@ -90,8 +89,8 @@ export default function TermsPage() {
         </p>
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
+        <h2 className="font-serif text-lg font-semibold">
           5. Intellectual Property &amp; Open Data Licences
         </h2>
         <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
@@ -103,29 +102,31 @@ export default function TermsPage() {
             href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-80"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-75"
           >
             Open Government Licence v3.0 (OGL3)
           </a>
-          . Original editorial guides, summaries, interface design, and derived
+          . Station crowding flows are powered by TfL Open Data (NUMBAT) and
+          contain OS data &copy; Crown copyright and database rights 2016.
+          Original editorial guides, summaries, interface design, and derived
           analytics are copyright raily.co.uk.
         </p>
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">6. Contact</h2>
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
+        <h2 className="font-serif text-lg font-semibold">6. Contact</h2>
         <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
           Questions about these terms can be directed via our{" "}
           <Link
             href="/contact"
-            className="font-medium text-[var(--rail-blue)] underline underline-offset-4 hover:opacity-80"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-75"
           >
             Contact page
           </Link>{" "}
           or by emailing{" "}
           <a
             href="mailto:contact@raily.co.uk"
-            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-80"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-75"
           >
             contact@raily.co.uk
           </a>

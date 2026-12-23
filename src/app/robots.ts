@@ -150,11 +150,9 @@ export default function robots(): MetadataRoute.Robots {
         allow: [
           "/$",
           "/about$",
-          "/operators$",
-          "/stations$",
+          "/crowding$",
           "/stats$",
           "/reliability$",
-          "/punctuality$",
           "/delay-repay$",
           "/guides$",
         ],

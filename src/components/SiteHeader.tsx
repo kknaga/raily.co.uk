@@ -37,9 +37,9 @@ const NAV_ITEMS: Array<{
     matchPrefixes: ["/stats"],
   },
   {
-    href: "/stations",
+    href: "/reliability?tab=stations",
     label: "Stations",
-    matchPrefixes: ["/stations", "/station/"],
+    matchPrefixes: ["/station/"],
   },
   {
     href: "/delay-repay",

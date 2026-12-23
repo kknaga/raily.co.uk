@@ -4,7 +4,7 @@ import { buildSocialMetadata } from "@/lib/seo";
 
 const ABOUT_TITLE = "About raily.co.uk, Methodology & Open Data Licences";
 const ABOUT_DESCRIPTION =
-  "Who runs raily.co.uk and why, data sources, validation rules, punctuality and cancellation definitions, Delay Repay thresholds, and open data licences.";
+  "Who runs raily.co.uk and why: live and historical UK train and carriage crowding, TfL NUMBAT station busyness, punctuality definitions, Delay Repay thresholds, and open data licences.";
 
 export const metadata: Metadata = {
   title: ABOUT_TITLE,
@@ -19,42 +19,44 @@ export const metadata: Metadata = {
 
 export default function AboutPage() {
   return (
-    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="space-y-3 border-b-2 border-[var(--border-strong)] pb-5">
-        <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <div className="space-y-2 border-b border-[var(--border-subtle)] pb-5">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
           About raily.co.uk &amp; Methodology
         </h1>
-        <p className="max-w-[68ch] text-base leading-relaxed text-[var(--text-muted)]">
-          raily.co.uk publishes public Great Britain rail performance statistics
-          from official real-time industry feeds. Fares and ticket pricing are
-          not included.
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
+          raily.co.uk publishes live and historical Great Britain train and
+          per-carriage crowding, station busyness, and rail reliability
+          statistics from official industry and open data feeds. Fares and
+          ticket pricing are not included.
         </p>
       </div>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">About raily.co.uk</h2>
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-semibold">About raily.co.uk</h2>
         <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
-          raily.co.uk is an independent UK rail analytics and passenger
-          reference project. Official quarterly industry reports are published
-          months after the fact and aggregate away individual routes, train
-          classes, and daily disruption patterns. We built raily.co.uk so
-          commuters, occasional passengers, and rail enthusiasts can inspect
-          verified live arrival times, 30-day route reliability, rolling stock
-          formations, and Delay Repay eligibility in one fast, transparent place.
+          raily.co.uk is an independent UK rail crowding and passenger reference
+          project. Commuters often only find out which carriage is packed once a
+          train pulls into the platform, and official quarterly industry reports
+          aggregate away individual routes, departure slots, and train classes.
+          We built raily.co.uk so passengers can check live carriage crowding,
+          compare against typical historical busyness, and inspect verified
+          arrival times, reliability, rolling stock formations, and Delay Repay
+          eligibility in one quiet, fast place.
         </p>
         <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
-          New to UK rail metrics? Read our{" "}
+          New to UK rail crowding or reliability metrics? Read our{" "}
           <Link
             href="/guides"
-            className="font-medium text-[var(--rail-blue)] underline underline-offset-4 hover:opacity-80"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-75"
           >
             UK Rail Guides
           </Link>{" "}
-          for plain-English explanations of PPM, delay reason codes, and Delay
-          Repay rules, or reach out via our{" "}
+          for plain-English explanations of carriage load sensors, PPM, delay
+          reason codes, and Delay Repay rules, or reach out via our{" "}
           <Link
             href="/contact"
-            className="font-medium text-[var(--rail-blue)] underline underline-offset-4 hover:opacity-80"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-4 hover:opacity-75"
           >
             Contact page
           </Link>
@@ -62,8 +64,8 @@ export default function AboutPage() {
         </p>
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">1. Official Data Sources</h2>
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
+        <h2 className="font-serif text-lg font-semibold">1. Official Data Sources</h2>
         <ul className="max-w-[68ch] list-disc space-y-2 pl-5 text-sm leading-relaxed text-[var(--text-muted)]">
           <li>
             <strong className="text-[var(--text-primary)]">
@@ -71,7 +73,7 @@ export default function AboutPage() {
             </strong>{" "}
             Passenger timetables, calling points, actual arrival and departure
             times, cancellations, industry delay/cancellation reason codes, and
-            carriage loading where supplied by operators.
+            live carriage loading where supplied by operators.
           </li>
           <li>
             <strong className="text-[var(--text-primary)]">
@@ -81,14 +83,29 @@ export default function AboutPage() {
             carriage counts, seating capacities, train lengths, maximum speeds,
             and logged vehicle defects.
           </li>
+          <li>
+            <strong className="text-[var(--text-primary)]">
+              Rail Data Marketplace Historical Passenger Loading Datasets:
+            </strong>{" "}
+            Operator-supplied historical carriage and whole-train passenger load
+            datasets (including Elizabeth line Class 345 and South Western
+            Railway) used to build calendar-aware typical crowding baselines.
+          </li>
+          <li>
+            <strong className="text-[var(--text-primary)]">
+              Transport for London (TfL) NUMBAT Station Crowding Data:
+            </strong>{" "}
+            Station entry/exit and 15-minute busyness flows across TfL-served
+            stations, combined with raily&apos;s rolling station profiles.
+          </li>
         </ul>
       </section>
 
       <section
         id="methodology"
-        className="scroll-mt-20 space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7"
+        className="scroll-mt-20 space-y-3 border-t border-[var(--border-subtle)] pt-6"
       >
-        <h2 className="font-serif text-xl font-semibold">
+        <h2 className="font-serif text-lg font-semibold">
           2. Data Quality &amp; Record Validation
         </h2>
         <ul className="max-w-[68ch] list-disc space-y-2 pl-5 text-sm leading-relaxed text-[var(--text-muted)]">
@@ -153,11 +170,39 @@ export default function AboutPage() {
         </ul>
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
+        <h2 className="font-serif text-lg font-semibold">
           3. Metric Definitions &amp; Comparison with ORR
         </h2>
-        <dl className="max-w-[68ch] space-y-3.5 text-sm text-[var(--text-muted)]">
+        <dl className="max-w-[68ch] space-y-4 text-sm text-[var(--text-muted)]">
+          <div>
+            <dt className="font-semibold text-[var(--text-primary)]">
+              Live Passenger Loading %
+            </dt>
+            <dd>
+              Displayed verbatim when operators supply live carriage or
+              whole-train loading telemetry (such as Elizabeth line, Thameslink,
+              Southern, Great Northern, Gatwick Express, GWR, Southeastern,
+              WMR/LNR, Chiltern Railways, and London Overground). Active live
+              readings are rendered in green / solid live capacity fills so they
+              stand apart from typical baselines.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-[var(--text-primary)]">
+              Historical &amp; Typical Crowding Baselines
+            </dt>
+            <dd>
+              Built from calendar-aware profiles combining Rail Data Marketplace
+              historical passenger loading datasets (including Elizabeth line
+              Class 345 and South Western Railway), TfL NUMBAT station flows,
+              and raily&apos;s rolling 90-day observed loading rollups. Typical
+              and past observed bars use muted monochrome or diagonally striped
+              fills so live sensor readings are never confused with historical
+              patterns. Routes and operators without live or historical loading
+              data are never fabricated.
+            </dd>
+          </div>
           <div>
             <dt className="font-semibold text-[var(--text-primary)]">
               Public Performance Measure (PPM)
@@ -254,47 +299,44 @@ export default function AboutPage() {
           </div>
           <div>
             <dt className="font-semibold text-[var(--text-primary)]">
-              Live Passenger Loading %
-            </dt>
-            <dd>
-              Displayed verbatim when operators supply live carriage loading
-              figures (such as Elizabeth line, Thameslink, Southern, Great
-              Northern, Gatwick Express, GWR, Southeastern, WMR/LNR,
-              Chiltern Railways, and London Overground).
-              Historic typical-loading averages are ignored, and operators that
-              do not publish live loading data are never estimated.
-            </dd>
-          </div>
-          <div>
-            <dt className="font-semibold text-[var(--text-primary)]">
               Data Retention
             </dt>
             <dd>
-              Detailed per-stop timings and train formation records are retained
-              for 90 days; daily route, operator, station, fleet, and
-              service-run summaries are retained longer term.
+              Detailed per-stop timings, observed loading readings, and train
+              formation records are retained for 90 days; daily route, operator,
+              station, fleet, and service-run summaries are retained longer
+              term.
             </dd>
           </div>
         </dl>
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
-        <h2 className="font-serif text-xl font-semibold">4. Open Data Attribution</h2>
-        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
-          Contains Network Rail Passenger Train Allocation and Consist data
-          licensed under the{" "}
-          <a
-            href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline underline-offset-2 hover:text-[var(--text-primary)]"
-          >
-            Open Government Licence v3.0 (OGL3)
-          </a>
-          . Powered by National Rail Enquiries — real-time train running,
-          schedule, and loading information is sourced from National Rail Darwin
-          (Rail Delivery Group) via the Rail Data Marketplace.
-        </p>
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
+        <h2 className="font-serif text-lg font-semibold">4. Open Data Attribution</h2>
+        <div className="max-w-[68ch] space-y-2 text-sm leading-relaxed text-[var(--text-muted)]">
+          <p>
+            Contains Network Rail Passenger Train Allocation and Consist data
+            licensed under the{" "}
+            <a
+              href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[var(--text-primary)] underline underline-offset-4 hover:opacity-75"
+            >
+              Open Government Licence v3.0 (OGL3)
+            </a>
+            .
+          </p>
+          <p>
+            Powered by National Rail Enquiries — real-time train running,
+            schedule, and loading information is sourced from National Rail
+            Darwin (Rail Delivery Group) via the Rail Data Marketplace.
+          </p>
+          <p>
+            Powered by TfL Open Data; contains OS data &copy; Crown copyright
+            and database rights 2016 (TfL NUMBAT station crowding flows).
+          </p>
+        </div>
       </section>
     </div>
   );
