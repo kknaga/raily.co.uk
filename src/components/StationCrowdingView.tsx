@@ -41,6 +41,7 @@ export function StationCrowdingView({
     data: StationLiveCrowdingResult;
   } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const refreshAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -61,6 +62,7 @@ export function StationCrowdingView({
     const ac = new AbortController();
     refreshAbortRef.current = ac;
     setRefreshing(true);
+    setRefreshError(null);
     try {
       const sp = new URLSearchParams({
         from: activeLive.station.code,
@@ -72,12 +74,17 @@ export function StationCrowdingView({
         cache: "no-store",
         signal: ac.signal,
       });
-      if (res.ok && !ac.signal.aborted) {
+      if (ac.signal.aborted) return;
+      if (res.ok) {
         const json = (await res.json()) as StationLiveCrowdingResult;
         setRefreshed({ code: stationLive.station.code, data: json });
+      } else {
+        setRefreshError("Couldn't refresh departures.");
       }
-    } catch {
-      // Ignore abort or transient network errors
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && !ac.signal.aborted) {
+        setRefreshError("Couldn't refresh departures.");
+      }
     } finally {
       if (refreshAbortRef.current === ac) {
         refreshAbortRef.current = null;
@@ -132,7 +139,19 @@ export function StationCrowdingView({
     <div className="space-y-8">
       {/* 4 Station-Only Headline Cards */}
       {services.length === 0 ? (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {refreshError ? (
+            <span role="status" className="text-xs text-[var(--text-muted)]">
+              {refreshError}{" "}
+              <button
+                type="button"
+                onClick={() => void handleRefresh()}
+                className="cursor-pointer font-medium text-[var(--text-primary)] underline underline-offset-2"
+              >
+                Retry
+              </button>
+            </span>
+          ) : null}
           <LiveRefreshButton
             refreshing={refreshing}
             onRefresh={handleRefresh}
@@ -266,6 +285,22 @@ export function StationCrowdingView({
               />
             </div>
           </div>
+
+          {refreshError ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]"
+            >
+              <span>{refreshError}</span>
+              <button
+                type="button"
+                onClick={() => void handleRefresh()}
+                className="cursor-pointer font-medium text-[var(--text-primary)] underline underline-offset-2"
+              >
+                Retry
+              </button>
+            </div>
+          ) : null}
 
           <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
             {services.slice(0, 10).map((svc) => {

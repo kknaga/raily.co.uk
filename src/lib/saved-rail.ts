@@ -87,6 +87,8 @@ const STORAGE_KEY_V1 = "raily:saved:v1";
 const VISITS_STORAGE_KEY = "raily:visits:v1";
 export const TRIPS_STORAGE_KEY = "raily:saved-trips:v1";
 export const SELECTED_CORRIDOR_STORAGE_KEY = "raily:selected-corridor:v1";
+export const SELECTED_CORRIDOR_SLOTS_STORAGE_KEY =
+  "raily:selected-corridor-slots:v1";
 const MAX_ITEMS = 8;
 const MAX_VISITS = 24;
 const MAX_VISITED_JOURNEYS = 12;
@@ -98,6 +100,7 @@ export const COMMUTE_COOKIE_NAME = "raily_commute";
 export const FRECENCY_COOKIE_NAME = "raily_frecency";
 export const TRIPS_COOKIE_NAME = "raily_trips";
 export const SELECTED_CORRIDOR_COOKIE_NAME = "raily_selected_corridor";
+export const SELECTED_CORRIDOR_SLOTS_COOKIE_NAME = "raily_corridor_slots";
 export const SAVED_CHANGE_EVENT = "raily:saved-change";
 export const FRECENCY_HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
 export const VISIT_COOLDOWN_MS = 15 * 60 * 1000;
@@ -733,10 +736,85 @@ export function normalizeCorridorKey(
   return `${fromCode.toUpperCase()}:${toCode.toUpperCase()}`;
 }
 
+export type UkTimeSlot = 0 | 1 | 2 | 3;
+
+export interface SelectedCorridorPref {
+  key: string;
+  reversed: boolean;
+}
+
+export type SelectedCorridorSlotMap = Partial<
+  Record<UkTimeSlot, SelectedCorridorPref>
+>;
+
 export function parseSelectedCorridorCookie(
   raw: string | undefined | null,
 ): string | null {
   return normalizeCorridorKey(raw);
+}
+
+export function parseSelectedCorridorSlots(
+  raw: string | undefined | null,
+): SelectedCorridorSlotMap {
+  if (!raw) return {};
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const out: SelectedCorridorSlotMap = {};
+  for (const chunk of decoded.split(",")) {
+    const trimmed = chunk.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf("=");
+    if (eqIdx <= 0) continue;
+    const slotNum = Number.parseInt(trimmed.slice(0, eqIdx).trim(), 10);
+    if (slotNum !== 0 && slotNum !== 1 && slotNum !== 2 && slotNum !== 3) {
+      continue;
+    }
+    const val = trimmed.slice(eqIdx + 1).trim();
+    const parts = val.split(":");
+    if (parts.length !== 2 && parts.length !== 3) continue;
+    const reversed = parts.length === 3 && parts[2].trim().toLowerCase() === "r";
+    if (parts.length === 3 && !reversed) continue;
+    const key = normalizeCorridorKey(`${parts[0]}:${parts[1]}`);
+    if (!key) continue;
+    out[slotNum as UkTimeSlot] = { key, reversed };
+  }
+  return out;
+}
+
+export function serializeSelectedCorridorSlots(
+  slots: SelectedCorridorSlotMap,
+): string {
+  const parts: string[] = [];
+  for (const slot of [0, 1, 2, 3] as const) {
+    const entry = slots[slot];
+    if (!entry) continue;
+    const norm = normalizeCorridorKey(entry.key);
+    if (!norm) continue;
+    parts.push(`${slot}=${norm}${entry.reversed ? ":r" : ""}`);
+  }
+  return parts.join(",");
+}
+
+export function resolveSelectedCorridorPrefForSlot(
+  slots: SelectedCorridorSlotMap,
+  legacyKey: string | null | undefined,
+  nowMs = Date.now(),
+): SelectedCorridorPref | null {
+  const hasAnySlot =
+    slots[0] !== undefined ||
+    slots[1] !== undefined ||
+    slots[2] !== undefined ||
+    slots[3] !== undefined;
+  if (hasAnySlot) {
+    const slot = getUkTimeSlot(nowMs);
+    return slots[slot] ?? null;
+  }
+  const norm = normalizeCorridorKey(legacyKey);
+  return norm ? { key: norm, reversed: false } : null;
 }
 
 export function resolveSelectedHomeCorridor<T extends { key: string }>(
@@ -771,6 +849,8 @@ function readCookieValue(name: string): string | null {
 }
 
 let memorySelectedCorridorKey: string | null | undefined = undefined;
+let memorySelectedCorridorSlots: SelectedCorridorSlotMap | undefined =
+  undefined;
 
 export function readSelectedHomeCorridor(): string | null {
   if (typeof window === "undefined") return null;
@@ -790,6 +870,24 @@ export function readSelectedHomeCorridor(): string | null {
   );
 }
 
+export function readSelectedHomeCorridorSlots(): SelectedCorridorSlotMap {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(SELECTED_CORRIDOR_SLOTS_STORAGE_KEY);
+    if (raw !== null) {
+      return parseSelectedCorridorSlots(raw);
+    }
+  } catch {
+    // Fall through to in-memory / cookie fallback
+  }
+  if (memorySelectedCorridorSlots !== undefined) {
+    return memorySelectedCorridorSlots;
+  }
+  return parseSelectedCorridorSlots(
+    readCookieValue(SELECTED_CORRIDOR_SLOTS_COOKIE_NAME),
+  );
+}
+
 export function syncSelectedCorridorCookie(keyOverride?: string | null): void {
   if (typeof document === "undefined") return;
   try {
@@ -801,6 +899,23 @@ export function syncSelectedCorridorCookie(keyOverride?: string | null): void {
       document.cookie = `${SELECTED_CORRIDOR_COOKIE_NAME}=${encodeURIComponent(norm)}; path=/; max-age=31536000; SameSite=Lax`;
     } else {
       document.cookie = `${SELECTED_CORRIDOR_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+    }
+  } catch {
+    // Ignore cookie errors in restricted contexts
+  }
+}
+
+export function syncSelectedCorridorSlotsCookie(
+  slotsOverride?: SelectedCorridorSlotMap,
+): void {
+  if (typeof document === "undefined") return;
+  try {
+    const slots = slotsOverride ?? readSelectedHomeCorridorSlots();
+    const serialized = serializeSelectedCorridorSlots(slots);
+    if (serialized) {
+      document.cookie = `${SELECTED_CORRIDOR_SLOTS_COOKIE_NAME}=${encodeURIComponent(serialized)}; path=/; max-age=31536000; SameSite=Lax`;
+    } else {
+      document.cookie = `${SELECTED_CORRIDOR_SLOTS_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
     }
   } catch {
     // Ignore cookie errors in restricted contexts
@@ -825,9 +940,55 @@ function persistSelectedHomeCorridorValue(key: string | null): string | null {
   return norm;
 }
 
+function persistSelectedHomeCorridorSlotsValue(
+  slots: SelectedCorridorSlotMap,
+): SelectedCorridorSlotMap {
+  const serialized = serializeSelectedCorridorSlots(slots);
+  const normalized = parseSelectedCorridorSlots(serialized);
+  memorySelectedCorridorSlots = normalized;
+  if (typeof window !== "undefined") {
+    try {
+      if (serialized) {
+        window.localStorage.setItem(
+          SELECTED_CORRIDOR_SLOTS_STORAGE_KEY,
+          serialized,
+        );
+      } else {
+        window.localStorage.removeItem(SELECTED_CORRIDOR_SLOTS_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  syncSelectedCorridorSlotsCookie(normalized);
+  return normalized;
+}
+
 export function writeSelectedHomeCorridor(key: string | null): void {
   if (typeof window === "undefined") return;
   persistSelectedHomeCorridorValue(key);
+  if (key === null) {
+    persistSelectedHomeCorridorSlotsValue({});
+  }
+  window.dispatchEvent(new Event(SAVED_CHANGE_EVENT));
+}
+
+export function writeSelectedHomeCorridorForSlot(
+  key: string | null,
+  options?: { reversed?: boolean; nowMs?: number },
+): void {
+  if (typeof window === "undefined") return;
+  const slot = getUkTimeSlot(options?.nowMs ?? Date.now());
+  const current = { ...readSelectedHomeCorridorSlots() };
+  const norm = normalizeCorridorKey(key);
+  if (norm) {
+    current[slot] = { key: norm, reversed: Boolean(options?.reversed) };
+  } else {
+    delete current[slot];
+  }
+  persistSelectedHomeCorridorSlotsValue(current);
+  // Clear legacy global key so slot-based selection governs without cross-slot bleed
+  persistSelectedHomeCorridorValue(null);
   window.dispatchEvent(new Event(SAVED_CHANGE_EVENT));
 }
 
@@ -838,7 +999,14 @@ function clearSelectedCorridorIfMissing(
   trips: SavedTrip[],
 ): void {
   const norm = normalizeCorridorKey(candidateKey);
-  if (!norm || readSelectedHomeCorridor() !== norm) return;
+  if (!norm) return;
+  const currentLegacy = readSelectedHomeCorridor();
+  const currentSlots = readSelectedHomeCorridorSlots();
+  const matchesSlot = ([0, 1, 2, 3] as const).some(
+    (s) => currentSlots[s]?.key === norm,
+  );
+  if (currentLegacy !== norm && !matchesSlot) return;
+
   const stillPresent = rankHomeCorridors({
     saved,
     savedTrips: trips,
@@ -846,7 +1014,18 @@ function clearSelectedCorridorIfMissing(
     maxCorridors: 6,
   }).some((c) => c.key === norm);
   if (!stillPresent) {
-    persistSelectedHomeCorridorValue(null);
+    if (currentLegacy === norm) {
+      persistSelectedHomeCorridorValue(null);
+    }
+    if (matchesSlot) {
+      const nextSlots: SelectedCorridorSlotMap = {};
+      for (const s of [0, 1, 2, 3] as const) {
+        if (currentSlots[s] && currentSlots[s]!.key !== norm) {
+          nextSlots[s] = currentSlots[s];
+        }
+      }
+      persistSelectedHomeCorridorSlotsValue(nextSlots);
+    }
   }
 }
 
@@ -858,6 +1037,7 @@ export function syncHomeCookies(
   if (typeof document === "undefined") return;
   try {
     syncSelectedCorridorCookie();
+    syncSelectedCorridorSlotsCookie();
 
     const saved = savedOverride ?? readSavedRailItems();
     const visited = visitedOverride ?? readVisitedRailItems();
@@ -1101,7 +1281,18 @@ export function saveAndSetDefaultJourney(journey: Omit<SavedJourneyItem, "kind">
     .map((item) =>
       item.kind === "journey" ? { ...item, isDefault: false } : item,
     );
-  persistSelectedHomeCorridorValue(`${journey.fromCode}:${journey.toCode}`);
+  const pairKey = `${journey.fromCode}:${journey.toCode}`;
+  persistSelectedHomeCorridorValue(pairKey);
+  const existingSlots = readSelectedHomeCorridorSlots();
+  if (Object.keys(existingSlots).length > 0) {
+    const norm = normalizeCorridorKey(pairKey);
+    if (norm) {
+      persistSelectedHomeCorridorSlotsValue({
+        ...existingSlots,
+        [getUkTimeSlot()]: { key: norm, reversed: false },
+      });
+    }
+  }
   writeSavedRailItems([target, ...others]);
 }
 
@@ -1361,7 +1552,10 @@ export interface SavedStateSnapshot {
   saved: SavedRailItem[];
   visited: VisitedRailEntry[];
   selectedCorridorKey: string | null;
+  selectedCorridorSlots: SelectedCorridorSlotMap;
 }
+
+const EMPTY_CORRIDOR_SLOTS: SelectedCorridorSlotMap = Object.freeze({});
 
 const SERVER_SAVED_STATE_SNAPSHOT: SavedStateSnapshot = Object.freeze({
   mounted: false,
@@ -1369,6 +1563,7 @@ const SERVER_SAVED_STATE_SNAPSHOT: SavedStateSnapshot = Object.freeze({
   saved: [],
   visited: [],
   selectedCorridorKey: null,
+  selectedCorridorSlots: EMPTY_CORRIDOR_SLOTS,
 });
 
 let cachedStateRaw = "";
@@ -1391,6 +1586,7 @@ export function getClientSavedStateSnapshot(): SavedStateSnapshot {
   let savedV1Raw = "";
   let visitedRaw = "";
   let selectedRaw = "";
+  let selectedSlotsRaw = "";
   let storageFailed = false;
   try {
     tripsRaw = window.localStorage.getItem(TRIPS_STORAGE_KEY) ?? "";
@@ -1399,13 +1595,17 @@ export function getClientSavedStateSnapshot(): SavedStateSnapshot {
     visitedRaw = window.localStorage.getItem(VISITS_STORAGE_KEY) ?? "";
     selectedRaw =
       window.localStorage.getItem(SELECTED_CORRIDOR_STORAGE_KEY) ?? "";
+    selectedSlotsRaw =
+      window.localStorage.getItem(SELECTED_CORRIDOR_SLOTS_STORAGE_KEY) ?? "";
   } catch {
     storageFailed = true;
   }
   const selectedCorridorKey = readSelectedHomeCorridor();
+  const selectedCorridorSlots = readSelectedHomeCorridorSlots();
+  const normalizedSlotsRaw = serializeSelectedCorridorSlots(selectedCorridorSlots);
   const combinedRaw = storageFailed
-    ? `__err__\0${selectedCorridorKey ?? ""}`
-    : `${tripsRaw}\0${savedV2Raw}\0${savedV1Raw}\0${visitedRaw}\0${selectedRaw}\0${selectedCorridorKey ?? ""}`;
+    ? `__err__\0${selectedCorridorKey ?? ""}\0${normalizedSlotsRaw}`
+    : `${tripsRaw}\0${savedV2Raw}\0${savedV1Raw}\0${visitedRaw}\0${selectedRaw}\0${selectedSlotsRaw}\0${selectedCorridorKey ?? ""}\0${normalizedSlotsRaw}`;
   if (combinedRaw !== cachedStateRaw || !cachedStateSnapshot.mounted) {
     cachedStateRaw = combinedRaw;
     cachedStateSnapshot = storageFailed
@@ -1415,6 +1615,7 @@ export function getClientSavedStateSnapshot(): SavedStateSnapshot {
           saved: cachedStateSnapshot.saved,
           visited: cachedStateSnapshot.visited,
           selectedCorridorKey,
+          selectedCorridorSlots,
         }
       : {
           mounted: true,
@@ -1422,6 +1623,7 @@ export function getClientSavedStateSnapshot(): SavedStateSnapshot {
           saved: readSavedRailItems(),
           visited: readVisitedRailItems(),
           selectedCorridorKey,
+          selectedCorridorSlots,
         };
   }
   return cachedStateSnapshot;

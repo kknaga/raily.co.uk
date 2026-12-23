@@ -12,7 +12,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { ChevronDown, Pin } from "lucide-react";
-import { addCalendarDays } from "@/lib/rail/operators";
+import { addCalendarDays, getTodayUkDateStr } from "@/lib/rail/operators";
 import type {
   CorridorLiveTripsResult,
   LiveTripSnapshot,
@@ -64,6 +64,17 @@ import { CorridorPeakSummary } from "./CorridorPeakSummary";
 import { useLiveStream } from "./useLiveStream";
 
 const subscribeHydrated = () => () => {};
+
+const UK_HM_FMT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function getUkNowTimeHm(now: Date = new Date()): string {
+  return UK_HM_FMT.format(now).replace(/^24:/, "00:");
+}
 
 function computeInitialTargetMs(
   corridor: CorridorLiveTripsResult,
@@ -289,6 +300,10 @@ export function CorridorLivePicker({
 
   const [loading, setLoading] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState<{
+    message: string;
+    retry: () => void;
+  } | null>(null);
   const [manualFreshness, setManualFreshness] = useState<{
     scopeKey: string;
     checkedAtMs: number;
@@ -306,6 +321,25 @@ export function CorridorLivePicker({
     return Number.isFinite(parsed) ? parsed : undefined;
   }, [initialCorridor.nowIso]);
   const [mountTimeMs] = useState(() => initialCorridorNowMs ?? Date.now());
+  const [liveClockMs, setLiveClockMs] = useState(
+    () => initialCorridorNowMs ?? Date.now(),
+  );
+
+  useEffect(() => {
+    const updateClock = () => {
+      if (document.visibilityState === "visible") {
+        setLiveClockMs(Date.now());
+      }
+    };
+    const timer = window.setInterval(updateClock, 60_000);
+    document.addEventListener("visibilitychange", updateClock);
+    window.addEventListener("pageshow", updateClock);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", updateClock);
+      window.removeEventListener("pageshow", updateClock);
+    };
+  }, []);
   const [fetchedPinnedBundle, setFetchedPinnedBundle] = useState<{
     key: string;
     trips: LiveTripSnapshot[];
@@ -753,13 +787,19 @@ export function CorridorLivePicker({
   const anyPolling = !anyConnected && (polling || pinnedPolling);
   const anyPaused = !anyConnected && !anyPolling && (paused || pinnedPaused);
   const anyRefreshing = refreshing || pinnedRefreshing || manualRefreshing;
-  const nowMs = Math.max(corridorNowMs, pinnedNowMs);
+  const nowMs = Math.max(corridorNowMs, pinnedNowMs, liveClockMs);
 
   const isNowWindowActive =
     isNowMode &&
     (effectiveWindowStartMs != null && effectiveWindowEndMs != null
       ? isTimeWithinWindow(nowMs, effectiveWindowStartMs, effectiveWindowEndMs)
       : activeCorridor.date === activeCorridor.todayUk);
+
+  const isNowAgedOut =
+    isNowMode &&
+    (effectiveWindowEndMs != null
+      ? nowMs > effectiveWindowEndMs
+      : getTodayUkDateStr(new Date(nowMs)) !== activeCorridor.date);
 
   const isStreamInRange =
     isNowMode &&
@@ -1083,6 +1123,7 @@ export function CorridorLivePicker({
     setLoadingLater(false);
     setLaterEmptyNote(null);
     setLaterAutoPaused(false);
+    setFetchError(null);
     setLoading(true);
     try {
       const sp = new URLSearchParams({
@@ -1096,7 +1137,8 @@ export function CorridorLivePicker({
       const res = await fetch(`/api/live/corridor?${sp.toString()}`, {
         signal: ac.signal,
       });
-      if (res.ok && seq === reqSeqRef.current) {
+      if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+      if (res.ok) {
         const json = (await res.json()) as CorridorLiveTripsResult;
         const nextBars = buildCorridorTimeBars(json.trips);
         const autoSelected =
@@ -1153,9 +1195,19 @@ export function CorridorLivePicker({
             url.pathname + url.search + url.hash,
           );
         }
+      } else {
+        setFetchError({
+          message: "Couldn't load that time window.",
+          retry: () => void handleBlockChange(next),
+        });
       }
-    } catch {
-      // Ignore aborted/transient network errors
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
+        setFetchError({
+          message: "Couldn't load that time window.",
+          retry: () => void handleBlockChange(next),
+        });
+      }
     } finally {
       if (seq === reqSeqRef.current) {
         setLoading(false);
@@ -1169,6 +1221,7 @@ export function CorridorLivePicker({
     fetchAbortRef.current?.abort();
     const ac = new AbortController();
     fetchAbortRef.current = ac;
+    setFetchError(null);
     setManualRefreshing(true);
     try {
       const sp = new URLSearchParams({
@@ -1184,66 +1237,72 @@ export function CorridorLivePicker({
         cache: "no-store",
         signal: ac.signal,
       }).then(async (res) => {
-        if (res.ok && !ac.signal.aborted && seq === reqSeqRef.current) {
-          const json = (await res.json()) as CorridorLiveTripsResult;
-          if (ac.signal.aborted || seq !== reqSeqRef.current) return;
-          const refreshedAt = Date.now();
-          const dataChanged = json.hash !== corridor.hash;
-          updateView((cur) => {
-            const curStartMs = cur.corridor.windowStartIso
-              ? Date.parse(cur.corridor.windowStartIso)
-              : null;
-            const curEndMs = cur.corridor.windowEndIso
-              ? Date.parse(cur.corridor.windowEndIso)
-              : null;
-            const patchedCorridorTrips = patchCorridorTripsInPlace(
-              cur.corridor.trips,
-              json.trips,
-              curStartMs,
-              curEndMs,
-            );
-            const patchedEarlier = patchCorridorTripsInPlace(
-              cur.extraEarlierTrips,
-              json.trips,
-            );
-            const patchedLater = patchCorridorTripsInPlace(
-              cur.extraLaterTrips,
-              json.trips,
-            );
-            const allRefreshedBars = buildCorridorTimeBars(
-              mergeCorridorTrips(
-                mergeCorridorTrips(patchedCorridorTrips, patchedEarlier),
-                patchedLater,
-              ),
-            );
-            const nextFallback = cur.selectedBarKey
-              ? (allRefreshedBars.find((b) => b.key === cur.selectedBarKey) ??
-                cur.selectedFallbackBar)
-              : null;
-            return {
-              ...cur,
-              corridor: {
-                ...cur.corridor,
-                trips: patchedCorridorTrips,
-                hash: json.hash,
-                nowIso: json.nowIso,
-                dayPeakSummary: json.dayPeakSummary ?? cur.corridor.dayPeakSummary,
-              },
-              extraEarlierTrips: patchedEarlier,
-              extraLaterTrips: patchedLater,
-              selectedFallbackBar: nextFallback,
-            };
+        if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+        if (!res.ok) {
+          setFetchError({
+            message: "Couldn't refresh departures.",
+            retry: () => void handleRefresh(),
           });
-          setManualFreshness((prev) => ({
-            scopeKey: freshnessScopeKey,
-            checkedAtMs: refreshedAt,
-            updatedAtMs: dataChanged
-              ? refreshedAt
-              : prev && prev.scopeKey === freshnessScopeKey
-                ? prev.updatedAtMs
-                : null,
-          }));
+          return;
         }
+        const json = (await res.json()) as CorridorLiveTripsResult;
+        if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+        const refreshedAt = Date.now();
+        const dataChanged = json.hash !== corridor.hash;
+        updateView((cur) => {
+          const curStartMs = cur.corridor.windowStartIso
+            ? Date.parse(cur.corridor.windowStartIso)
+            : null;
+          const curEndMs = cur.corridor.windowEndIso
+            ? Date.parse(cur.corridor.windowEndIso)
+            : null;
+          const patchedCorridorTrips = patchCorridorTripsInPlace(
+            cur.corridor.trips,
+            json.trips,
+            curStartMs,
+            curEndMs,
+          );
+          const patchedEarlier = patchCorridorTripsInPlace(
+            cur.extraEarlierTrips,
+            json.trips,
+          );
+          const patchedLater = patchCorridorTripsInPlace(
+            cur.extraLaterTrips,
+            json.trips,
+          );
+          const allRefreshedBars = buildCorridorTimeBars(
+            mergeCorridorTrips(
+              mergeCorridorTrips(patchedCorridorTrips, patchedEarlier),
+              patchedLater,
+            ),
+          );
+          const nextFallback = cur.selectedBarKey
+            ? (allRefreshedBars.find((b) => b.key === cur.selectedBarKey) ??
+              cur.selectedFallbackBar)
+            : null;
+          return {
+            ...cur,
+            corridor: {
+              ...cur.corridor,
+              trips: patchedCorridorTrips,
+              hash: json.hash,
+              nowIso: json.nowIso,
+              dayPeakSummary: json.dayPeakSummary ?? cur.corridor.dayPeakSummary,
+            },
+            extraEarlierTrips: patchedEarlier,
+            extraLaterTrips: patchedLater,
+            selectedFallbackBar: nextFallback,
+          };
+        });
+        setManualFreshness((prev) => ({
+          scopeKey: freshnessScopeKey,
+          checkedAtMs: refreshedAt,
+          updatedAtMs: dataChanged
+            ? refreshedAt
+            : prev && prev.scopeKey === freshnessScopeKey
+              ? prev.updatedAtMs
+              : null,
+        }));
       });
       await Promise.all(
         [
@@ -1251,8 +1310,13 @@ export function CorridorLivePicker({
           isViewingToday && serializedMissing ? refreshPinned() : null,
         ].filter((p): p is Promise<void> => p !== null),
       );
-    } catch {
-      // Ignore aborted/transient network errors
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
+        setFetchError({
+          message: "Couldn't refresh departures.",
+          retry: () => void handleRefresh(),
+        });
+      }
     } finally {
       if (seq === reqSeqRef.current) {
         setManualRefreshing(false);
@@ -1322,6 +1386,7 @@ export function CorridorLivePicker({
     earlierFetchAbortRef.current = ac;
     setLoadingEarlier(true);
     setEarlierEmptyNote(null);
+    setFetchError(null);
 
     const fetchBefore = async (cursorDate: string, cursorHm: string) => {
       const sp = new URLSearchParams({
@@ -1347,7 +1412,15 @@ export function CorridorLivePicker({
         effectiveWindowStartDate,
         effectiveWindowStartHm,
       );
-      if (!result || ac.signal.aborted || baseSeq !== reqSeqRef.current) return;
+      if (ac.signal.aborted || baseSeq !== reqSeqRef.current) return;
+      if (!result) {
+        setEarlierAutoPaused(true);
+        setFetchError({
+          message: "Couldn't load earlier departures.",
+          retry: () => void handleLoadEarlier(),
+        });
+        return;
+      }
 
       if (
         result.trips.length === 0 &&
@@ -1419,8 +1492,14 @@ export function CorridorLivePicker({
         );
         setEarlierAutoPaused(true);
       }
-    } catch {
-      // Ignore aborted/transient network errors
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && baseSeq === reqSeqRef.current) {
+        setEarlierAutoPaused(true);
+        setFetchError({
+          message: "Couldn't load earlier departures.",
+          retry: () => void handleLoadEarlier(),
+        });
+      }
     } finally {
       if (earlierFetchAbortRef.current === ac) {
         earlierFetchAbortRef.current = null;
@@ -1445,6 +1524,7 @@ export function CorridorLivePicker({
     laterFetchAbortRef.current = ac;
     setLoadingLater(true);
     setLaterEmptyNote(null);
+    setFetchError(null);
 
     const fetchAfter = async (cursorDate: string, cursorHm: string) => {
       const sp = new URLSearchParams({
@@ -1470,7 +1550,15 @@ export function CorridorLivePicker({
         effectiveWindowEndDate,
         effectiveWindowEndHm,
       );
-      if (!result || ac.signal.aborted || baseSeq !== reqSeqRef.current) return;
+      if (ac.signal.aborted || baseSeq !== reqSeqRef.current) return;
+      if (!result) {
+        setLaterAutoPaused(true);
+        setFetchError({
+          message: "Couldn't load later departures.",
+          retry: () => void handleLoadLater(source),
+        });
+        return;
+      }
 
       if (
         result.trips.length === 0 &&
@@ -1533,8 +1621,14 @@ export function CorridorLivePicker({
         );
         setLaterAutoPaused(true);
       }
-    } catch {
-      // Ignore aborted/transient network errors
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && baseSeq === reqSeqRef.current) {
+        setLaterAutoPaused(true);
+        setFetchError({
+          message: "Couldn't load later departures.",
+          retry: () => void handleLoadLater(source),
+        });
+      }
     } finally {
       if (laterFetchAbortRef.current === ac) {
         laterFetchAbortRef.current = null;
@@ -1632,19 +1726,56 @@ export function CorridorLivePicker({
             ) : null
           }
           rightExtra={
-            isBarFiltered && selectedBar ? (
-              <button
-                type="button"
-                onClick={() => handleSelectBar(null)}
-                className="cursor-pointer text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
-              >
-                Show all
-              </button>
+            (isBarFiltered && selectedBar) || isNowAgedOut ? (
+              <div className="flex items-center gap-3">
+                {isNowAgedOut ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = new Date();
+                      void handleBlockChange({
+                        date: getTodayUkDateStr(now),
+                        atTime: getUkNowTimeHm(now),
+                        mode: "now",
+                        anchor: "center",
+                      });
+                    }}
+                    className="cursor-pointer text-xs font-medium text-[var(--text-primary)] underline-offset-2 hover:underline"
+                  >
+                    Jump to now
+                  </button>
+                ) : null}
+                {isBarFiltered && selectedBar ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectBar(null)}
+                    className="cursor-pointer text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
+                  >
+                    Show all
+                  </button>
+                ) : null}
+              </div>
             ) : null
           }
           onRefresh={handleRefresh}
           refreshLabel="Refresh live departures"
         />
+
+        {fetchError ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]"
+          >
+            <span>{fetchError.message}</span>
+            <button
+              type="button"
+              onClick={fetchError.retry}
+              className="cursor-pointer font-medium text-[var(--text-primary)] underline underline-offset-2"
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
 
         <div ref={tripsListRef} className="space-y-5">
           {showPinnedSection && pinnedRouteTrips.length > 0 ? (

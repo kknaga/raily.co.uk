@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -22,6 +23,7 @@ import {
   readSiteCityId,
   subscribeSiteCity,
 } from "@/lib/rail/city-catalog";
+import { getTodayUkDateStr } from "@/lib/rail/operators";
 import {
   buildCorridorSlug,
   filterTripsForCorridor,
@@ -30,6 +32,7 @@ import {
   rankHomeCorridors,
   rankHomeLines,
   removeVisitedRailItem,
+  resolveSelectedCorridorPrefForSlot,
   resolveSelectedHomeCorridor,
   saveAndSetDefaultJourney,
   savedItemKey,
@@ -37,7 +40,7 @@ import {
   serializeTripsCookie,
   subscribeSavedStore,
   syncHomeCookies,
-  writeSelectedHomeCorridor,
+  writeSelectedHomeCorridorForSlot,
   type HomeCorridorEntry,
   type SavedRailItem,
   type SavedTrip,
@@ -152,6 +155,40 @@ function sortSavedTrips(
   });
 }
 
+const HOME_SHOW_ALL_STORAGE_KEY = "raily:home:show-all-corridor:v1";
+const HOME_SHOW_ALL_EVENT = "raily:home-show-all-change";
+const IDLE_RESUME_REFRESH_MS = 15 * 60_000;
+const IDLE_RESUME_COOLDOWN_MS = 30_000;
+
+function readExpandedCorridorKey(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage.getItem(HOME_SHOW_ALL_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeExpandedCorridorKey(corridorKey: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (corridorKey) {
+      window.sessionStorage.setItem(HOME_SHOW_ALL_STORAGE_KEY, corridorKey);
+    } else {
+      window.sessionStorage.removeItem(HOME_SHOW_ALL_STORAGE_KEY);
+    }
+    window.dispatchEvent(new Event(HOME_SHOW_ALL_EVENT));
+  } catch {
+    // Ignore restricted sessionStorage
+  }
+}
+
+function subscribeExpandedCorridor(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(HOME_SHOW_ALL_EVENT, cb);
+  return () => window.removeEventListener(HOME_SHOW_ALL_EVENT, cb);
+}
+
 interface HomeCorridorOption {
   key: string;
   fromCode: string;
@@ -167,6 +204,7 @@ export function CommuterHomeDashboard({
   initialCorridor,
   initialCorridors = [],
   initialSelectedCorridorKey = null,
+  initialSelectedCorridorReversed = false,
   initialNowMs,
   initialCityId = ALL_UK_CITY_ID,
 }: {
@@ -176,6 +214,7 @@ export function CommuterHomeDashboard({
   initialCorridor: CorridorLiveTripsResult | null;
   initialCorridors?: HomeCorridorEntry[];
   initialSelectedCorridorKey?: string | null;
+  initialSelectedCorridorReversed?: boolean;
   initialNowMs?: number;
   initialCityId?: string;
 }) {
@@ -217,12 +256,41 @@ export function CommuterHomeDashboard({
   );
   const [addingRoute, setAddingRoute] = useState(false);
   const [mountTimeMs] = useState(() => initialNowMs ?? Date.now());
-  const [reversed, setReversed] = useState(false);
-  const [showAllCorridor, setShowAllCorridor] = useState(false);
+  const [clockNowMs, setClockNowMs] = useState(() => initialNowMs ?? Date.now());
+  const [corridorFetchRetryTick, setCorridorFetchRetryTick] = useState(0);
+  const [localExpandedKey, setLocalExpandedKey] = useState<string | null>(null);
+  const lastIdleResumeAtRef = useRef(0);
+
+  const storedExpandedKey = useSyncExternalStore(
+    subscribeExpandedCorridor,
+    readExpandedCorridorKey,
+    () => null,
+  );
 
   useEffect(() => {
-    // Backfill raily_frecency cookie for returning visitors with existing localStorage visits
+    // Backfill raily_frecency / raily_corridor_slots cookies for returning visitors
     syncHomeCookies();
+  }, []);
+
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === "visible") {
+        setClockNowMs(Date.now());
+      }
+    };
+    const timer = window.setInterval(tick, 60_000);
+    const onResumeClock = () => {
+      if (document.visibilityState === "visible") {
+        setClockNowMs(Date.now());
+      }
+    };
+    document.addEventListener("visibilitychange", onResumeClock);
+    window.addEventListener("pageshow", onResumeClock);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onResumeClock);
+      window.removeEventListener("pageshow", onResumeClock);
+    };
   }, []);
 
   const store = useSyncExternalStore(
@@ -236,10 +304,31 @@ export function CommuterHomeDashboard({
     saved: savedItems,
     visited: visitedItems,
     selectedCorridorKey: storedSelectedCorridorKey,
+    selectedCorridorSlots: storedSelectedCorridorSlots,
   } = store;
-  const effectiveSelectedCorridorKey = mounted
-    ? storedSelectedCorridorKey
-    : (initialSelectedCorridorKey ?? null);
+  const effectiveSelectedPref = useMemo(() => {
+    if (!mounted) {
+      return initialSelectedCorridorKey
+        ? {
+            key: initialSelectedCorridorKey,
+            reversed: initialSelectedCorridorReversed,
+          }
+        : null;
+    }
+    return resolveSelectedCorridorPrefForSlot(
+      storedSelectedCorridorSlots,
+      storedSelectedCorridorKey,
+      mountTimeMs,
+    );
+  }, [
+    initialSelectedCorridorKey,
+    initialSelectedCorridorReversed,
+    mountTimeMs,
+    mounted,
+    storedSelectedCorridorKey,
+    storedSelectedCorridorSlots,
+  ]);
+  const effectiveSelectedCorridorKey = effectiveSelectedPref?.key ?? null;
 
   const recentStations = useMemo(
     () => deriveRecentStations(savedTrips, savedItems, visitedItems),
@@ -351,6 +440,13 @@ export function CommuterHomeDashboard({
     [effectiveSelectedCorridorKey, homeCorridors],
   );
 
+  const reversed = Boolean(
+    effectiveSelectedPref?.reversed &&
+      baseCorridor &&
+      baseCorridor.key.toUpperCase() ===
+        effectiveSelectedPref.key.toUpperCase(),
+  );
+
   const activeCorridorTarget = useMemo<HomeCorridorOption | null>(() => {
     if (!baseCorridor) return null;
     if (!reversed) return baseCorridor;
@@ -364,6 +460,19 @@ export function CommuterHomeDashboard({
   }, [baseCorridor, reversed]);
 
   const activeCorridorKey = activeCorridorTarget?.key ?? null;
+  const showAllCorridor = Boolean(
+    activeCorridorKey &&
+      (storedExpandedKey === activeCorridorKey ||
+        localExpandedKey === activeCorridorKey),
+  );
+  const setShowAllForActive = useCallback(
+    (expanded: boolean) => {
+      const next = expanded ? activeCorridorKey : null;
+      setLocalExpandedKey(next);
+      writeExpandedCorridorKey(next);
+    },
+    [activeCorridorKey],
+  );
   const initialCorridorKey = initialCorridor
     ? `${initialCorridor.from.code.toUpperCase()}:${initialCorridor.to.code.toUpperCase()}`
     : null;
@@ -393,6 +502,9 @@ export function CommuterHomeDashboard({
       .then((json: CorridorLiveTripsResult | null) => {
         if (ac.signal.aborted) return;
         if (json) {
+          setFailedCorridorKey((prev) =>
+            prev === activeCorridorKey ? null : prev,
+          );
           setFetchedCorridor({ key: activeCorridorKey, data: json });
         } else {
           setFailedCorridorKey(activeCorridorKey);
@@ -404,7 +516,13 @@ export function CommuterHomeDashboard({
         }
       });
     return () => ac.abort();
-  }, [activeCorridorKey, activeCorridorTarget, hydratedCorridor, mounted]);
+  }, [
+    activeCorridorKey,
+    activeCorridorTarget,
+    corridorFetchRetryTick,
+    hydratedCorridor,
+    mounted,
+  ]);
 
   const corridorLoading = Boolean(
     activeCorridorKey &&
@@ -615,8 +733,8 @@ export function CommuterHomeDashboard({
   const shouldStream = useMemo(
     () =>
       Boolean(serializedTrips) &&
-      shouldStreamLiveTrips(remainingHydratedTrips, mountTimeMs),
-    [mountTimeMs, remainingHydratedTrips, serializedTrips],
+      shouldStreamLiveTrips(remainingHydratedTrips, clockNowMs),
+    [clockNowMs, remainingHydratedTrips, serializedTrips],
   );
 
   const {
@@ -773,15 +891,85 @@ export function CommuterHomeDashboard({
       listSignature: boardListSignature,
     });
 
-  async function handleRefreshBoard() {
+  const handleRefreshBoard = useCallback(async () => {
     captureScrollAnchor();
-    await Promise.all(
-      [
-        activeCorridorKey ? refreshCorridor() : null,
-        serializedTrips ? refreshTrips() : null,
-      ].filter((p): p is Promise<void> => p !== null),
+    const now = Date.now();
+    const currentUkDay = getTodayUkDateStr(new Date(now));
+    const dayRolledOver = Boolean(
+      activeCorridor && activeCorridor.todayUk !== currentUkDay,
     );
-  }
+
+    const tasks: Array<Promise<unknown>> = [];
+    if (activeCorridorKey && activeCorridorTarget && dayRolledOver) {
+      const sp = new URLSearchParams({
+        from: activeCorridorTarget.fromCode,
+        to: activeCorridorTarget.toCode,
+        limit: "6",
+        _: String(now),
+      });
+      tasks.push(
+        fetch(`/api/live/corridor?${sp.toString()}`, { cache: "no-store" })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((json: CorridorLiveTripsResult | null) => {
+            if (json) {
+              setFailedCorridorKey((prev) =>
+                prev === activeCorridorKey ? null : prev,
+              );
+              setFetchedCorridor({ key: activeCorridorKey, data: json });
+            }
+          })
+          .catch(() => {}),
+      );
+    } else if (activeCorridorKey) {
+      tasks.push(refreshCorridor());
+    }
+    if (serializedTrips) {
+      tasks.push(refreshTrips());
+    }
+    await Promise.all(tasks);
+  }, [
+    activeCorridor,
+    activeCorridorKey,
+    activeCorridorTarget,
+    captureScrollAnchor,
+    refreshCorridor,
+    refreshTrips,
+    serializedTrips,
+  ]);
+
+  // Quietly wake up idle boards when returning after >15m or after midnight UK rollover
+  useEffect(() => {
+    if (!canRefreshBoard) return;
+    const maybeResumeRefresh = () => {
+      if (document.visibilityState !== "visible") return;
+      if (anyStreamEnabled) return;
+      const now = Date.now();
+      if (now - lastIdleResumeAtRef.current < IDLE_RESUME_COOLDOWN_MS) return;
+      const lastCheck = lastCheckedAtMs ?? mountTimeMs;
+      const ageMs = now - lastCheck;
+      const dayRolledOver = Boolean(
+        activeCorridor &&
+          activeCorridor.todayUk !== getTodayUkDateStr(new Date(now)),
+      );
+      if (dayRolledOver || ageMs >= IDLE_RESUME_REFRESH_MS) {
+        lastIdleResumeAtRef.current = now;
+        void handleRefreshBoard();
+      }
+    };
+    document.addEventListener("visibilitychange", maybeResumeRefresh);
+    window.addEventListener("pageshow", maybeResumeRefresh);
+    return () => {
+      document.removeEventListener("visibilitychange", maybeResumeRefresh);
+      window.removeEventListener("pageshow", maybeResumeRefresh);
+    };
+  }, [
+    activeCorridor,
+    anyStreamEnabled,
+    canRefreshBoard,
+    handleRefreshBoard,
+    lastCheckedAtMs,
+    mountTimeMs,
+  ]);
 
   function handleSwapInputs() {
     const prevFrom = fromStation;
@@ -1140,9 +1328,10 @@ export function CommuterHomeDashboard({
                           aria-pressed={isSelected}
                           onClick={() => {
                             skipNextAdjustment();
-                            writeSelectedHomeCorridor(c.key);
-                            setReversed(false);
-                            setShowAllCorridor(false);
+                            writeSelectedHomeCorridorForSlot(c.key, {
+                              reversed: false,
+                            });
+                            setShowAllForActive(false);
                           }}
                           className="inline-flex h-8 cursor-pointer items-center gap-1.5 px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
                         >
@@ -1173,8 +1362,7 @@ export function CommuterHomeDashboard({
                                 toName: c.toName,
                               });
                               if (isSelected) {
-                                setReversed(false);
-                                setShowAllCorridor(false);
+                                setShowAllForActive(false);
                               }
                             }}
                             aria-label={`Remove ${c.fromName} to ${c.toName} from recent routes`}
@@ -1212,9 +1400,12 @@ export function CommuterHomeDashboard({
                   <button
                     type="button"
                     onClick={() => {
+                      if (!baseCorridor) return;
                       skipNextAdjustment();
-                      setReversed((r) => !r);
-                      setShowAllCorridor(false);
+                      writeSelectedHomeCorridorForSlot(baseCorridor.key, {
+                        reversed: !reversed,
+                      });
+                      setShowAllForActive(false);
                     }}
                     aria-pressed={reversed}
                     aria-label="Reverse direction"
@@ -1240,9 +1431,11 @@ export function CommuterHomeDashboard({
                     }}
                     onToggle={(nowSaved) => {
                       if (nowSaved && reversed && activeCorridorTarget) {
-                        writeSelectedHomeCorridor(activeCorridorTarget.key);
-                        setReversed(false);
-                        setShowAllCorridor(false);
+                        writeSelectedHomeCorridorForSlot(
+                          activeCorridorTarget.key,
+                          { reversed: false },
+                        );
+                        setShowAllForActive(false);
                       }
                     }}
                   />
@@ -1257,8 +1450,7 @@ export function CommuterHomeDashboard({
                           toCode: activeCorridorTarget.toCode,
                           toName: activeDisplayToName,
                         });
-                        setReversed(false);
-                        setShowAllCorridor(false);
+                        setShowAllForActive(false);
                       }}
                       aria-label={`Remove ${activeDisplayFromName} to ${activeDisplayToName} from recent routes`}
                       title="Remove from home"
@@ -1350,7 +1542,9 @@ export function CommuterHomeDashboard({
                         <div className="border-t border-[var(--border-subtle)] pt-2">
                           <button
                             type="button"
-                            onClick={() => setShowAllCorridor((v) => !v)}
+                            onClick={() =>
+                              setShowAllForActive(!showAllCorridor)
+                            }
                             className="cursor-pointer text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
                           >
                             {showAllCorridor
@@ -1359,6 +1553,23 @@ export function CommuterHomeDashboard({
                           </button>
                         </div>
                       ) : null}
+                    </div>
+                  ) : failedCorridorKey === activeCorridorKey ? (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]"
+                    >
+                      <span>Couldn&apos;t load departures right now.</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFailedCorridorKey(null);
+                          setCorridorFetchRetryTick((n) => n + 1);
+                        }}
+                        className="cursor-pointer text-xs font-medium text-[var(--text-primary)] underline underline-offset-2"
+                      >
+                        Retry
+                      </button>
                     </div>
                   ) : (
                     <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">

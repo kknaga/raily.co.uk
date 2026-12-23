@@ -17,10 +17,13 @@ import {
   parseFrecencyCookie,
   parseHomeCommuteCookie,
   parseSelectedCorridorCookie,
+  parseSelectedCorridorSlots,
   parseTripsCookie,
   rankHomeCorridors,
+  resolveSelectedCorridorPrefForSlot,
   resolveSelectedHomeCorridor,
   SELECTED_CORRIDOR_COOKIE_NAME,
+  SELECTED_CORRIDOR_SLOTS_COOKIE_NAME,
   TRIPS_COOKIE_NAME,
   type HomeCorridorEntry,
   type SavedRailItem,
@@ -126,6 +129,7 @@ async function HomeDashboardAsync({
   initialCorridors,
   initialCorridorSpec,
   initialSelectedCorridorKey,
+  initialSelectedCorridorReversed,
   serverNowMs,
   initialCityId,
 }: {
@@ -133,9 +137,21 @@ async function HomeDashboardAsync({
   initialCorridors: HomeCorridorEntry[];
   initialCorridorSpec: HomeCorridorEntry | null;
   initialSelectedCorridorKey: string | null;
+  initialSelectedCorridorReversed: boolean;
   serverNowMs: number;
   initialCityId: string;
 }) {
+  const effectiveFromCode = initialCorridorSpec
+    ? initialSelectedCorridorReversed
+      ? initialCorridorSpec.toCode
+      : initialCorridorSpec.fromCode
+    : null;
+  const effectiveToCode = initialCorridorSpec
+    ? initialSelectedCorridorReversed
+      ? initialCorridorSpec.fromCode
+      : initialCorridorSpec.toCode
+    : null;
+
   const [initialTrips, initialCorridor]: [
     LiveTripSnapshot[],
     CorridorLiveTripsResult | null,
@@ -143,10 +159,10 @@ async function HomeDashboardAsync({
     initialSpecs.length > 0
       ? resolveLiveTripsBatch(initialSpecs)
       : Promise.resolve([]),
-    initialCorridorSpec
+    effectiveFromCode && effectiveToCode
       ? getCorridorLiveOnlyTrips({
-          fromQuery: initialCorridorSpec.fromCode,
-          toQuery: initialCorridorSpec.toCode,
+          fromQuery: effectiveFromCode,
+          toQuery: effectiveToCode,
           limit: 6,
         })
       : Promise.resolve(null),
@@ -161,6 +177,7 @@ async function HomeDashboardAsync({
       initialCorridor={initialCorridor}
       initialCorridors={initialCorridors}
       initialSelectedCorridorKey={initialSelectedCorridorKey}
+      initialSelectedCorridorReversed={initialSelectedCorridorReversed}
       initialNowMs={serverNowMs}
       initialCityId={initialCityId}
     />
@@ -181,8 +198,11 @@ export default async function HomePage() {
   const commuteCookie = parseHomeCommuteCookie(
     cookieStore.get(COMMUTE_COOKIE_NAME)?.value,
   );
-  const initialSelectedCorridorKey = parseSelectedCorridorCookie(
+  const legacySelectedCorridorKey = parseSelectedCorridorCookie(
     cookieStore.get(SELECTED_CORRIDOR_COOKIE_NAME)?.value,
+  );
+  const selectedCorridorSlots = parseSelectedCorridorSlots(
+    cookieStore.get(SELECTED_CORRIDOR_SLOTS_COOKIE_NAME)?.value,
   );
   const { serverNowMs, initialCorridors } = buildInitialHomeState({
     initialSpecs,
@@ -190,9 +210,20 @@ export default async function HomePage() {
     commuteCookie,
   });
 
+  const selectedPref = resolveSelectedCorridorPrefForSlot(
+    selectedCorridorSlots,
+    legacySelectedCorridorKey,
+    serverNowMs,
+  );
+  const initialSelectedCorridorKey = selectedPref?.key ?? null;
   const initialCorridorSpec = resolveSelectedHomeCorridor(
     initialCorridors,
     initialSelectedCorridorKey,
+  );
+  const initialSelectedCorridorReversed = Boolean(
+    selectedPref?.reversed &&
+      initialCorridorSpec &&
+      initialCorridorSpec.key.toUpperCase() === selectedPref.key.toUpperCase(),
   );
 
   const websiteLd = {
@@ -223,6 +254,7 @@ export default async function HomePage() {
             <HomeReturningSkeleton
               corridors={initialCorridors}
               selectedKey={initialSelectedCorridorKey}
+              reversed={initialSelectedCorridorReversed}
             />
           }
         >
@@ -231,6 +263,7 @@ export default async function HomePage() {
             initialCorridors={initialCorridors}
             initialCorridorSpec={initialCorridorSpec}
             initialSelectedCorridorKey={initialSelectedCorridorKey}
+            initialSelectedCorridorReversed={initialSelectedCorridorReversed}
             serverNowMs={serverNowMs}
             initialCityId={initialCityId}
           />
@@ -243,6 +276,7 @@ export default async function HomePage() {
           initialCorridor={null}
           initialCorridors={initialCorridors}
           initialSelectedCorridorKey={initialSelectedCorridorKey}
+          initialSelectedCorridorReversed={initialSelectedCorridorReversed}
           initialNowMs={serverNowMs}
           initialCityId={initialCityId}
         />

@@ -389,9 +389,11 @@ export function RandomRideBodySkeleton() {
 export function HomeReturningSkeleton({
   corridors,
   selectedKey,
+  reversed = false,
 }: {
   corridors: HomeCorridorEntry[];
   selectedKey?: string | null;
+  reversed?: boolean;
 }) {
   const active =
     (selectedKey
@@ -399,9 +401,20 @@ export function HomeReturningSkeleton({
       : undefined) ??
     corridors[0] ??
     null;
-  const activeSlug = active
-    ? buildCorridorSlug(active.fromName, active.toName)
+  const activeFromName = active
+    ? reversed
+      ? active.toName
+      : active.fromName
     : null;
+  const activeToName = active
+    ? reversed
+      ? active.fromName
+      : active.toName
+    : null;
+  const activeSlug =
+    activeFromName && activeToName
+      ? buildCorridorSlug(activeFromName, activeToName)
+      : null;
 
   return (
     <div className="space-y-10">
@@ -467,7 +480,7 @@ export function HomeReturningSkeleton({
                   href={`/crowding/${encodeURIComponent(activeSlug)}`}
                   className="hover:underline"
                 >
-                  {active.fromName} → {active.toName}
+                  {activeFromName} → {activeToName}
                 </Link>
               </h2>
 

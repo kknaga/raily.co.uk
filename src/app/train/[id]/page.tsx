@@ -359,12 +359,31 @@ export default async function TrainProfilePage({
             <strong>{formatUkDateShort(header.serviceDate, todayUk)}</strong> (
             {header.serviceDate}).
           </p>
-          <Link
-            href={`/crowding/${corridorSlug}`}
-            className="inline-flex min-h-8 items-center rounded-[3px] bg-[var(--train-ink)] px-3 py-1 font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85"
-          >
-            See live trains today →
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {header.uid &&
+            id.trim().toUpperCase() !== header.uid.trim().toUpperCase() ? (
+              <Link
+                href={`/train/${encodeURIComponent(header.uid)}?from=${encodeURIComponent(displayFrom.code)}&to=${encodeURIComponent(displayTo.code)}`}
+                className="inline-flex min-h-8 items-center rounded-[3px] bg-[var(--train-ink)] px-3 py-1 font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85"
+              >
+                Today&apos;s run →
+              </Link>
+            ) : null}
+            <Link
+              href={`/crowding/${corridorSlug}`}
+              className={
+                header.uid &&
+                id.trim().toUpperCase() !== header.uid.trim().toUpperCase()
+                  ? "inline-flex min-h-8 items-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1 font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                  : "inline-flex min-h-8 items-center rounded-[3px] bg-[var(--train-ink)] px-3 py-1 font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85"
+              }
+            >
+              {header.uid &&
+              id.trim().toUpperCase() !== header.uid.trim().toUpperCase()
+                ? "Live trains on this route"
+                : "See live trains today →"}
+            </Link>
+          </div>
         </div>
       ) : null}
 

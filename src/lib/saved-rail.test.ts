@@ -13,25 +13,32 @@ import {
   parseFrecencyCookie,
   parseHomeCommuteCookie,
   parseSelectedCorridorCookie,
+  parseSelectedCorridorSlots,
   parseTripsCookie,
   rankHomeCorridors,
   rankHomeJourneys,
   rankHomeLines,
   readSelectedHomeCorridor,
+  readSelectedHomeCorridorSlots,
   removeSavedRailItem,
   removeVisitedRailItem,
+  resolveSelectedCorridorPrefForSlot,
   resolveSelectedHomeCorridor,
   saveAndSetDefaultJourney,
   SAVED_CHANGE_EVENT,
   savedItemKey,
   savedTripKey,
   SELECTED_CORRIDOR_COOKIE_NAME,
+  SELECTED_CORRIDOR_SLOTS_COOKIE_NAME,
+  SELECTED_CORRIDOR_SLOTS_STORAGE_KEY,
   SELECTED_CORRIDOR_STORAGE_KEY,
   serializeFrecencyCookie,
+  serializeSelectedCorridorSlots,
   serializeTripsCookie,
   toggleSavedRailItem,
   VISIT_COOLDOWN_MS,
   writeSelectedHomeCorridor,
+  writeSelectedHomeCorridorForSlot,
   type SavedRailItem,
   type VisitedRailEntry,
 } from "./saved-rail";
@@ -720,6 +727,136 @@ test("selected home corridor persists to localStorage/cookie, keeps snapshot sta
     assert.equal(cookies.has(SELECTED_CORRIDOR_COOKIE_NAME), false);
 
     // Keep global state clean before restoring
+    writeSelectedHomeCorridor(null);
+  } finally {
+    if (prevWindow === undefined) {
+      delete g.window;
+    } else {
+      g.window = prevWindow;
+    }
+    if (prevDocument === undefined) {
+      delete g.document;
+    } else {
+      g.document = prevDocument;
+    }
+  }
+});
+
+test("time-slot corridor preferences persist per UK slot with reversed state, fallback cleanly, and purge on removal", () => {
+  const morningUtc = Date.parse("2026-12-21T08:00:00Z"); // slot 0
+  const middayUtc = Date.parse("2026-12-21T13:00:00Z"); // slot 1
+  const eveningUtc = Date.parse("2026-12-21T17:30:00Z"); // slot 2
+
+  const encoded = serializeSelectedCorridorSlots({
+    0: { key: "stl:lst", reversed: false },
+    2: { key: "STL:LST", reversed: true },
+  });
+  assert.equal(encoded, "0=STL:LST,2=STL:LST:r");
+  const parsed = parseSelectedCorridorSlots(
+    encodeURIComponent(encoded) + ",9=PAD:RDG,1=BAD:BAD,3=PAD:RDG:x",
+  );
+  assert.deepEqual(parsed, {
+    0: { key: "STL:LST", reversed: false },
+    2: { key: "STL:LST", reversed: true },
+  });
+
+  // Morning returns morning selection, evening returns reversed selection, midday falls back to null (frecency)
+  assert.deepEqual(resolveSelectedCorridorPrefForSlot(parsed, "PAD:RDG", morningUtc), {
+    key: "STL:LST",
+    reversed: false,
+  });
+  assert.deepEqual(resolveSelectedCorridorPrefForSlot(parsed, "PAD:RDG", eveningUtc), {
+    key: "STL:LST",
+    reversed: true,
+  });
+  assert.equal(resolveSelectedCorridorPrefForSlot(parsed, "PAD:RDG", middayUtc), null);
+
+  // Empty slot map gracefully falls back to legacy single key
+  assert.deepEqual(resolveSelectedCorridorPrefForSlot({}, "pad:rdg", eveningUtc), {
+    key: "PAD:RDG",
+    reversed: false,
+  });
+
+  const g = globalThis as unknown as {
+    window?: unknown;
+    document?: unknown;
+  };
+  const prevWindow = g.window;
+  const prevDocument = g.document;
+
+  const storage = new Map<string, string>();
+  const cookies = new Map<string, string>();
+  const target = new EventTarget();
+  const fakeWindow = {
+    localStorage: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storage.set(k, v);
+      },
+      removeItem: (k: string) => {
+        storage.delete(k);
+      },
+    },
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
+    dispatchEvent: target.dispatchEvent.bind(target),
+  };
+  const fakeDocument = {
+    get cookie() {
+      return Array.from(cookies.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join("; ");
+    },
+    set cookie(raw: string) {
+      const segments = raw.split(";").map((s) => s.trim());
+      const eq = segments[0]?.indexOf("=") ?? -1;
+      if (eq <= 0) return;
+      const name = segments[0].slice(0, eq);
+      const val = segments[0].slice(eq + 1);
+      const isExpired = segments.some((s) => s.toLowerCase() === "max-age=0");
+      if (isExpired || val === "") {
+        cookies.delete(name);
+      } else {
+        cookies.set(name, val);
+      }
+    },
+  };
+
+  g.window = fakeWindow;
+  g.document = fakeDocument;
+  try {
+    writeSelectedHomeCorridorForSlot("STL:LST", {
+      reversed: false,
+      nowMs: morningUtc,
+    });
+    writeSelectedHomeCorridorForSlot("STL:LST", {
+      reversed: true,
+      nowMs: eveningUtc,
+    });
+    assert.equal(
+      storage.get(SELECTED_CORRIDOR_SLOTS_STORAGE_KEY),
+      "0=STL:LST,2=STL:LST:r",
+    );
+    assert.equal(
+      decodeURIComponent(cookies.get(SELECTED_CORRIDOR_SLOTS_COOKIE_NAME) ?? ""),
+      "0=STL:LST,2=STL:LST:r",
+    );
+    assert.deepEqual(readSelectedHomeCorridorSlots(), {
+      0: { key: "STL:LST", reversed: false },
+      2: { key: "STL:LST", reversed: true },
+    });
+
+    // Removing the journey purges it across all slots
+    removeVisitedRailItem({
+      kind: "journey",
+      fromCode: "STL",
+      fromName: "Southall",
+      toCode: "LST",
+      toName: "London Liverpool Street",
+    });
+    assert.deepEqual(readSelectedHomeCorridorSlots(), {});
+    assert.equal(cookies.has(SELECTED_CORRIDOR_SLOTS_COOKIE_NAME), false);
+
     writeSelectedHomeCorridor(null);
   } finally {
     if (prevWindow === undefined) {
