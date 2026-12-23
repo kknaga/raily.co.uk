@@ -33,7 +33,8 @@ import {
   selectVisibleBlockTrips,
   type CorridorTimeBar,
 } from "@/lib/corridor-timeline";
-import { LiveRefreshButton } from "./LiveRefreshButton";
+import { getTripAnchorId } from "@/lib/live-trip-display";
+import { LiveStickyBar, useTripListScrollAnchor } from "./LiveStickyBar";
 import { LiveTripCard } from "./LiveTrainView";
 import {
   CorridorTimeBarChart,
@@ -110,6 +111,8 @@ export function CorridorLivePicker({
   showHistoryLink?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const stickyBarRef = useRef<HTMLDivElement>(null);
+  const tripsListRef = useRef<HTMLDivElement>(null);
   const reqSeqRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
   const laterFetchAbortRef = useRef<AbortController | null>(null);
@@ -118,6 +121,11 @@ export function CorridorLivePicker({
     useState<CorridorLiveTripsResult>(initialCorridor);
   const [loading, setLoading] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [manualFreshness, setManualFreshness] = useState<{
+    scopeKey: string;
+    checkedAtMs: number;
+    updatedAtMs: number | null;
+  } | null>(null);
   const [isNowMode, setIsNowMode] = useState(!initialDate && !initialAtTime);
   const [selectedBarState, setSelectedBarState] = useState<{
     key: string;
@@ -136,7 +144,11 @@ export function CorridorLivePicker({
   } | null>(null);
   const [loadingLater, setLoadingLater] = useState(false);
   const [laterEmptyNote, setLaterEmptyNote] = useState<string | null>(null);
-  const [mountTimeMs] = useState(() => Date.now());
+  const initialCorridorNowMs = useMemo(() => {
+    const parsed = Date.parse(initialCorridor.nowIso);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }, [initialCorridor.nowIso]);
+  const [mountTimeMs] = useState(() => initialCorridorNowMs ?? Date.now());
   const [fetchedPinnedBundle, setFetchedPinnedBundle] = useState<{
     key: string;
     trips: LiveTripSnapshot[];
@@ -180,6 +192,8 @@ export function CorridorLivePicker({
     paused,
     refreshing,
     nowMs: corridorNowMs,
+    lastCheckedAtMs: corridorCheckedAtMs,
+    lastUpdatedAtMs: corridorUpdatedAtMs,
     refresh,
   } = useLiveStream<{ corridor: CorridorLiveTripsResult; hash: string }>({
     url: `/api/live/stream?corridor=${encodeURIComponent(
@@ -188,6 +202,7 @@ export function CorridorLivePicker({
     initialData: streamInitial,
     initialHash: corridor.hash,
     enabled: shouldStream,
+    initialNowMs: initialCorridorNowMs,
     containerRef,
   });
 
@@ -387,6 +402,8 @@ export function CorridorLivePicker({
     paused: pinnedPaused,
     refreshing: pinnedRefreshing,
     nowMs: pinnedNowMs,
+    lastCheckedAtMs: pinnedCheckedAtMs,
+    lastUpdatedAtMs: pinnedUpdatedAtMs,
     refresh: refreshPinned,
   } = useLiveStream<{ trips: LiveTripSnapshot[]; hash: string }>({
     url: serializedMissing
@@ -395,6 +412,7 @@ export function CorridorLivePicker({
     initialData: pinnedStreamInitial,
     initialHash: hydratedMissingHash,
     enabled: shouldStreamPinned,
+    initialNowMs: initialCorridorNowMs,
     containerRef,
   });
 
@@ -459,72 +477,7 @@ export function CorridorLivePicker({
     );
   }, [mergedTrips, pinnedRouteTrips]);
 
-  async function handleBlockChange(next: CorridorBlockSelection) {
-    const seq = ++reqSeqRef.current;
-    fetchAbortRef.current?.abort();
-    laterFetchAbortRef.current?.abort();
-    laterFetchAbortRef.current = null;
-    const ac = new AbortController();
-    fetchAbortRef.current = ac;
-
-    setExtraLaterTrips([]);
-    setLaterCursor(null);
-    setLoadingLater(false);
-    setLaterEmptyNote(null);
-    setShowEarlier(false);
-    setVisibleCount(12);
-    setLoading(true);
-    try {
-      const sp = new URLSearchParams({
-        from: corridor.from.code,
-        to: corridor.to.code,
-        date: next.date,
-        at: next.atTime,
-        mode: "block",
-        anchor: next.anchor,
-      });
-      const res = await fetch(`/api/live/corridor?${sp.toString()}`, {
-        signal: ac.signal,
-      });
-      if (res.ok && seq === reqSeqRef.current) {
-        const json = (await res.json()) as CorridorLiveTripsResult;
-        const nextBars = buildCorridorTimeBars(json.trips);
-        const autoSelected =
-          next.autoSelectBar === "first" && nextBars.length > 0
-            ? nextBars[0]
-            : next.autoSelectBar === "last" && nextBars.length > 0
-              ? nextBars[nextBars.length - 1]
-              : null;
-        setCorridor(json);
-        setIsNowMode(next.mode === "now");
-        setSelectedBarState(
-          autoSelected
-            ? { key: autoSelected.key, fallbackBar: autoSelected }
-            : null,
-        );
-        setVisibleCount(12);
-        setScrollResetSeq((n) => n + 1);
-
-        if (typeof window !== "undefined") {
-          const url = new URL(window.location.href);
-          if (next.mode === "now") {
-            url.searchParams.delete("date");
-            url.searchParams.delete("at");
-          } else {
-            url.searchParams.set("date", autoSelected?.depDate ?? json.date);
-            url.searchParams.set("at", autoSelected?.depTimeHm ?? json.atTime);
-          }
-          window.history.replaceState(null, "", url.toString());
-        }
-      }
-    } catch {
-      // Ignore aborted/transient network errors
-    } finally {
-      if (seq === reqSeqRef.current) {
-        setLoading(false);
-      }
-    }
-  }
+  const freshnessScopeKey = `${corridor.from.code}:${corridor.to.code}:${corridor.date}:${corridor.atTime}:${isNowMode ? "now" : "custom"}`;
 
   const anyStreamEnabled = shouldStream || shouldStreamPinned;
   const anyConnected = connected || pinnedConnected;
@@ -533,62 +486,20 @@ export function CorridorLivePicker({
   const anyRefreshing = refreshing || pinnedRefreshing || manualRefreshing;
   const nowMs = Math.max(corridorNowMs, pinnedNowMs);
 
-  async function handleRefresh() {
-    if (isNowMode) {
-      await Promise.all(
-        [
-          refresh(),
-          isViewingToday && serializedMissing ? refreshPinned() : null,
-        ].filter((p): p is Promise<void> => p !== null),
-      );
-      return;
-    }
-
-    const seq = ++reqSeqRef.current;
-    fetchAbortRef.current?.abort();
-    const ac = new AbortController();
-    fetchAbortRef.current = ac;
-    setManualRefreshing(true);
-    try {
-      const sp = new URLSearchParams({
-        from: corridor.from.code,
-        to: corridor.to.code,
-        date: corridor.date,
-        at: corridor.atTime,
-        mode: "block",
-        anchor: corridor.blockAnchor ?? "center",
-        _: String(Date.now()),
-      });
-      const corridorFetch = fetch(`/api/live/corridor?${sp.toString()}`, {
-        cache: "no-store",
-        signal: ac.signal,
-      }).then(async (res) => {
-        if (res.ok && !ac.signal.aborted && seq === reqSeqRef.current) {
-          const json = (await res.json()) as CorridorLiveTripsResult;
-          if (ac.signal.aborted || seq !== reqSeqRef.current) return;
-          const refreshedBars = buildCorridorTimeBars(json.trips);
-          setCorridor(json);
-          setSelectedBarState((prev) => {
-            if (!prev) return null;
-            const hit = refreshedBars.find((b) => b.key === prev.key);
-            return hit ? { key: hit.key, fallbackBar: hit } : prev;
-          });
-        }
-      });
-      await Promise.all(
-        [
-          corridorFetch,
-          isViewingToday && serializedMissing ? refreshPinned() : null,
-        ].filter((p): p is Promise<void> => p !== null),
-      );
-    } catch {
-      // Ignore aborted/transient network errors
-    } finally {
-      if (seq === reqSeqRef.current) {
-        setManualRefreshing(false);
-      }
-    }
-  }
+  const activeManualFreshness =
+    manualFreshness && manualFreshness.scopeKey === freshnessScopeKey
+      ? manualFreshness
+      : null;
+  const lastCheckedAtMs = isNowMode
+    ? [corridorCheckedAtMs, pinnedCheckedAtMs, activeManualFreshness?.checkedAtMs]
+        .filter((v): v is number => v != null && Number.isFinite(v))
+        .reduce<number | null>((max, v) => (max == null || v > max ? v : max), null)
+    : activeManualFreshness?.checkedAtMs ?? initialCorridorNowMs ?? null;
+  const lastUpdatedAtMs = isNowMode
+    ? [corridorUpdatedAtMs, pinnedUpdatedAtMs]
+        .filter((v): v is number => v != null && Number.isFinite(v))
+        .reduce<number | null>((max, v) => (max == null || v > max ? v : max), null)
+    : activeManualFreshness?.updatedAtMs ?? null;
 
   const rawBars = useMemo(
     () => buildCorridorTimeBars(mergedTrips),
@@ -607,14 +518,6 @@ export function CorridorLivePicker({
     [bars, selectedBarState],
   );
 
-  function handleSelectBar(barKey: string | null) {
-    if (!barKey) {
-      setSelectedBarState(null);
-      return;
-    }
-    const match = bars.find((b) => b.key === barKey) ?? null;
-    setSelectedBarState(match ? { key: match.key, fallbackBar: match } : null);
-  }
   const blockAnchor = activeCorridor.blockAnchor ?? "center";
   const targetMs = useMemo(() => {
     if (isNowMode) {
@@ -661,6 +564,234 @@ export function CorridorLivePicker({
         }),
       [mergedTrips, blockAnchor, regularTrips, selectedBar, targetMs],
     );
+
+  const visiblePrimaryTrips = isBarFiltered
+    ? primaryTrips
+    : primaryTrips.slice(0, visibleCount);
+  const hasMorePrimary = !isBarFiltered && primaryTrips.length > visibleCount;
+  const canLoadLater =
+    !isBarFiltered &&
+    !hasMorePrimary &&
+    (visiblePrimaryTrips.length > 0 || earlierTrips.length > 0) &&
+    Boolean(effectiveWindowEndDate && effectiveWindowEndHm);
+  const earlierLabel =
+    earlierTrips.length === 0
+      ? ""
+      : showEarlier
+        ? `Hide earlier (${earlierTrips.length})`
+        : earlierTrips.length === 1
+          ? `Earlier in this block (${earlierTrips[0].depTimeHm})`
+          : `Earlier in this block (${earlierTrips.length} · ${earlierTrips[0].depTimeHm}–${earlierTrips[earlierTrips.length - 1].depTimeHm})`;
+  const tomorrowUk = addCalendarDays(activeCorridor.todayUk, 1);
+  const corridorSlug = buildCorridorSlug(
+    activeCorridor.from.name,
+    activeCorridor.to.name,
+  );
+
+  const listSignature = useMemo(
+    () =>
+      [
+        isBarFiltered ? selectedBar?.key ?? "" : "all",
+        showEarlier ? "1" : "0",
+        earlierTrips.length,
+        showPinnedSection
+          ? pinnedRouteTrips.map((t) => getTripAnchorId(t)).join(",")
+          : "",
+        visiblePrimaryTrips.map((t) => getTripAnchorId(t)).join(","),
+      ].join("|"),
+    [
+      earlierTrips.length,
+      isBarFiltered,
+      pinnedRouteTrips,
+      selectedBar?.key,
+      showEarlier,
+      showPinnedSection,
+      visiblePrimaryTrips,
+    ],
+  );
+
+  const { captureNow: captureScrollAnchor, skipNextAdjustment } =
+    useTripListScrollAnchor({
+      listRef: tripsListRef,
+      stickyBarRef,
+      listSignature,
+    });
+
+  const customWindowLabel = useMemo(() => {
+    if (activeCorridor.windowStartHm && effectiveWindowEndHm) {
+      const startPrefix =
+        activeCorridor.windowStartDate &&
+        activeCorridor.windowStartDate !== activeCorridor.todayUk
+          ? formatCorridorDayPrefix(
+              activeCorridor.windowStartDate,
+              activeCorridor.todayUk,
+            )
+          : "";
+      return `${startPrefix}${activeCorridor.windowStartHm}–${effectiveWindowEndHm}`;
+    }
+    return `${formatCorridorDayPrefix(activeCorridor.date, activeCorridor.todayUk)}${activeCorridor.atTime}`;
+  }, [
+    activeCorridor.atTime,
+    activeCorridor.date,
+    activeCorridor.todayUk,
+    activeCorridor.windowStartDate,
+    activeCorridor.windowStartHm,
+    effectiveWindowEndHm,
+  ]);
+
+  async function handleBlockChange(next: CorridorBlockSelection) {
+    skipNextAdjustment();
+    const seq = ++reqSeqRef.current;
+    fetchAbortRef.current?.abort();
+    laterFetchAbortRef.current?.abort();
+    laterFetchAbortRef.current = null;
+    const ac = new AbortController();
+    fetchAbortRef.current = ac;
+
+    setExtraLaterTrips([]);
+    setLaterCursor(null);
+    setLoadingLater(false);
+    setLaterEmptyNote(null);
+    setShowEarlier(false);
+    setVisibleCount(12);
+    setLoading(true);
+    try {
+      const sp = new URLSearchParams({
+        from: corridor.from.code,
+        to: corridor.to.code,
+        date: next.date,
+        at: next.atTime,
+        mode: "block",
+        anchor: next.anchor,
+      });
+      const res = await fetch(`/api/live/corridor?${sp.toString()}`, {
+        signal: ac.signal,
+      });
+      if (res.ok && seq === reqSeqRef.current) {
+        const json = (await res.json()) as CorridorLiveTripsResult;
+        const nextBars = buildCorridorTimeBars(json.trips);
+        const autoSelected =
+          next.autoSelectBar === "first" && nextBars.length > 0
+            ? nextBars[0]
+            : next.autoSelectBar === "last" && nextBars.length > 0
+              ? nextBars[nextBars.length - 1]
+              : null;
+        const fetchedAt = Date.now();
+        const nextScopeKey = `${json.from.code}:${json.to.code}:${json.date}:${json.atTime}:${next.mode === "now" ? "now" : "custom"}`;
+        setCorridor(json);
+        setIsNowMode(next.mode === "now");
+        setManualFreshness({
+          scopeKey: nextScopeKey,
+          checkedAtMs: fetchedAt,
+          updatedAtMs: null,
+        });
+        setSelectedBarState(
+          autoSelected
+            ? { key: autoSelected.key, fallbackBar: autoSelected }
+            : null,
+        );
+        setVisibleCount(12);
+        setScrollResetSeq((n) => n + 1);
+
+        if (typeof window !== "undefined") {
+          const url = new URL(window.location.href);
+          if (next.mode === "now") {
+            url.searchParams.delete("date");
+            url.searchParams.delete("at");
+          } else {
+            url.searchParams.set("date", autoSelected?.depDate ?? json.date);
+            url.searchParams.set("at", autoSelected?.depTimeHm ?? json.atTime);
+          }
+          window.history.replaceState(null, "", url.toString());
+        }
+      }
+    } catch {
+      // Ignore aborted/transient network errors
+    } finally {
+      if (seq === reqSeqRef.current) {
+        setLoading(false);
+      }
+    }
+  }
+
+  async function handleRefresh() {
+    captureScrollAnchor();
+    if (isNowMode) {
+      await Promise.all(
+        [
+          refresh(),
+          isViewingToday && serializedMissing ? refreshPinned() : null,
+        ].filter((p): p is Promise<void> => p !== null),
+      );
+      return;
+    }
+
+    const seq = ++reqSeqRef.current;
+    fetchAbortRef.current?.abort();
+    const ac = new AbortController();
+    fetchAbortRef.current = ac;
+    setManualRefreshing(true);
+    try {
+      const sp = new URLSearchParams({
+        from: corridor.from.code,
+        to: corridor.to.code,
+        date: corridor.date,
+        at: corridor.atTime,
+        mode: "block",
+        anchor: corridor.blockAnchor ?? "center",
+        _: String(Date.now()),
+      });
+      const corridorFetch = fetch(`/api/live/corridor?${sp.toString()}`, {
+        cache: "no-store",
+        signal: ac.signal,
+      }).then(async (res) => {
+        if (res.ok && !ac.signal.aborted && seq === reqSeqRef.current) {
+          const json = (await res.json()) as CorridorLiveTripsResult;
+          if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+          const refreshedBars = buildCorridorTimeBars(json.trips);
+          const refreshedAt = Date.now();
+          const dataChanged = json.hash !== corridor.hash;
+          setCorridor(json);
+          setManualFreshness((prev) => ({
+            scopeKey: freshnessScopeKey,
+            checkedAtMs: refreshedAt,
+            updatedAtMs: dataChanged
+              ? refreshedAt
+              : prev && prev.scopeKey === freshnessScopeKey
+                ? prev.updatedAtMs
+                : null,
+          }));
+          setSelectedBarState((prev) => {
+            if (!prev) return null;
+            const hit = refreshedBars.find((b) => b.key === prev.key);
+            return hit ? { key: hit.key, fallbackBar: hit } : prev;
+          });
+        }
+      });
+      await Promise.all(
+        [
+          corridorFetch,
+          isViewingToday && serializedMissing ? refreshPinned() : null,
+        ].filter((p): p is Promise<void> => p !== null),
+      );
+    } catch {
+      // Ignore aborted/transient network errors
+    } finally {
+      if (seq === reqSeqRef.current) {
+        setManualRefreshing(false);
+      }
+    }
+  }
+
+  function handleSelectBar(barKey: string | null) {
+    skipNextAdjustment();
+    if (!barKey) {
+      setSelectedBarState(null);
+      return;
+    }
+    const match = bars.find((b) => b.key === barKey) ?? null;
+    setSelectedBarState(match ? { key: match.key, fallbackBar: match } : null);
+  }
 
   async function handleLoadLater() {
     if (
@@ -762,60 +893,6 @@ export function CorridorLivePicker({
     }
   }
 
-  const visiblePrimaryTrips = isBarFiltered
-    ? primaryTrips
-    : primaryTrips.slice(0, visibleCount);
-  const hasMorePrimary = !isBarFiltered && primaryTrips.length > visibleCount;
-  const canLoadLater =
-    !isBarFiltered &&
-    !hasMorePrimary &&
-    (visiblePrimaryTrips.length > 0 || earlierTrips.length > 0) &&
-    Boolean(effectiveWindowEndDate && effectiveWindowEndHm);
-  const earlierLabel =
-    earlierTrips.length === 0
-      ? ""
-      : showEarlier
-        ? `Hide earlier (${earlierTrips.length})`
-        : earlierTrips.length === 1
-          ? `Earlier in this block (${earlierTrips[0].depTimeHm})`
-          : `Earlier in this block (${earlierTrips.length} · ${earlierTrips[0].depTimeHm}–${earlierTrips[earlierTrips.length - 1].depTimeHm})`;
-  const tomorrowUk = addCalendarDays(activeCorridor.todayUk, 1);
-  const corridorSlug = buildCorridorSlug(
-    activeCorridor.from.name,
-    activeCorridor.to.name,
-  );
-
-  const liveStatusSlot = (
-    <div className="inline-flex items-center gap-2">
-      {isNowMode && (anyConnected || anyPolling) ? (
-        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
-          <span
-            className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-            aria-hidden="true"
-          />
-          Live
-        </span>
-      ) : isNowMode && anyStreamEnabled && anyPaused ? (
-        <span className="font-mono text-[11px] text-[var(--text-muted)]">
-          Paused
-        </span>
-      ) : isNowMode && anyStreamEnabled ? (
-        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
-          <span
-            className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
-            aria-hidden="true"
-          />
-          Reconnecting…
-        </span>
-      ) : null}
-      <LiveRefreshButton
-        refreshing={anyRefreshing}
-        onRefresh={handleRefresh}
-        label="Refresh live departures"
-      />
-    </div>
-  );
-
   return (
     <div ref={containerRef} className="space-y-5">
       <div className="space-y-2.5">
@@ -838,7 +915,6 @@ export function CorridorLivePicker({
           nowMs={nowMs}
           referenceMs={targetMs}
           loading={loading}
-          rightSlot={liveStatusSlot}
         />
 
         {activeCorridor.dayPeakSummary ? (
@@ -856,81 +932,136 @@ export function CorridorLivePicker({
         ) : null}
       </div>
 
-      {showPinnedSection && pinnedRouteTrips.length > 0 ? (
-        <div className="space-y-2 border-l-2 border-l-[var(--train-ink)] pl-3">
-          <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-            <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>Pinned on this route</span>
-          </p>
-          <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-            {pinnedRouteTrips.map((trip) => (
-              <LiveTripCard
-                key={trip.rid ?? trip.tripKey}
-                trip={trip}
-                nowMs={nowMs}
-                showRouteTitle={false}
-                showSaveButton
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {isBarFiltered && selectedBar ? (
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-              {selectedBar.trips.length === 1
-                ? `${selectedBar.depTimeHm} departure`
-                : `${selectedBar.depTimeHm} departures (${selectedBar.trips.length})`}
-            </p>
-            <button
-              type="button"
-              onClick={() => handleSelectBar(null)}
-              className="cursor-pointer text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
-            >
-              Show all in block
-            </button>
-          </div>
-          <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-            {visiblePrimaryTrips.map((trip) => (
-              <LiveTripCard
-                key={trip.rid ?? trip.tripKey}
-                trip={trip}
-                nowMs={nowMs}
-                showRouteTitle={false}
-                showSaveButton
-              />
-            ))}
-          </div>
-        </div>
-      ) : visiblePrimaryTrips.length > 0 ? (
-        <div className="space-y-5">
-          {earlierTrips.length > 0 ? (
-            <div className="space-y-2">
+      <div className="space-y-3">
+        <LiveStickyBar
+          barRef={stickyBarRef}
+          streaming={isNowMode && anyStreamEnabled}
+          connected={anyConnected}
+          polling={anyPolling}
+          paused={anyPaused}
+          refreshing={anyRefreshing}
+          lastCheckedAtMs={lastCheckedAtMs}
+          lastUpdatedAtMs={lastUpdatedAtMs}
+          nowMs={nowMs}
+          idleLabel={!isNowMode ? customWindowLabel : undefined}
+          contextSlot={
+            isBarFiltered && selectedBar ? (
+              <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
+                · {selectedBar.depTimeHm}
+              </span>
+            ) : null
+          }
+          rightExtra={
+            isBarFiltered && selectedBar ? (
               <button
                 type="button"
-                aria-expanded={showEarlier}
-                aria-controls={earlierListId}
-                onClick={() => setShowEarlier((prev) => !prev)}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                onClick={() => handleSelectBar(null)}
+                className="cursor-pointer text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
               >
-                <ChevronDown
-                  className={`h-3.5 w-3.5 shrink-0 transition-transform ${
-                    showEarlier ? "rotate-180" : ""
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{earlierLabel}</span>
+                Show all
               </button>
-              {showEarlier ? (
-                <div
-                  id={earlierListId}
-                  className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]"
-                >
-                  {earlierTrips.map((trip) => (
+            ) : null
+          }
+          onRefresh={handleRefresh}
+          refreshLabel="Refresh live departures"
+        />
+
+        <div ref={tripsListRef} className="space-y-5">
+          {showPinnedSection && pinnedRouteTrips.length > 0 ? (
+            <div className="space-y-2 border-l-2 border-l-[var(--train-ink)] pl-3">
+              <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>Pinned on this route</span>
+              </p>
+              <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                {pinnedRouteTrips.map((trip) => (
+                  <LiveTripCard
+                    key={getTripAnchorId(trip)}
+                    trip={trip}
+                    nowMs={nowMs}
+                    showRouteTitle={false}
+                    showSaveButton
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {isBarFiltered && selectedBar ? (
+            <div className="space-y-2">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                {selectedBar.trips.length === 1
+                  ? `${selectedBar.depTimeHm} departure`
+                  : `${selectedBar.depTimeHm} departures (${selectedBar.trips.length})`}
+              </p>
+              <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                {visiblePrimaryTrips.map((trip) => (
+                  <LiveTripCard
+                    key={getTripAnchorId(trip)}
+                    trip={trip}
+                    nowMs={nowMs}
+                    showRouteTitle={false}
+                    showSaveButton
+                  />
+                ))}
+              </div>
+            </div>
+          ) : visiblePrimaryTrips.length > 0 ? (
+            <div className="space-y-5">
+              {earlierTrips.length > 0 ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    aria-expanded={showEarlier}
+                    aria-controls={earlierListId}
+                    onClick={() => {
+                      skipNextAdjustment();
+                      setShowEarlier((prev) => !prev);
+                    }}
+                    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                        showEarlier ? "rotate-180" : ""
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>{earlierLabel}</span>
+                  </button>
+                  {showEarlier ? (
+                    <div
+                      id={earlierListId}
+                      className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]"
+                    >
+                      {earlierTrips.map((trip) => (
+                        <LiveTripCard
+                          key={getTripAnchorId(trip)}
+                          trip={trip}
+                          nowMs={nowMs}
+                          showRouteTitle={false}
+                          showSaveButton
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="space-y-2">
+                {pinnedRouteTrips.length > 0 ||
+                (showEarlier && earlierTrips.length > 0) ? (
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                    {blockAnchor === "before"
+                      ? "Departures in block"
+                      : !isNowMode && blockAnchor === "center"
+                        ? `Departures from ${activeCorridor.atTime}`
+                        : "Upcoming departures"}
+                  </p>
+                ) : null}
+                <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                  {visiblePrimaryTrips.map((trip) => (
                     <LiveTripCard
-                      key={trip.rid ?? `${trip.serviceDate}|${trip.tripKey}`}
+                      key={getTripAnchorId(trip)}
                       trip={trip}
                       nowMs={nowMs}
                       showRouteTitle={false}
@@ -938,104 +1069,80 @@ export function CorridorLivePicker({
                     />
                   ))}
                 </div>
+              </div>
+            </div>
+          ) : earlierTrips.length > 0 ? (
+            <div className="space-y-2">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                Earlier in this block
+              </p>
+              <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                {earlierTrips.map((trip) => (
+                  <LiveTripCard
+                    key={getTripAnchorId(trip)}
+                    trip={trip}
+                    nowMs={nowMs}
+                    showRouteTitle={false}
+                    showSaveButton
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-6 text-xs text-[var(--text-muted)]">
+              <span>
+                {activeCorridor.windowStartHm && activeCorridor.windowEndHm
+                  ? pinnedRouteTrips.length > 0
+                    ? `No other departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
+                    : `No departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
+                  : `No departures around ${activeCorridor.atTime} on ${activeCorridor.date}.`}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleBlockChange({
+                    date: tomorrowUk,
+                    atTime: "08:00",
+                    mode: "custom",
+                    anchor: "center",
+                  })
+                }
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] sm:min-h-8"
+              >
+                Tomorrow 08:00
+              </button>
+            </div>
+          )}
+
+          {hasMorePrimary ? (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((c) => c + 12)}
+              className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+            >
+              Show more ({primaryTrips.length - visibleCount})
+            </button>
+          ) : canLoadLater && effectiveWindowEndDate && effectiveWindowEndHm ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button
+                type="button"
+                disabled={loadingLater || loading}
+                onClick={() => void handleLoadLater()}
+                className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-55"
+              >
+                {loadingLater
+                  ? "Loading later departures…"
+                  : `Later departures (from ${formatCorridorDayPrefix(effectiveWindowEndDate, activeCorridor.todayUk)}${effectiveWindowEndHm})`}
+              </button>
+              {laterEmptyNote ? (
+                <span className="text-xs text-[var(--text-muted)]">
+                  {laterEmptyNote}
+                </span>
               ) : null}
             </div>
           ) : null}
-
-          <div className="space-y-2">
-            {pinnedRouteTrips.length > 0 ||
-            (showEarlier && earlierTrips.length > 0) ? (
-              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                {blockAnchor === "before"
-                  ? "Departures in block"
-                  : !isNowMode && blockAnchor === "center"
-                    ? `Departures from ${activeCorridor.atTime}`
-                    : "Upcoming departures"}
-              </p>
-            ) : null}
-            <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-              {visiblePrimaryTrips.map((trip) => (
-                <LiveTripCard
-                  key={trip.rid ?? `${trip.serviceDate}|${trip.tripKey}`}
-                  trip={trip}
-                  nowMs={nowMs}
-                  showRouteTitle={false}
-                  showSaveButton
-                />
-              ))}
-            </div>
-          </div>
         </div>
-      ) : earlierTrips.length > 0 ? (
-        <div className="space-y-2">
-          <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-            Earlier in this block
-          </p>
-          <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-            {earlierTrips.map((trip) => (
-              <LiveTripCard
-                key={trip.rid ?? `${trip.serviceDate}|${trip.tripKey}`}
-                trip={trip}
-                nowMs={nowMs}
-                showRouteTitle={false}
-                showSaveButton
-              />
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-6 text-xs text-[var(--text-muted)]">
-          <span>
-            {activeCorridor.windowStartHm && activeCorridor.windowEndHm
-              ? pinnedRouteTrips.length > 0
-                ? `No other departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
-                : `No departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
-              : `No departures around ${activeCorridor.atTime} on ${activeCorridor.date}.`}
-          </span>
-          <button
-            type="button"
-            onClick={() =>
-              void handleBlockChange({
-                date: tomorrowUk,
-                atTime: "08:00",
-                mode: "custom",
-                anchor: "center",
-              })
-            }
-            className="inline-flex min-h-9 cursor-pointer items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] sm:min-h-8"
-          >
-            Tomorrow 08:00
-          </button>
-        </div>
-      )}
-
-      {hasMorePrimary ? (
-        <button
-          type="button"
-          onClick={() => setVisibleCount((c) => c + 12)}
-          className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
-        >
-          Show more ({primaryTrips.length - visibleCount})
-        </button>
-      ) : canLoadLater && effectiveWindowEndDate && effectiveWindowEndHm ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button
-            type="button"
-            disabled={loadingLater || loading}
-            onClick={() => void handleLoadLater()}
-            className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-55"
-          >
-            {loadingLater
-              ? "Loading later departures…"
-              : `Later departures (from ${formatCorridorDayPrefix(effectiveWindowEndDate, activeCorridor.todayUk)}${effectiveWindowEndHm})`}
-          </button>
-          {laterEmptyNote ? (
-            <span className="text-xs text-[var(--text-muted)]">
-              {laterEmptyNote}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+      </div>
 
       {showHistoryLink ? (
         <div className="border-t border-[var(--border-subtle)] pt-4 text-xs">

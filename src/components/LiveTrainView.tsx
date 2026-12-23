@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import { formatTimeHm } from "@/lib/format";
+import {
+  formatDepartureCountdown,
+  getTripAnchorId,
+  resolveDepartureDisplay,
+} from "@/lib/live-trip-display";
 import type {
   LiveTripLocation,
   LiveTripSnapshot,
@@ -143,11 +148,13 @@ export function LiveTrainView({
   nowMs,
   size = "md",
   previewStop,
+  hideScheduleSummary = false,
 }: {
   trip: LiveTripSnapshot;
   nowMs?: number;
   size?: "sm" | "md";
   previewStop?: LiveTripStop | null;
+  hideScheduleSummary?: boolean;
 }) {
   // 0. Past/Preview stop state (muted gray, non-live, identical height)
   if (previewStop && (!previewStop.isCurrent || trip.status === "completed")) {
@@ -350,11 +357,13 @@ export function LiveTrainView({
         ? loc
           ? `Running · ${loc}`
           : "Running"
-        : depTimeText !== "-"
-          ? `Scheduled · Departs ${depTimeText}${inMin ? ` (${inMin})` : ""}${
-              trip.depPlatform ? ` · Plat ${trip.depPlatform}` : ""
-            }`
-          : "Scheduled today";
+        : hideScheduleSummary
+          ? "Scheduled"
+          : depTimeText !== "-"
+            ? `Scheduled · Departs ${depTimeText}${inMin ? ` (${inMin})` : ""}${
+                trip.depPlatform ? ` · Plat ${trip.depPlatform}` : ""
+              }`
+            : "Scheduled today";
     const rightText =
       trip.status === "running"
         ? (formatRelativeUpdated(trip.currentLocation?.timeIso, nowMs) ??
@@ -590,66 +599,110 @@ export function LiveTripCard({
   showSaveButton?: boolean;
   compact?: boolean;
 }) {
-  const depLabel =
-    formatTimeHm(trip.actualDeparture ?? trip.scheduledDeparture) !== "-"
-      ? formatTimeHm(trip.actualDeparture ?? trip.scheduledDeparture)
-      : trip.depTimeHm;
-  const arrLabel = formatTimeHm(trip.actualArrival ?? trip.scheduledArrival);
-  const isDelayed =
-    !trip.isCancelled && trip.depDelayMin != null && trip.depDelayMin > 1;
+  const dep = resolveDepartureDisplay(trip);
+  const countdown = formatDepartureCountdown(trip, nowMs);
+  const anchorId = getTripAnchorId(trip);
 
   const tripId = trip.rid ?? trip.uid;
   const tripHref = `/train/${encodeURIComponent(tripId)}?from=${encodeURIComponent(trip.from.code)}&to=${encodeURIComponent(trip.to.code)}`;
 
+  const countdownClass =
+    countdown?.tone === "due"
+      ? "font-semibold text-[var(--live-ink)]"
+      : countdown?.tone === "soon"
+        ? "font-medium text-[var(--text-primary)]"
+        : "text-[var(--text-muted)]";
+
+  const hasDest = Boolean(trip.trainDestName?.trim());
+  const hasOperator = Boolean(trip.operatorShortName?.trim());
+
   return (
-    <article className="group relative -mx-3 space-y-3 rounded-md px-3 py-4 transition-colors hover:bg-[var(--bg-subtle,rgba(0,0,0,0.02))]">
+    <article
+      data-trip-anchor={anchorId}
+      className="group relative -mx-3 space-y-3 rounded-md px-3 py-4 transition-colors hover:bg-[var(--bg-subtle,rgba(0,0,0,0.02))]"
+    >
       <Link
         href={tripHref}
         className="absolute inset-0 z-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
-        aria-label={`View live train ${trip.from.name} to ${trip.to.name} at ${depLabel}`}
+        aria-label={`View live train ${trip.from.name} to ${trip.to.name} at ${dep.scheduledHm}${dep.showStruckScheduled && dep.actualHm ? `, expected ${dep.actualHm}` : ""}${trip.depPlatform ? `, Platform ${trip.depPlatform}` : ""}`}
       />
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 space-y-0.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
           {showRouteTitle ? (
             <p className="truncate font-serif text-base font-semibold text-[var(--text-primary)] group-hover:underline">
               {trip.from.name} → {trip.to.name}
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
-            <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
-              {depLabel}
-            </span>
-            {isDelayed ? (
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            {dep.isCancelled ? (
+              <span className="font-mono text-lg font-semibold leading-none tracking-tight tabular-nums text-[var(--text-muted)] line-through sm:text-xl">
+                {dep.scheduledHm}
+              </span>
+            ) : dep.showStruckScheduled ? (
+              <>
+                <span className="font-mono text-sm leading-none tabular-nums text-[var(--text-muted)] line-through sm:text-base">
+                  {dep.scheduledHm}
+                </span>
+                <span className="font-mono text-lg font-semibold leading-none tracking-tight tabular-nums text-[var(--signal-amber)] sm:text-xl">
+                  {dep.primaryHm}
+                </span>
+              </>
+            ) : (
+              <span className="font-mono text-lg font-semibold leading-none tracking-tight tabular-nums text-[var(--text-primary)] sm:text-xl">
+                {dep.primaryHm}
+              </span>
+            )}
+
+            {dep.delayLabel ? (
               <span className="font-mono text-xs font-medium tabular-nums text-[var(--signal-amber)]">
-                +{trip.depDelayMin}m
+                {dep.delayLabel}
               </span>
             ) : null}
-            {arrLabel !== "-" ? (
-              <span className="font-mono tabular-nums text-[var(--text-muted)]">
-                → {arrLabel}
+
+            {countdown ? (
+              <span
+                className={`font-mono text-xs tabular-nums ${countdownClass}`}
+              >
+                {countdown.label}
               </span>
             ) : null}
-            {trip.depPlatform ? (
-              <span className="font-mono text-[var(--text-muted)]">
-                Plat {trip.depPlatform}
-              </span>
-            ) : null}
-            {trip.operatorShortName ? (
-              <span className="text-[var(--text-muted)]">
-                {trip.operatorShortName}
-              </span>
-            ) : null}
-            {trip.trainDestName &&
-            trip.trainDestName.toLowerCase() !== trip.to.name.toLowerCase() ? (
-              <span className="truncate text-[11px] text-[var(--text-muted)]">
-                (to {trip.trainDestName})
+
+            {dep.arrivalHm ? (
+              <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                → {dep.arrivalHm}
               </span>
             ) : null}
           </div>
+
+          {hasDest || hasOperator ? (
+            <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs">
+              {hasDest ? (
+                <span className="truncate font-medium text-[var(--text-primary)]">
+                  to {trip.trainDestName}
+                </span>
+              ) : null}
+              {hasDest && hasOperator ? (
+                <span aria-hidden="true" className="text-[var(--text-muted)]">
+                  ·
+                </span>
+              ) : null}
+              {hasOperator ? (
+                <span className="truncate text-[var(--text-muted)]">
+                  {trip.operatorShortName}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
         </div>
 
-        <div className="relative z-10 flex shrink-0 items-center gap-2">
+        <div className="relative z-10 flex shrink-0 items-center gap-2 pt-0.5">
+          {trip.depPlatform ? (
+            <span className="pointer-events-none font-mono text-xs tabular-nums text-[var(--text-primary)]">
+              <span className="text-[var(--text-muted)]">Plat</span>{" "}
+              <span className="font-semibold">{trip.depPlatform}</span>
+            </span>
+          ) : null}
           {showSaveButton ? (
             <SaveTripButton
               compact
@@ -676,6 +729,7 @@ export function LiveTripCard({
           trip={trip}
           nowMs={nowMs}
           size={compact ? "sm" : "md"}
+          hideScheduleSummary
         />
       </div>
     </article>

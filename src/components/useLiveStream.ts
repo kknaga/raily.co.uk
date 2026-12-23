@@ -8,6 +8,7 @@ import {
   isStreamStale,
   LIVE_STREAM_FALLBACK_POLL_MS,
   LIVE_STREAM_RESUME_SNAPSHOT_AGE_MS,
+  LIVE_STREAM_TICK_MS,
   LIVE_STREAM_WATCHDOG_MS,
   shouldEnterFallbackPolling,
   shouldFetchSnapshotOnResume,
@@ -21,6 +22,8 @@ export interface UseLiveStreamResult<T> {
   paused: boolean;
   refreshing: boolean;
   nowMs: number;
+  lastCheckedAtMs: number | null;
+  lastUpdatedAtMs: number | null;
   refresh: () => Promise<void>;
 }
 
@@ -41,12 +44,14 @@ export function useLiveStream<T>({
   initialData,
   initialHash,
   enabled,
+  initialNowMs,
   containerRef,
 }: {
   url: string | null;
   initialData: T;
   initialHash: string;
   enabled: boolean;
+  initialNowMs?: number;
   containerRef?: RefObject<HTMLElement | null>;
 }): UseLiveStreamResult<T> {
   void containerRef;
@@ -56,6 +61,12 @@ export function useLiveStream<T>({
     baseHash: string;
     value: T;
     latestHash: string;
+  } | null>(null);
+  const [freshnessState, setFreshnessState] = useState<{
+    url: string;
+    baseHash: string;
+    checkedAtMs: number;
+    updatedAtMs: number | null;
   } | null>(null);
   const [connState, setConnState] = useState<{
     url: string;
@@ -78,7 +89,11 @@ export function useLiveStream<T>({
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() =>
+    initialNowMs != null && Number.isFinite(initialNowMs)
+      ? initialNowMs
+      : Date.now(),
+  );
 
   const lastHashRef = useRef(initialHash);
   const esRef = useRef<EventSource | null>(null);
@@ -121,6 +136,28 @@ export function useLiveStream<T>({
     };
   }, []);
 
+  const recordFreshness = useCallback(
+    (targetUrl: string, atMs: number, dataChanged: boolean) => {
+      setFreshnessState((prev) => {
+        const sameScope =
+          prev != null &&
+          prev.url === targetUrl &&
+          prev.baseHash === initialHash;
+        return {
+          url: targetUrl,
+          baseHash: initialHash,
+          checkedAtMs: atMs,
+          updatedAtMs: dataChanged
+            ? atMs
+            : sameScope
+              ? prev.updatedAtMs
+              : null,
+        };
+      });
+    },
+    [initialHash],
+  );
+
   const fetchSnapshotQuiet = useCallback(
     async (targetUrl: string): Promise<boolean> => {
       bgSnapshotAbortRef.current?.abort();
@@ -141,13 +178,15 @@ export function useLiveStream<T>({
           return false;
         }
         const now = Date.now();
+        const prevHash = lastHashRef.current;
         const nextHash =
           parsed &&
           typeof parsed === "object" &&
           "hash" in parsed &&
           parsed.hash
             ? String(parsed.hash)
-            : lastHashRef.current;
+            : prevHash;
+        const dataChanged = nextHash !== prevHash;
         lastHashRef.current = nextHash;
         lastDataAtRef.current = now;
         lastActivityAtRef.current = now;
@@ -157,6 +196,7 @@ export function useLiveStream<T>({
           value: parsed,
           latestHash: nextHash,
         });
+        recordFreshness(targetUrl, now, dataChanged);
         setNowMs(now);
         return true;
       } catch {
@@ -167,7 +207,7 @@ export function useLiveStream<T>({
         }
       }
     },
-    [initialHash],
+    [initialHash, recordFreshness],
   );
 
   useEffect(() => {
@@ -402,13 +442,15 @@ export function useLiveStream<T>({
         markConfirmed();
         try {
           const parsed = JSON.parse(ev.data) as T & { hash?: string };
+          const prevHash = lastHashRef.current;
           const nextHash =
             parsed &&
             typeof parsed === "object" &&
             "hash" in parsed &&
             parsed.hash
               ? String(parsed.hash)
-              : lastHashRef.current;
+              : prevHash;
+          const dataChanged = nextHash !== prevHash;
           lastHashRef.current = nextHash;
           setStreamed({
             url,
@@ -416,6 +458,7 @@ export function useLiveStream<T>({
             value: parsed,
             latestHash: nextHash,
           });
+          recordFreshness(url, ts, dataChanged);
           setNowMs(ts);
         } catch {
           // Ignore malformed frame
@@ -433,12 +476,16 @@ export function useLiveStream<T>({
         const ts = Date.now();
         lastDataAtRef.current = ts;
         markConfirmed();
+        recordFreshness(url, ts, false);
         setNowMs(ts);
       };
 
       const handlePing = () => {
         if (disposed || currentEs !== es) return;
+        const ts = Date.now();
         markConfirmed();
+        recordFreshness(url, ts, false);
+        setNowMs(ts);
       };
 
       const handleStreamError = () => {
@@ -486,7 +533,7 @@ export function useLiveStream<T>({
       window.clearInterval(watchdog);
       closeCurrentEs();
     };
-  }, [fetchSnapshotQuiet, initialHash, isWatching, streamGen, url]);
+  }, [fetchSnapshotQuiet, initialHash, isWatching, recordFreshness, streamGen, url]);
 
   const refresh = useCallback(async () => {
     if (!url) return;
@@ -508,13 +555,15 @@ export function useLiveStream<T>({
         const parsed = (await res.json()) as T & { hash?: string };
         if (ac.signal.aborted || seq !== refreshSeqRef.current) return;
         const now = Date.now();
+        const prevHash = lastHashRef.current;
         const nextHash =
           parsed &&
           typeof parsed === "object" &&
           "hash" in parsed &&
           parsed.hash
             ? String(parsed.hash)
-            : lastHashRef.current;
+            : prevHash;
+        const dataChanged = nextHash !== prevHash;
         lastHashRef.current = nextHash;
         lastDataAtRef.current = now;
         lastActivityAtRef.current = now;
@@ -524,6 +573,7 @@ export function useLiveStream<T>({
           value: parsed,
           latestHash: nextHash,
         });
+        recordFreshness(url, now, dataChanged);
         setNowMs(now);
         setIsOnline(true);
         setPageHidden(false);
@@ -543,14 +593,14 @@ export function useLiveStream<T>({
         }
       }
     }
-  }, [enabled, initialHash, url]);
+  }, [enabled, initialHash, recordFreshness, url]);
 
-  // Lightweight 30s tick while visible so "Updated Xm ago" stays fresh with 0 network calls
+  // Lightweight 15s tick while visible so countdowns & freshness labels stay fresh with 0 network calls
   useEffect(() => {
     if (!tabVisible) return;
     const timer = window.setInterval(() => {
       setNowMs(Date.now());
-    }, 30_000);
+    }, LIVE_STREAM_TICK_MS);
     return () => window.clearInterval(timer);
   }, [tabVisible]);
 
@@ -568,6 +618,19 @@ export function useLiveStream<T>({
     pollingState?.gen === streamGen &&
     pollingState?.healthy === true;
 
+  const activeFreshness =
+    freshnessState &&
+    freshnessState.url === url &&
+    freshnessState.baseHash === initialHash
+      ? freshnessState
+      : null;
+  const lastCheckedAtMs =
+    activeFreshness?.checkedAtMs ??
+    (initialNowMs != null && Number.isFinite(initialNowMs)
+      ? initialNowMs
+      : null);
+  const lastUpdatedAtMs = activeFreshness?.updatedAtMs ?? null;
+
   return {
     data,
     connected,
@@ -575,6 +638,8 @@ export function useLiveStream<T>({
     paused: enabled && !isWatching,
     refreshing,
     nowMs,
+    lastCheckedAtMs,
+    lastUpdatedAtMs,
     refresh,
   };
 }

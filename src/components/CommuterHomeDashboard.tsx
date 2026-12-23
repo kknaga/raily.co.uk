@@ -44,8 +44,9 @@ import {
   type SavedTripSpec,
   type VisitedRailEntry,
 } from "@/lib/saved-rail";
+import { getTripAnchorId } from "@/lib/live-trip-display";
 import { resolveFirstStationMatch } from "./HomeFinderHero";
-import { LiveRefreshButton } from "./LiveRefreshButton";
+import { LiveStickyBar, useTripListScrollAnchor } from "./LiveStickyBar";
 import { LiveTripCard } from "./LiveTrainView";
 import { startNavigationProgress } from "./NavigationProgress";
 import { PinButton } from "./PinButton";
@@ -193,6 +194,8 @@ export function CommuterHomeDashboard({
   const addFromInputRef = useRef<HTMLInputElement>(null);
   const addToInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLElement>(null);
+  const stickyBarRef = useRef<HTMLDivElement>(null);
+  const boardTripsRef = useRef<HTMLDivElement>(null);
 
   const [fromStation, setFromStation] = useState<StationOption | null>(null);
   const [fromQuery, setFromQuery] = useState("");
@@ -426,6 +429,8 @@ export function CommuterHomeDashboard({
     paused: corridorPaused,
     refreshing: corridorRefreshing,
     nowMs: corridorNowMs,
+    lastCheckedAtMs: corridorCheckedAtMs,
+    lastUpdatedAtMs: corridorUpdatedAtMs,
     refresh: refreshCorridor,
   } = useLiveStream<{
     corridor: CorridorLiveTripsResult | null;
@@ -437,6 +442,7 @@ export function CommuterHomeDashboard({
     initialData: corridorStreamInitial,
     initialHash: hydratedCorridor?.hash ?? "empty",
     enabled: corridorStreamEnabled,
+    initialNowMs: mountTimeMs,
     containerRef: listRef,
   });
 
@@ -560,6 +566,8 @@ export function CommuterHomeDashboard({
     paused: tripsPaused,
     refreshing: tripsRefreshing,
     nowMs: tripsNowMs,
+    lastCheckedAtMs: tripsCheckedAtMs,
+    lastUpdatedAtMs: tripsUpdatedAtMs,
     refresh: refreshTrips,
   } = useLiveStream<{ trips: LiveTripSnapshot[]; hash: string }>({
     url: serializedTrips
@@ -568,6 +576,7 @@ export function CommuterHomeDashboard({
     initialData: streamInitialData,
     initialHash: hydratedHash,
     enabled: shouldStream,
+    initialNowMs: mountTimeMs,
     containerRef: listRef,
   });
 
@@ -674,7 +683,38 @@ export function CommuterHomeDashboard({
   const refreshing = corridorRefreshing || tripsRefreshing;
   const canRefreshBoard = Boolean(activeCorridorKey || serializedTrips);
 
+  const lastCheckedAtMs = [corridorCheckedAtMs, tripsCheckedAtMs]
+    .filter((v): v is number => v != null && Number.isFinite(v))
+    .reduce<number | null>((max, v) => (max == null || v > max ? v : max), null);
+  const lastUpdatedAtMs = [corridorUpdatedAtMs, tripsUpdatedAtMs]
+    .filter((v): v is number => v != null && Number.isFinite(v))
+    .reduce<number | null>((max, v) => (max == null || v > max ? v : max), null);
+
+  const boardListSignature = useMemo(
+    () =>
+      [
+        activeCorridorKey ?? "",
+        activeRoutePinnedTrips.map((t) => getTripAnchorId(t)).join(","),
+        visibleCorridorTrips.map((t) => getTripAnchorId(t)).join(","),
+        otherRoutePinnedTrips.map((t) => getTripAnchorId(t)).join(","),
+      ].join("|"),
+    [
+      activeCorridorKey,
+      activeRoutePinnedTrips,
+      otherRoutePinnedTrips,
+      visibleCorridorTrips,
+    ],
+  );
+
+  const { captureNow: captureScrollAnchor, skipNextAdjustment } =
+    useTripListScrollAnchor({
+      listRef: boardTripsRef,
+      stickyBarRef,
+      listSignature: boardListSignature,
+    });
+
   async function handleRefreshBoard() {
+    captureScrollAnchor();
     await Promise.all(
       [
         activeCorridorKey ? refreshCorridor() : null,
@@ -682,39 +722,6 @@ export function CommuterHomeDashboard({
       ].filter((p): p is Promise<void> => p !== null),
     );
   }
-
-  const liveStatusCluster = (
-    <span className="inline-flex items-center gap-2">
-      {connected || polling ? (
-        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--live-ink)]">
-          <span
-            className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-            aria-hidden="true"
-          />
-          Live updates on
-        </span>
-      ) : paused ? (
-        <span>Paused</span>
-      ) : anyStreamEnabled ? (
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
-            aria-hidden="true"
-          />
-          Reconnecting…
-        </span>
-      ) : (
-        <span>Live only when active</span>
-      )}
-      {canRefreshBoard ? (
-        <LiveRefreshButton
-          refreshing={refreshing}
-          onRefresh={handleRefreshBoard}
-          label="Refresh live trains"
-        />
-      ) : null}
-    </span>
-  );
 
   function handleSwapInputs() {
     const prevFrom = fromStation;
@@ -1072,6 +1079,7 @@ export function CommuterHomeDashboard({
                           type="button"
                           aria-pressed={isSelected}
                           onClick={() => {
+                            skipNextAdjustment();
                             writeSelectedHomeCorridor(c.key);
                             setReversed(false);
                             setShowAllCorridor(false);
@@ -1144,6 +1152,7 @@ export function CommuterHomeDashboard({
                   <button
                     type="button"
                     onClick={() => {
+                      skipNextAdjustment();
                       setReversed((r) => !r);
                       setShowAllCorridor(false);
                     }}
@@ -1201,7 +1210,6 @@ export function CommuterHomeDashboard({
                 </div>
 
                 <div className="flex items-center gap-3 font-mono text-[11px] text-[var(--text-muted)]">
-                  {liveStatusCluster}
                   <Link
                     href={`/crowding/${encodeURIComponent(activeCorridorSlug)}`}
                     className="font-sans font-medium text-[var(--text-primary)] hover:underline"
@@ -1210,110 +1218,136 @@ export function CommuterHomeDashboard({
                   </Link>
                 </div>
               </div>
+            </div>
+          ) : null}
 
-              {activeRoutePinnedTrips.length > 0 ? (
-                <div className="space-y-1.5 border-l-2 border-l-[var(--train-ink)] pl-3">
-                  <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                    <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span>
-                      {activeRoutePinnedTrips.length === 1
-                        ? "Pinned service"
-                        : "Pinned services"}
-                    </span>
-                  </p>
+          <div className="space-y-4">
+            {canRefreshBoard ? (
+              <LiveStickyBar
+                barRef={stickyBarRef}
+                streaming={anyStreamEnabled}
+                connected={connected}
+                polling={polling}
+                paused={paused}
+                refreshing={refreshing}
+                lastCheckedAtMs={lastCheckedAtMs}
+                lastUpdatedAtMs={lastUpdatedAtMs}
+                nowMs={nowMs}
+                idleLabel="Live only when active"
+                onRefresh={handleRefreshBoard}
+                refreshLabel="Refresh live trains"
+              />
+            ) : null}
+
+            <div ref={boardTripsRef} className="space-y-6">
+              {activeCorridorTarget && activeCorridorSlug ? (
+                <div className="space-y-3">
+                  {activeRoutePinnedTrips.length > 0 ? (
+                    <div className="space-y-1.5 border-l-2 border-l-[var(--train-ink)] pl-3">
+                      <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                        <Pin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {activeRoutePinnedTrips.length === 1
+                            ? "Pinned service"
+                            : "Pinned services"}
+                        </span>
+                      </p>
+                      <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                        {activeRoutePinnedTrips.map((trip) => (
+                          <LiveTripCard
+                            key={getTripAnchorId(trip)}
+                            trip={trip}
+                            nowMs={nowMs}
+                            showRouteTitle={false}
+                            compact
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {corridorLoading && visibleCorridorTrips.length === 0 ? (
+                    <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">
+                      Loading live trains around now…
+                    </p>
+                  ) : visibleCorridorTrips.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {activeRoutePinnedTrips.length > 0 ? (
+                        <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                          Upcoming
+                        </p>
+                      ) : null}
+                      <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+                        {visibleCorridorTrips.map((trip) => (
+                          <LiveTripCard
+                            key={getTripAnchorId(trip)}
+                            trip={trip}
+                            nowMs={nowMs}
+                            showRouteTitle={false}
+                            compact
+                          />
+                        ))}
+                      </div>
+                      {totalCorridorTrips > 3 ? (
+                        <div className="border-t border-[var(--border-subtle)] pt-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowAllCorridor((v) => !v)}
+                            className="cursor-pointer text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
+                          >
+                            {showAllCorridor
+                              ? "Show fewer"
+                              : `Show ${expandedCorridorCount - 3} more`}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">
+                      {activeRoutePinnedTrips.length > 0
+                        ? "No other departures found in the next few hours. "
+                        : "No departures found in the next few hours. "}
+                      <Link
+                        href={`/crowding/${encodeURIComponent(activeCorridorSlug)}`}
+                        className="font-medium text-[var(--text-primary)] underline"
+                      >
+                        View full timetable
+                      </Link>
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              {otherRoutePinnedTrips.length > 0 ? (
+                <div
+                  className={
+                    activeCorridorTarget
+                      ? "space-y-2 border-t border-[var(--border-subtle)] pt-5"
+                      : "space-y-2"
+                  }
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-serif text-base font-semibold text-[var(--text-primary)]">
+                      {activeCorridorTarget
+                        ? "Pinned on other routes"
+                        : "Your pinned services"}
+                    </h3>
+                  </div>
                   <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                    {activeRoutePinnedTrips.map((trip) => (
+                    {otherRoutePinnedTrips.map((trip) => (
                       <LiveTripCard
-                        key={trip.tripKey}
+                        key={getTripAnchorId(trip)}
                         trip={trip}
                         nowMs={nowMs}
-                        showRouteTitle={false}
+                        showRouteTitle
                         compact
                       />
                     ))}
                   </div>
                 </div>
               ) : null}
-
-              {corridorLoading && visibleCorridorTrips.length === 0 ? (
-                <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">
-                  Loading live trains around now…
-                </p>
-              ) : visibleCorridorTrips.length > 0 ? (
-                <div className="space-y-1.5">
-                  {activeRoutePinnedTrips.length > 0 ? (
-                    <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                      Upcoming
-                    </p>
-                  ) : null}
-                  <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                    {visibleCorridorTrips.map((trip) => (
-                      <LiveTripCard
-                        key={trip.tripKey}
-                        trip={trip}
-                        nowMs={nowMs}
-                        showRouteTitle={false}
-                        compact
-                      />
-                    ))}
-                  </div>
-                  {totalCorridorTrips > 3 ? (
-                    <div className="border-t border-[var(--border-subtle)] pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowAllCorridor((v) => !v)}
-                        className="cursor-pointer text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
-                      >
-                        {showAllCorridor
-                          ? "Show fewer"
-                          : `Show ${expandedCorridorCount - 3} more`}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">
-                  {activeRoutePinnedTrips.length > 0
-                    ? "No other departures found in the next few hours. "
-                    : "No departures found in the next few hours. "}
-                  <Link
-                    href={`/crowding/${encodeURIComponent(activeCorridorSlug)}`}
-                    className="font-medium text-[var(--text-primary)] underline"
-                  >
-                    View full timetable
-                  </Link>
-                </p>
-              )}
             </div>
-          ) : null}
-
-          {otherRoutePinnedTrips.length > 0 ? (
-            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-serif text-base font-semibold text-[var(--text-primary)]">
-                  {activeCorridorTarget
-                    ? "Pinned on other routes"
-                    : "Your pinned services"}
-                </h3>
-                {!activeCorridorTarget ? (
-                  <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                    {liveStatusCluster}
-                  </div>
-                ) : null}
-              </div>
-              <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                {otherRoutePinnedTrips.map((trip) => (
-                  <LiveTripCard
-                    key={trip.tripKey}
-                    trip={trip}
-                    nowMs={nowMs}
-                    showRouteTitle
-                    compact
-                  />
-                ))}
-              </div>
-            </div>
-          ) : null}
+          </div>
         </section>
       ) : (
         <section

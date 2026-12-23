@@ -8,6 +8,7 @@ import {
   EVENT_SOURCE_CLOSED,
   EVENT_SOURCE_CONNECTING,
   EVENT_SOURCE_OPEN,
+  formatLiveFreshness,
   isStreamStale,
   LIVE_STREAM_CONNECT_TIMEOUT_MS,
   LIVE_STREAM_FALLBACK_THRESHOLD,
@@ -266,4 +267,56 @@ test("LiveStreamHub.getTopicPayload reuses fresh bucket cache and bypasses on fo
   } finally {
     unsub();
   }
+});
+
+test("formatLiveFreshness distinguishes recent updates from routine checks", () => {
+  const base = 1_700_000_000_000;
+  assert.equal(
+    formatLiveFreshness({
+      lastCheckedAtMs: null,
+      lastUpdatedAtMs: null,
+      nowMs: base,
+    }),
+    null,
+  );
+  assert.equal(
+    formatLiveFreshness({
+      lastCheckedAtMs: base - 10_000,
+      lastUpdatedAtMs: null,
+      nowMs: base,
+    }),
+    "Checked just now",
+  );
+  assert.equal(
+    formatLiveFreshness({
+      lastCheckedAtMs: base - 5_000,
+      lastUpdatedAtMs: base - 20_000,
+      nowMs: base,
+    }),
+    "Updated just now",
+  );
+  assert.equal(
+    formatLiveFreshness({
+      lastCheckedAtMs: base - 10_000,
+      lastUpdatedAtMs: base - 60_000,
+      nowMs: base,
+    }),
+    "Checked just now",
+  );
+  assert.equal(
+    formatLiveFreshness({
+      lastCheckedAtMs: base - 180_000,
+      lastUpdatedAtMs: base - 180_000,
+      nowMs: base,
+    }),
+    "Checked 3m ago",
+  );
+  assert.equal(
+    formatLiveFreshness({
+      lastCheckedAtMs: base - 7_200_000,
+      lastUpdatedAtMs: null,
+      nowMs: base,
+    }),
+    "Checked 2h ago",
+  );
 });

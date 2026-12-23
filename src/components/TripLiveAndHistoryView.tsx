@@ -12,6 +12,7 @@ import {
 } from "./CarriageMatrixView";
 import { TrainGlyph } from "./CrowdingGlyphs";
 import { LiveRefreshButton } from "./LiveRefreshButton";
+import { LiveStatusReadout } from "./LiveStickyBar";
 import { LiveTrainView } from "./LiveTrainView";
 import { RouteStopSpine } from "./RouteStopSpine";
 import { useLiveStream } from "./useLiveStream";
@@ -44,6 +45,7 @@ export function TripLiveAndHistoryView({
   delayRepayEligible,
   delayRepayUrl,
   operatorShortName,
+  initialNowMs,
 }: {
   initialLive: LiveTripSnapshot | null;
   initialHistory: TripCrowdingHistoryResult | null;
@@ -52,6 +54,7 @@ export function TripLiveAndHistoryView({
   delayRepayEligible: boolean;
   delayRepayUrl: string;
   operatorShortName: string;
+  initialNowMs?: number;
 }) {
   const [activeTab, setActiveTab] = useState<TripTab>(
     initialLive ? initialTab : "history",
@@ -90,12 +93,15 @@ export function TripLiveAndHistoryView({
     paused,
     refreshing,
     nowMs,
+    lastCheckedAtMs,
+    lastUpdatedAtMs,
     refresh,
   } = useLiveStream<{ trip: LiveTripSnapshot | null; hash: string }>({
     url: streamUrl,
     initialData: liveStreamInitial,
     initialHash: initialLive?.versionHash ?? "missing",
     enabled: shouldStream,
+    initialNowMs,
     containerRef: liveContainerRef,
   });
 
@@ -341,37 +347,6 @@ export function TripLiveAndHistoryView({
             </button>
           ) : null}
         </div>
-
-        {activeTab === "live" && isToday && liveTrip ? (
-          <div className="inline-flex items-center gap-2 pb-2">
-            {shouldStream && (connected || polling) ? (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--live-ink)]">
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
-                  aria-hidden="true"
-                />
-                Live
-              </span>
-            ) : shouldStream && paused ? (
-              <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                Paused
-              </span>
-            ) : shouldStream ? (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--text-muted)]">
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-[var(--text-muted)]/55"
-                  aria-hidden="true"
-                />
-                Reconnecting…
-              </span>
-            ) : null}
-            <LiveRefreshButton
-              refreshing={refreshing}
-              onRefresh={refresh}
-              label="Refresh live train status"
-            />
-          </div>
-        ) : null}
       </div>
 
       {/* LIVE TAB (strictly live-only view) */}
@@ -391,7 +366,33 @@ export function TripLiveAndHistoryView({
               ref={stickyTrainRef}
               className="raily-sticky-train -mx-4 sm:-mx-6"
             >
-              <div className="raily-sticky-train-inner px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] sm:px-6">
+              <div className="raily-sticky-train-inner space-y-2.5 px-4 pb-3 pt-[calc(0.625rem+env(safe-area-inset-top,0px))] sm:px-6">
+                {isToday ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <LiveStatusReadout
+                      streaming={shouldStream}
+                      connected={connected}
+                      polling={polling}
+                      paused={paused}
+                      refreshing={refreshing}
+                      lastCheckedAtMs={lastCheckedAtMs}
+                      lastUpdatedAtMs={lastUpdatedAtMs}
+                      nowMs={nowMs}
+                      idleLabel={
+                        liveTrip.status === "completed"
+                          ? "Completed"
+                          : liveTrip.status === "cancelled"
+                            ? "Cancelled"
+                            : undefined
+                      }
+                    />
+                    <LiveRefreshButton
+                      refreshing={refreshing}
+                      onRefresh={refresh}
+                      label="Refresh live train status"
+                    />
+                  </div>
+                ) : null}
                 <LiveTrainView
                   trip={liveTrip}
                   nowMs={nowMs}
@@ -400,7 +401,33 @@ export function TripLiveAndHistoryView({
               </div>
             </div>
           ) : (
-            <section className="space-y-4">
+            <section className="space-y-3">
+              {isToday ? (
+                <div className="flex items-center justify-between gap-2">
+                  <LiveStatusReadout
+                    streaming={shouldStream}
+                    connected={connected}
+                    polling={polling}
+                    paused={paused}
+                    refreshing={refreshing}
+                    lastCheckedAtMs={lastCheckedAtMs}
+                    lastUpdatedAtMs={lastUpdatedAtMs}
+                    nowMs={nowMs}
+                    idleLabel={
+                      liveTrip.status === "completed"
+                        ? "Completed"
+                        : liveTrip.status === "cancelled"
+                          ? "Cancelled"
+                          : undefined
+                    }
+                  />
+                  <LiveRefreshButton
+                    refreshing={refreshing}
+                    onRefresh={refresh}
+                    label="Refresh live train status"
+                  />
+                </div>
+              ) : null}
               <LiveTrainView
                 trip={liveTrip}
                 nowMs={nowMs}
@@ -491,7 +518,7 @@ export function TripLiveAndHistoryView({
                                 : st.stopSeq,
                             )
                           }
-                          className={`group flex cursor-pointer scroll-mt-[calc(11rem+env(safe-area-inset-top,0px))] items-stretch gap-3 rounded-md px-2 text-xs transition-colors ${
+                          className={`group flex cursor-pointer scroll-mt-[calc(13.25rem+env(safe-area-inset-top,0px))] items-stretch gap-3 rounded-md px-2 text-xs transition-colors ${
                             isPreviewing
                               ? "bg-[var(--border-subtle)]/50"
                               : st.isCurrent && isAtStation

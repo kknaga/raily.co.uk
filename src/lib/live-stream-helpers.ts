@@ -1,4 +1,5 @@
 export const LIVE_STREAM_KEEPALIVE_MS = 15_000;
+export const LIVE_STREAM_TICK_MS = 15_000;
 export const LIVE_STREAM_HEARTBEAT_STALE_MS = 40_000;
 export const LIVE_STREAM_CONNECT_TIMEOUT_MS = 10_000;
 export const LIVE_STREAM_FOCUS_STALE_MS = 20_000;
@@ -101,4 +102,53 @@ export function shouldFetchSnapshotOnResume({
     hiddenDurationMs >= LIVE_STREAM_RESUME_SNAPSHOT_AGE_MS ||
     lastActivityAgeMs >= LIVE_STREAM_FOCUS_STALE_MS
   );
+}
+
+/**
+ * Formats a quiet freshness readout for the sticky live bar.
+ * Confirms recent data updates ("Updated just now") for 45s after a real change,
+ * otherwise confirms when the feed was last checked ("Checked just now" / "Checked 2m ago").
+ */
+export function formatLiveFreshness({
+  lastCheckedAtMs,
+  lastUpdatedAtMs,
+  nowMs,
+}: {
+  lastCheckedAtMs: number | null;
+  lastUpdatedAtMs: number | null;
+  nowMs: number;
+}): string | null {
+  if (!Number.isFinite(nowMs)) return null;
+  const hasChecked =
+    lastCheckedAtMs != null && Number.isFinite(lastCheckedAtMs);
+  const hasUpdated =
+    lastUpdatedAtMs != null && Number.isFinite(lastUpdatedAtMs);
+  if (!hasChecked && !hasUpdated) return null;
+
+  if (hasUpdated) {
+    const updatedAgeSec = Math.max(
+      0,
+      Math.round((nowMs - lastUpdatedAtMs!) / 1000),
+    );
+    if (updatedAgeSec < 45) {
+      return "Updated just now";
+    }
+  }
+
+  const refMs =
+    hasChecked && hasUpdated
+      ? Math.max(lastCheckedAtMs!, lastUpdatedAtMs!)
+      : hasChecked
+        ? lastCheckedAtMs!
+        : lastUpdatedAtMs!;
+  const checkedAgeSec = Math.max(0, Math.round((nowMs - refMs) / 1000));
+  if (checkedAgeSec < 45) {
+    return "Checked just now";
+  }
+  const diffMin = Math.round(checkedAgeSec / 60);
+  if (diffMin < 60) {
+    return `Checked ${diffMin}m ago`;
+  }
+  const diffHr = Math.floor(diffMin / 60);
+  return `Checked ${diffHr}h ago`;
 }

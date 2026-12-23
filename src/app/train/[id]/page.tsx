@@ -23,6 +23,10 @@ const TRAIN_PROFILE_TTL_MS = 120_000;
 const TRIP_HISTORY_TTL_MS = 300_000;
 const MAX_CACHE_ENTRIES = 500;
 
+function getServerNowMs(): number {
+  return Date.now();
+}
+
 type CacheBox<T> = { value: T; expiresAt: number };
 const gTrain = globalThis as unknown as {
   __railyTrainProfileCache?: Map<string, CacheBox<Awaited<ReturnType<typeof getTrainProfile>>>>;
@@ -121,6 +125,7 @@ export default async function TrainProfilePage({
   ]);
 
   const { latestRun, operator, consistDefects } = profile;
+  const serverNowMs = getServerNowMs();
   const todayUk = getTodayUkDateStr();
   const isToday = latestRun.serviceDate === todayUk;
   const isPastRun = latestRun.serviceDate < todayUk;
@@ -266,6 +271,7 @@ export default async function TrainProfilePage({
         delayRepayEligible={latestRun.delayRepayEligible && !isFutureLatest}
         delayRepayUrl={operator.claimUrl}
         operatorShortName={operator.shortName}
+        initialNowMs={serverNowMs}
       />
 
       <AdSlot id="train-mid" placement="mid" />

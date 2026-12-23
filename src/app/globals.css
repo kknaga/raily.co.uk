@@ -919,5 +919,52 @@ ins.adsbygoogle[data-ad-status="filled"] iframe {
 }
 
 html:has(.raily-sticky-train) {
-  scroll-padding-top: calc(11rem + env(safe-area-inset-top, 0px));
+  scroll-padding-top: calc(13.25rem + env(safe-area-inset-top, 0px));
+}
+
+/* Quiet single-row state-aware sticky live status & refresh bar */
+.raily-sticky-bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 20;
+  container-type: scroll-state;
+  container-name: live-status-bar;
+}
+
+.raily-sticky-bar-inner {
+  background-color: var(--bg-page);
+  border-bottom: 1px solid transparent;
+  box-shadow: 0 0 0 0 transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .raily-sticky-bar-inner {
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+}
+
+@container live-status-bar scroll-state(stuck: top) {
+  .raily-sticky-bar-inner {
+    border-bottom-color: var(--border-subtle);
+    box-shadow: 0 6px 14px -8px rgb(0 0 0 / 0.18);
+  }
+}
+
+.raily-sticky-bar.is-stuck > .raily-sticky-bar-inner {
+  border-bottom-color: var(--border-subtle);
+  box-shadow: 0 6px 14px -8px rgb(0 0 0 / 0.18);
+}
+
+@media (forced-colors: active) {
+  @container live-status-bar scroll-state(stuck: top) {
+    .raily-sticky-bar-inner {
+      border-bottom-color: CanvasText;
+      box-shadow: none;
+    }
+  }
+
+  .raily-sticky-bar.is-stuck > .raily-sticky-bar-inner {
+    border-bottom-color: CanvasText;
+    box-shadow: none;
+  }
 }
