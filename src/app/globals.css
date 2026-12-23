@@ -75,6 +75,18 @@
   --crowd-very-busy-tint-light: #faeaea;
   --crowd-very-busy-tint-dark: #311c1f;
 
+  /* 4-band monochrome crowding tokens for historical & completed trains (AA non-text contrast) */
+  --crowd-mono-quiet-light: #e5e7ea;
+  --crowd-mono-quiet-dark: #1b212a;
+  --crowd-mono-quiet-border-light: #7e8896;
+  --crowd-mono-quiet-border-dark: #5e6a7c;
+  --crowd-mono-moderate-light: #838f9f;
+  --crowd-mono-moderate-dark: #5e6c7f;
+  --crowd-mono-busy-light: #4d5a6b;
+  --crowd-mono-busy-dark: #98a6b8;
+  --crowd-mono-very-busy-light: #161b22;
+  --crowd-mono-very-busy-dark: #e8edf3;
+
   /* Monochrome UK platform-screen train tokens + green live ink */
   --train-ink-light: #000000;
   --train-ink-dark: #ffffff;
@@ -122,6 +134,11 @@
   --crowd-busy-tint: var(--crowd-busy-tint-light);
   --crowd-very-busy: var(--crowd-very-busy-light);
   --crowd-very-busy-tint: var(--crowd-very-busy-tint-light);
+  --crowd-mono-quiet: var(--crowd-mono-quiet-light);
+  --crowd-mono-quiet-border: var(--crowd-mono-quiet-border-light);
+  --crowd-mono-moderate: var(--crowd-mono-moderate-light);
+  --crowd-mono-busy: var(--crowd-mono-busy-light);
+  --crowd-mono-very-busy: var(--crowd-mono-very-busy-light);
   --train-ink: var(--train-ink-light);
   --live-ink: var(--live-ink-light);
   --train-empty: var(--train-empty-light);
@@ -161,6 +178,11 @@
     --crowd-busy-tint: var(--crowd-busy-tint-dark);
     --crowd-very-busy: var(--crowd-very-busy-dark);
     --crowd-very-busy-tint: var(--crowd-very-busy-tint-dark);
+    --crowd-mono-quiet: var(--crowd-mono-quiet-dark);
+    --crowd-mono-quiet-border: var(--crowd-mono-quiet-border-dark);
+    --crowd-mono-moderate: var(--crowd-mono-moderate-dark);
+    --crowd-mono-busy: var(--crowd-mono-busy-dark);
+    --crowd-mono-very-busy: var(--crowd-mono-very-busy-dark);
     --train-ink: var(--train-ink-dark);
     --live-ink: var(--live-ink-dark);
     --train-empty: var(--train-empty-dark);
@@ -201,6 +223,11 @@
     --crowd-busy-tint: light-dark(var(--crowd-busy-tint-light), var(--crowd-busy-tint-dark));
     --crowd-very-busy: light-dark(var(--crowd-very-busy-light), var(--crowd-very-busy-dark));
     --crowd-very-busy-tint: light-dark(var(--crowd-very-busy-tint-light), var(--crowd-very-busy-tint-dark));
+    --crowd-mono-quiet: light-dark(var(--crowd-mono-quiet-light), var(--crowd-mono-quiet-dark));
+    --crowd-mono-quiet-border: light-dark(var(--crowd-mono-quiet-border-light), var(--crowd-mono-quiet-border-dark));
+    --crowd-mono-moderate: light-dark(var(--crowd-mono-moderate-light), var(--crowd-mono-moderate-dark));
+    --crowd-mono-busy: light-dark(var(--crowd-mono-busy-light), var(--crowd-mono-busy-dark));
+    --crowd-mono-very-busy: light-dark(var(--crowd-mono-very-busy-light), var(--crowd-mono-very-busy-dark));
     --train-ink: light-dark(var(--train-ink-light), var(--train-ink-dark));
     --live-ink: light-dark(var(--live-ink-light), var(--live-ink-dark));
     --train-empty: light-dark(var(--train-empty-light), var(--train-empty-dark));

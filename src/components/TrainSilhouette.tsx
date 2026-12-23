@@ -45,6 +45,39 @@ export function getCapacityTone(pct: number): {
   };
 }
 
+export function getMonochromeCapacityTone(pct: number): {
+  bgVar: string;
+  borderVar: string | null;
+  label: string;
+} {
+  if (pct < 50) {
+    return {
+      bgVar: "var(--crowd-mono-quiet)",
+      borderVar: "var(--crowd-mono-quiet-border)",
+      label: "Seats free",
+    };
+  }
+  if (pct < 75) {
+    return {
+      bgVar: "var(--crowd-mono-moderate)",
+      borderVar: null,
+      label: "Moderate",
+    };
+  }
+  if (pct < 90) {
+    return {
+      bgVar: "var(--crowd-mono-busy)",
+      borderVar: null,
+      label: "Busy",
+    };
+  }
+  return {
+    bgVar: "var(--crowd-mono-very-busy)",
+    borderVar: null,
+    label: "Very crowded",
+  };
+}
+
 function getBorderColorClass(palette: TrainSilhouettePalette): string {
   return palette === "muted"
     ? "border-[var(--train-muted-border)]"

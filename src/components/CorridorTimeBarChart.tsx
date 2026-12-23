@@ -14,7 +14,7 @@ import {
   type CorridorTimeBar,
 } from "@/lib/corridor-timeline";
 import { addCalendarDays } from "@/lib/rail/operators";
-import { getCapacityTone } from "./TrainSilhouette";
+import { getCapacityTone, getMonochromeCapacityTone } from "./TrainSilhouette";
 
 export interface CorridorBlockSelection {
   date: string;
@@ -51,6 +51,21 @@ function formatCrowdingSourceLabel(
   if (source === "typical") return "Typical";
   if (source === "completed") return "Completed";
   return null;
+}
+
+function getBlockVisualStyle(pct: number, isLive: boolean) {
+  if (isLive) {
+    return {
+      backgroundColor: getCapacityTone(pct).barVar,
+      forcedColorAdjust: "none" as const,
+    };
+  }
+  const mono = getMonochromeCapacityTone(pct);
+  return {
+    backgroundColor: mono.bgVar,
+    ...(mono.borderVar ? { border: `1px solid ${mono.borderVar}` } : {}),
+    forcedColorAdjust: "none" as const,
+  };
 }
 
 export function CorridorTimeBarChart({
@@ -835,15 +850,14 @@ export function CorridorTimeBarChart({
                             ? "cancelled"
                             : "no capacity data";
 
+                    const isLiveDisplay = display.source === "live";
                     const visualTopPx =
                       row.yPx - row.hitTopPx - VERTICAL_BAR_HEIGHT_PX / 2;
                     const stripStateClass = isSelected
                       ? "opacity-100 rounded-[2px] ring-1 ring-[var(--train-ink)] ring-offset-1 ring-offset-[var(--bg-page)] forced-colors:outline forced-colors:outline-2 forced-colors:outline-[ButtonText]"
                       : selectedBarKey != null
-                        ? "opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100"
-                        : display.source === "live"
-                          ? "opacity-100"
-                          : "opacity-80 group-hover:opacity-100 group-focus-visible:opacity-100";
+                        ? "opacity-40 rounded-[2px] group-hover:opacity-100 group-focus-visible:opacity-100"
+                        : "opacity-100 rounded-[2px] group-hover:ring-1 group-hover:ring-[var(--border-control)] group-hover:ring-offset-1 group-hover:ring-offset-[var(--bg-page)] group-focus-visible:ring-1 group-focus-visible:ring-[var(--train-ink)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-[var(--bg-page)]";
 
                     const emptyBlockCount =
                       display.kind === "none" &&
@@ -940,10 +954,10 @@ export function CorridorTimeBarChart({
                                       })
                                     }
                                     className="block h-full rounded-[1.5px]"
-                                    style={{
-                                      backgroundColor: tone.barVar,
-                                      forcedColorAdjust: "none",
-                                    }}
+                                    style={getBlockVisualStyle(
+                                      coach.loadingPct,
+                                      isLiveDisplay,
+                                    )}
                                   />
                                 );
                               })}
@@ -952,12 +966,10 @@ export function CorridorTimeBarChart({
                             display.wholeTrainPct != null ? (
                             <span
                               className="block h-full w-full rounded-[1.5px]"
-                              style={{
-                                backgroundColor: getCapacityTone(
-                                  display.wholeTrainPct,
-                                ).barVar,
-                                forcedColorAdjust: "none",
-                              }}
+                              style={getBlockVisualStyle(
+                                display.wholeTrainPct,
+                                isLiveDisplay,
+                              )}
                             />
                           ) : display.kind === "cancelled" ||
                             bar.allCancelled ? (
