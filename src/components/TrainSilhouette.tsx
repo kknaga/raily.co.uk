@@ -9,17 +9,25 @@ export type TrainSilhouetteCoach = {
   toiletStatus?: string | null;
 };
 
-export type TrainSilhouettePalette = "monochrome" | "capacity" | "muted";
+export type TrainSilhouettePalette =
+  | "monochrome"
+  | "capacity"
+  | "past"
+  | "typical";
 export type TrainSilhouetteSize = "xs" | "sm" | "md";
 
 export function getCapacityTone(pct: number): {
   barVar: string;
+  pastVar: string;
+  tintVar: string;
   textVar: string;
   label: string;
 } {
   if (pct < 50) {
     return {
       barVar: "var(--crowd-quiet)",
+      pastVar: "var(--crowd-past-quiet)",
+      tintVar: "var(--crowd-quiet-tint)",
       textVar: "var(--crowd-quiet)",
       label: "Seats free",
     };
@@ -27,6 +35,8 @@ export function getCapacityTone(pct: number): {
   if (pct < 75) {
     return {
       barVar: "var(--crowd-moderate)",
+      pastVar: "var(--crowd-past-moderate)",
+      tintVar: "var(--crowd-moderate-tint)",
       textVar: "var(--crowd-moderate)",
       label: "Moderate",
     };
@@ -34,61 +44,49 @@ export function getCapacityTone(pct: number): {
   if (pct < 90) {
     return {
       barVar: "var(--crowd-busy)",
+      pastVar: "var(--crowd-past-busy)",
+      tintVar: "var(--crowd-busy-tint)",
       textVar: "var(--crowd-busy)",
       label: "Busy",
     };
   }
   return {
     barVar: "var(--crowd-very-busy)",
+    pastVar: "var(--crowd-past-very-busy)",
+    tintVar: "var(--crowd-very-busy-tint)",
     textVar: "var(--crowd-very-busy)",
     label: "Very crowded",
   };
 }
 
-export function getMutedCapacityTone(pct: number): {
-  aVar: string;
-  bVar: string;
-  label: string;
-} {
-  if (pct < 50) {
-    return {
-      aVar: "var(--crowd-muted-quiet-a)",
-      bVar: "var(--crowd-muted-quiet-b)",
-      label: "Seats free",
-    };
-  }
-  if (pct < 75) {
-    return {
-      aVar: "var(--crowd-muted-moderate-a)",
-      bVar: "var(--crowd-muted-moderate-b)",
-      label: "Moderate",
-    };
-  }
-  if (pct < 90) {
-    return {
-      aVar: "var(--crowd-muted-busy-a)",
-      bVar: "var(--crowd-muted-busy-b)",
-      label: "Busy",
-    };
-  }
+export function getPastCapacityStyle(pct: number) {
+  const tone = getCapacityTone(pct);
   return {
-    aVar: "var(--crowd-muted-very-busy-a)",
-    bVar: "var(--crowd-muted-very-busy-b)",
-    label: "Very crowded",
+    backgroundColor: tone.pastVar,
+    forcedColorAdjust: "none" as const,
   };
 }
 
-export function getMutedCapacityStyle(pct: number, stripePx = 4) {
-  const tone = getMutedCapacityTone(pct);
+export function getTypicalCapacityStyle(pct: number, stripePx = 2, withBorder = false) {
+  const tone = getCapacityTone(pct);
   return {
-    backgroundColor: tone.aVar,
-    backgroundImage: `repeating-linear-gradient(-45deg, ${tone.aVar} 0 ${stripePx}px, ${tone.bVar} ${stripePx}px ${stripePx * 2}px)`,
+    backgroundColor: tone.tintVar,
+    backgroundImage: `repeating-linear-gradient(-45deg, ${tone.pastVar} 0 ${stripePx}px, transparent ${stripePx}px ${stripePx * 2.5}px)`,
+    ...(withBorder ? { borderColor: tone.pastVar } : {}),
+    forcedColorAdjust: "none" as const,
+  };
+}
+
+export function getCancelledHatchStyle(stripePx = 1.5) {
+  return {
+    backgroundColor: "var(--signal-crimson-tint)",
+    backgroundImage: `repeating-linear-gradient(-45deg, var(--signal-crimson) 0 ${stripePx}px, transparent ${stripePx}px ${stripePx * 4}px)`,
     forcedColorAdjust: "none" as const,
   };
 }
 
 function getBorderColorClass(palette: TrainSilhouettePalette): string {
-  return palette === "muted"
+  return palette === "past" || palette === "typical"
     ? "border-[var(--train-muted-border)]"
     : "border-[var(--train-border)]";
 }
@@ -103,7 +101,9 @@ function getTrackLineClass(
   palette: TrainSilhouettePalette,
   isEmptyOrCancelled: boolean,
 ): string {
-  if (palette === "muted") return "bg-[var(--train-muted-border)]/35";
+  if (palette === "past" || palette === "typical") {
+    return "bg-[var(--train-muted-border)]/35";
+  }
   return isEmptyOrCancelled
     ? "bg-[var(--train-border)]/25"
     : "bg-[var(--train-border)]/35";
@@ -165,7 +165,7 @@ export function TrainSilhouette({
   const gapClass = isXs ? "gap-[2px]" : "gap-1";
   const stackGap = isXs ? "space-y-1" : "space-y-1.5";
   const couplerBg =
-    palette === "muted"
+    palette === "past" || palette === "typical"
       ? "bg-[var(--train-muted-border)]"
       : "bg-[var(--train-border)]";
 
@@ -214,10 +214,29 @@ export function TrainSilhouette({
         : "No crowding data";
     const resolvedAria =
       ariaLabel ?? (isCancelled ? "Cancelled train" : fallbackLabel);
-    const bodyBorder =
-      palette === "muted"
-        ? `${borderWidth} border-dashed border-[var(--train-muted-border)] bg-[var(--bg-page)]`
-        : `${borderWidth} border-dashed border-[var(--border-control)] bg-transparent`;
+
+    if (isCancelled) {
+      return (
+        <div className={stackGap} role="img" aria-label={resolvedAria}>
+          <div className={`relative ${trackPb}`}>
+            <div
+              className={`w-full ${wholeShape} ${borderWidth} border-[var(--signal-crimson)] forced-colors:border-[CanvasText] ${isXs ? "h-5" : "h-6"}`}
+              style={getCancelledHatchStyle(1.5)}
+              aria-hidden="true"
+            />
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px] bg-[var(--signal-crimson)]/40"
+              aria-hidden="true"
+            />
+          </div>
+          {footerLabel != null ? (
+            <div className="flex h-4 items-center justify-center truncate pt-0.5 text-center font-mono text-xs leading-none text-[var(--signal-crimson)]">
+              {footerLabel}
+            </div>
+          ) : null}
+        </div>
+      );
+    }
 
     return (
       <div className={stackGap} role="img" aria-label={resolvedAria}>
@@ -231,7 +250,7 @@ export function TrainSilhouette({
 
         <div className={`relative ${trackPb}`}>
           <div
-            className={`w-full ${wholeShape} ${bodyBorder} ${boxHeight}`}
+            className={`w-full ${wholeShape} ${borderWidth} border-[var(--crowd-nodata-border)] bg-[var(--crowd-nodata-bg)] forced-colors:border-[GrayText] ${boxHeight}`}
             aria-hidden="true"
           />
           <div
@@ -243,11 +262,9 @@ export function TrainSilhouette({
         {isXs ? (
           <div className="flex h-3 items-center justify-center truncate font-mono text-[10px] leading-none text-[var(--text-muted)]">
             {footerLabel ??
-              (isCancelled
-                ? "Cancelled"
-                : carriageCount
-                  ? `${carriageCount} coaches · no data`
-                  : "No crowding data")}
+              (carriageCount
+                ? `${carriageCount} coaches · no data`
+                : "No crowding data")}
           </div>
         ) : footerLabel != null ? (
           <div className="flex h-4 items-center justify-center truncate pt-0.5 text-center font-mono text-xs leading-none text-[var(--text-muted)]">
@@ -300,12 +317,15 @@ export function TrainSilhouette({
                       backgroundColor: tone.barVar,
                       forcedColorAdjust: "none" as const,
                     }
-                  : palette === "muted"
-                    ? getMutedCapacityStyle(clamped, 4)
-                    : {}),
+                  : palette === "past"
+                    ? getPastCapacityStyle(clamped)
+                    : palette === "typical"
+                      ? getTypicalCapacityStyle(clamped, 2.5)
+                      : {}),
               }}
             />
-            {palette !== "muted" &&
+            {palette !== "past" &&
+            palette !== "typical" &&
             typicalClamped != null &&
             typicalClamped >= 6 ? (
               <div
@@ -348,9 +368,9 @@ export function TrainSilhouette({
               · {tone.label}
             </span>
           </div>
-        ) : palette === "muted" ? (
+        ) : palette === "past" || palette === "typical" ? (
           <div className="flex h-4 items-center justify-center pt-0.5 text-center font-mono text-xs font-semibold leading-none tabular-nums text-[var(--text-muted)]">
-            {pctPrefix ? `${pctPrefix} ` : ""}
+            {pctPrefix ? `${pctPrefix} ` : palette === "typical" ? "~" : ""}
             {clamped}%
           </div>
         ) : (
@@ -392,14 +412,22 @@ export function TrainSilhouette({
       : `repeat(${coaches.length}, minmax(0, 1fr))`,
   };
   const showPercentSign = !isXs || coaches.length <= 6;
-  const resolvedAria =
-    ariaLabel ??
-    (overallPct != null
-      ? `${coaches.length} carriages, ${overallPct}% overall`
-      : `All ${coaches.length} carriages crowding`);
+  const coachAriaSummary = coaches
+    .map((c) =>
+      c.loadingPct != null
+        ? `Coach ${c.coachNumber} ${Math.max(0, Math.min(100, c.loadingPct))}%`
+        : `Coach ${c.coachNumber} no data`,
+    )
+    .join(", ");
+  const resolvedAria = ariaLabel
+    ? `${ariaLabel}: ${coachAriaSummary}`
+    : overallPct != null
+      ? `${coaches.length} carriages, ${overallPct}% overall: ${coachAriaSummary}`
+      : `${coaches.length} carriages: ${coachAriaSummary}`;
 
   const innerTrain = (
     <div
+      aria-hidden="true"
       className={
         isWide ? `min-w-max ${stackGap}` : `w-full ${stackGap}`
       }
@@ -461,19 +489,21 @@ export function TrainSilhouette({
 
             const titleText = !hasReading
               ? `Coach ${c.coachNumber}: no reading${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
-              : palette === "capacity" && tone
+              : (palette === "capacity" || palette === "past" || palette === "typical") && tone
                 ? `Coach ${c.coachNumber}: ${clamped}% (${tone.label})${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
-                : palette === "muted" && tone
-                  ? `Coach ${c.coachNumber}: ${clamped}% (${tone.label})${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
-                  : `Coach ${c.coachNumber}: ${c.loadingPct}%${
-                      isTypical
-                        ? " usual"
-                        : c.typicalPct != null
-                          ? ` live (usual ${c.typicalPct}%)`
-                          : " live"
-                    }${isFirstClass ? " · First Class" : ""}${
-                      hasAccToilet ? " · Accessible WC" : ""
-                    }${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`;
+                : `Coach ${c.coachNumber}: ${c.loadingPct}%${
+                    isTypical
+                      ? " usual"
+                      : c.typicalPct != null
+                        ? ` live (usual ${c.typicalPct}%)`
+                        : " live"
+                  }${isFirstClass ? " · First Class" : ""}${
+                    hasAccToilet ? " · Accessible WC" : ""
+                  }${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`;
+
+            const coachBoxStyleClass = hasReading
+              ? `${borderWidth} ${borderColor} ${emptyBg}`
+              : `${borderWidth} border-[var(--crowd-nodata-border)] bg-[var(--crowd-nodata-bg)] forced-colors:border-[GrayText]`;
 
             return (
               <div
@@ -482,7 +512,7 @@ export function TrainSilhouette({
                 title={titleText}
               >
                 <div
-                  className={`relative flex w-full items-end overflow-hidden ${borderWidth} ${borderColor} ${emptyBg} ${shapeClass} ${boxHeight}`}
+                  className={`relative flex w-full items-end overflow-hidden ${coachBoxStyleClass} ${shapeClass} ${boxHeight}`}
                 >
                   {hasReading ? (
                     <div
@@ -497,13 +527,16 @@ export function TrainSilhouette({
                               backgroundColor: tone.barVar,
                               forcedColorAdjust: "none" as const,
                             }
-                          : palette === "muted"
-                            ? getMutedCapacityStyle(clamped, 4)
-                            : {}),
+                          : palette === "past"
+                            ? getPastCapacityStyle(clamped)
+                            : palette === "typical"
+                              ? getTypicalCapacityStyle(clamped, 2.5)
+                              : {}),
                       }}
                     />
                   ) : null}
-                  {palette !== "muted" &&
+                  {palette !== "past" &&
+                  palette !== "typical" &&
                   typicalClamped != null &&
                   typicalClamped >= 6 ? (
                     <div
@@ -571,7 +604,7 @@ export function TrainSilhouette({
               ? Math.max(0, Math.min(100, c.loadingPct!))
               : 0;
             const numColor =
-              !hasReading || palette === "muted"
+              !hasReading || palette === "past" || palette === "typical"
                 ? "text-[var(--text-muted)]"
                 : "text-[var(--text-primary)]";
             const fontSize =
@@ -590,20 +623,18 @@ export function TrainSilhouette({
     </div>
   );
 
-  return (
-    <div aria-label={resolvedAria}>
-      {isWide ? (
-        <div
-          tabIndex={0}
-          role="region"
-          aria-label={resolvedAria}
-          className="no-scrollbar overflow-x-auto"
-        >
-          {innerTrain}
-        </div>
-      ) : (
-        innerTrain
-      )}
+  return isWide ? (
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label={resolvedAria}
+      className="no-scrollbar overflow-x-auto"
+    >
+      {innerTrain}
+    </div>
+  ) : (
+    <div role="img" aria-label={resolvedAria}>
+      {innerTrain}
     </div>
   );
 }

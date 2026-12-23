@@ -1420,12 +1420,14 @@ test("computeVerticalTimelineLayout preserves linear time proportions, avoids co
   );
 
   // Selected tick is always present and suppresses ticks within 16px
+  // Regular ticks within 14px of nowYPx are also suppressed so "Now" fits cleanly
   const selTick = spacedLayout.ticks.find((t) => t.isSelected);
   assert.ok(selTick);
   assert.equal(selTick.label, "09:15");
   for (const t of spacedLayout.ticks) {
     if (!t.isSelected) {
       assert.ok(Math.abs(t.yPx - selTick.yPx) >= 16);
+      assert.ok(Math.abs(t.yPx - spacedLayout.nowYPx!) >= 14);
     }
   }
 

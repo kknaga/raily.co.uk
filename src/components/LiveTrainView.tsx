@@ -57,7 +57,7 @@ function TrainStatusBar({
   statusTone = "muted",
   rightText,
 }: {
-  dotColor?: "live" | "muted" | "crimson" | null;
+  dotColor?: "live" | "running" | "muted" | "crimson" | null;
   statusText?: string | null;
   statusTone?: "live" | "muted" | "crimson";
   rightText?: string | null;
@@ -65,9 +65,11 @@ function TrainStatusBar({
   const dotClass =
     dotColor === "live"
       ? "bg-[var(--live-ink)]"
-      : dotColor === "crimson"
-        ? "bg-[var(--signal-crimson)]"
-        : "bg-[var(--text-muted)]";
+      : dotColor === "running"
+        ? "border-[1.5px] border-[var(--live-ink)] bg-transparent"
+        : dotColor === "crimson"
+          ? "bg-[var(--signal-crimson)]"
+          : "bg-[var(--text-muted)]";
   const textClass =
     statusTone === "live"
       ? "text-[var(--live-ink)]"
@@ -130,11 +132,7 @@ function resolveEmptyCoaches(trip: LiveTripSnapshot): TrainSilhouetteCoach[] {
       loadingPct: null,
     }));
   }
-  return ["1", "2", "3", "4"].map((n) => ({
-    coachNumber: n,
-    coachClass: null,
-    loadingPct: null,
-  }));
+  return [];
 }
 
 /**
@@ -176,7 +174,7 @@ export function LiveTrainView({
           />
           <TrainSilhouette
             coaches={previewStop.liveCoaches}
-            palette="muted"
+            palette="past"
             size={size}
             tooltipSuffix={`at ${previewStop.stationName}`}
             ariaLabel={`Carriage crowding at ${previewStop.stationName} across ${previewStop.liveCoaches.length} carriages`}
@@ -199,7 +197,7 @@ export function LiveTrainView({
             overallPct={pct}
             carriageCount={trip.carriageCount}
             topLabel={`${pct}% overall`}
-            palette="muted"
+            palette="past"
             size={size}
             ariaLabel={`At ${previewStop.stationName}, ${pct}% full`}
           />
@@ -217,12 +215,12 @@ export function LiveTrainView({
         <div className="space-y-2.5">
           <TrainStatusBar
             dotColor="muted"
-            statusText={`At ${previewStop.stationName}`}
+            statusText={`At ${previewStop.stationName} · Typical`}
             rightText={timeLabel}
           />
           <TrainSilhouette
             coaches={previewStop.historicalCoaches}
-            palette="muted"
+            palette="typical"
             size={size}
             tooltipSuffix={`at ${previewStop.stationName}`}
             ariaLabel={`Typical carriage crowding at ${previewStop.stationName} across ${previewStop.historicalCoaches.length} carriages`}
@@ -241,17 +239,17 @@ export function LiveTrainView({
         <div className="space-y-2.5">
           <TrainStatusBar
             dotColor="muted"
-            statusText={`At ${previewStop.stationName}`}
+            statusText={`At ${previewStop.stationName} · Typical`}
             rightText={timeLabel}
           />
           <TrainSilhouette
             coaches={[]}
             overallPct={pct}
             carriageCount={trip.carriageCount}
-            topLabel={`${pct}% overall`}
-            palette="muted"
+            topLabel={`Whole train · ~${pct}%`}
+            palette="typical"
             size={size}
-            ariaLabel={`At ${previewStop.stationName}, ${pct}% full`}
+            ariaLabel={`At ${previewStop.stationName}, typically ${pct}% full`}
           />
         </div>
       );
@@ -282,7 +280,7 @@ export function LiveTrainView({
           coaches={isWholeTrainOnly ? [] : resolveEmptyCoaches(trip)}
           overallPct={null}
           carriageCount={trip.carriageCount}
-          palette="muted"
+          palette="past"
           size={size}
           footerLabel={footerLabel}
           ariaLabel={`At ${previewStop.stationName}, ${footerLabel.toLowerCase()}`}
@@ -352,22 +350,33 @@ export function LiveTrainView({
       trip.historicalCoaches && trip.historicalCoaches.length > 0
         ? trip.historicalCoaches.length
         : trip.carriageCount;
+    const hasHistorical =
+      (trip.historicalCoaches && trip.historicalCoaches.length > 0) ||
+      trip.historicalWholeTrainPct != null;
     const statusText =
       trip.status === "running"
         ? loc
           ? `Running · ${loc}`
           : "Running"
         : hideScheduleSummary
-          ? "Scheduled"
+          ? hasHistorical
+            ? "Typical crowding"
+            : "Scheduled"
           : depTimeText !== "-"
             ? `Scheduled · Departs ${depTimeText}${inMin ? ` (${inMin})` : ""}${
                 trip.depPlatform ? ` · Plat ${trip.depPlatform}` : ""
-              }`
-            : "Scheduled today";
+              }${hasHistorical ? " · Typical" : ""}`
+            : hasHistorical
+              ? "Scheduled · Typical"
+              : "Scheduled today";
     const rightText =
       trip.status === "running"
-        ? (formatRelativeUpdated(trip.currentLocation?.timeIso, nowMs) ??
-          (coachCount ? `${coachCount} coaches` : null))
+        ? hasHistorical
+          ? coachCount
+            ? `Typical · ${coachCount} coaches`
+            : "Typical"
+          : (formatRelativeUpdated(trip.currentLocation?.timeIso, nowMs) ??
+            (coachCount ? `${coachCount} coaches` : null))
         : coachCount
           ? `${coachCount} coaches`
           : null;
@@ -376,14 +385,14 @@ export function LiveTrainView({
       return (
         <div className="space-y-2.5">
           <TrainStatusBar
-            dotColor={trip.status === "running" ? "live" : "muted"}
+            dotColor={trip.status === "running" ? "running" : "muted"}
             statusText={statusText}
             statusTone={trip.status === "running" ? "live" : "muted"}
             rightText={rightText}
           />
           <TrainSilhouette
             coaches={trip.historicalCoaches}
-            palette="muted"
+            palette="typical"
             size={size}
             ariaLabel={`Typical crowding across ${trip.historicalCoaches.length} carriages`}
           />
@@ -396,7 +405,7 @@ export function LiveTrainView({
       return (
         <div className="space-y-2.5">
           <TrainStatusBar
-            dotColor={trip.status === "running" ? "live" : "muted"}
+            dotColor={trip.status === "running" ? "running" : "muted"}
             statusText={statusText}
             statusTone={trip.status === "running" ? "live" : "muted"}
             rightText={rightText}
@@ -405,8 +414,7 @@ export function LiveTrainView({
             coaches={[]}
             overallPct={pct}
             carriageCount={trip.carriageCount}
-            topLabel={`${pct}% overall`}
-            palette="muted"
+            palette="typical"
             size={size}
             ariaLabel={`Whole train typically ${pct}% full`}
           />
@@ -427,9 +435,20 @@ export function LiveTrainView({
           />
           <TrainSilhouette
             coaches={emptyCoaches}
-            palette="muted"
+            overallPct={null}
+            carriageCount={trip.carriageCount}
+            palette="past"
             size={size}
-            ariaLabel={`Scheduled service, ${emptyCoaches.length} carriages`}
+            footerLabel={
+              emptyCoaches.length > 0
+                ? `${emptyCoaches.length} coaches · no crowding data`
+                : "No crowding data"
+            }
+            ariaLabel={
+              emptyCoaches.length > 0
+                ? `Scheduled service, ${emptyCoaches.length} carriages, no crowding data`
+                : "Scheduled service, no crowding data"
+            }
           />
         </div>
       );
@@ -439,7 +458,7 @@ export function LiveTrainView({
     return (
       <div className="space-y-2.5">
         <TrainStatusBar
-          dotColor="live"
+          dotColor="running"
           statusText={
             loc ? `${loc} · No crowding sensor` : "Running · No crowding sensor"
           }
@@ -453,7 +472,7 @@ export function LiveTrainView({
           coaches={[]}
           overallPct={null}
           carriageCount={trip.carriageCount}
-          palette="muted"
+          palette="past"
           size={size}
           footerLabel="No crowding sensor"
           ariaLabel="Running service with no crowding sensor"
@@ -479,7 +498,7 @@ export function LiveTrainView({
           />
           <TrainSilhouette
             coaches={trip.completedCoaches}
-            palette="muted"
+            palette="past"
             size={size}
             tooltipSuffix="max"
             ariaLabel={`Completed run max capacity across ${trip.completedCoaches.length} carriages`}
@@ -504,8 +523,7 @@ export function LiveTrainView({
             overallPct={pct}
             carriageCount={trip.carriageCount}
             pctPrefix="Max"
-            topLabel={`Max ${pct}% overall`}
-            palette="muted"
+            palette="past"
             size={size}
             ariaLabel={`Completed run whole train max ${pct}% full`}
           />
@@ -526,7 +544,7 @@ export function LiveTrainView({
           coaches={[]}
           overallPct={null}
           carriageCount={trip.carriageCount}
-          palette="muted"
+          palette="past"
           size={size}
           footerLabel="No crowding recorded"
           ariaLabel="Completed run with no crowding recorded"
@@ -554,9 +572,8 @@ export function LiveTrainView({
           overallPct={null}
           carriageCount={trip.carriageCount}
           isCancelled
-          palette="muted"
+          palette="past"
           size={size}
-          footerLabel={badgeLabel}
           ariaLabel={`${badgeLabel}: ${detailText}`}
         />
       </div>

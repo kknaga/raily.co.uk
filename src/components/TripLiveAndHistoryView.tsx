@@ -511,14 +511,7 @@ export function TripLiveAndHistoryView({
                               setHoveredStopSeq(st.stopSeq);
                             }
                           }}
-                          onClick={() =>
-                            setSelectedStopSeq((prev) =>
-                              prev === st.stopSeq || (st.isCurrent && !isCompleted)
-                                ? null
-                                : st.stopSeq,
-                            )
-                          }
-                          className={`group flex cursor-pointer scroll-mt-[calc(13.25rem+env(safe-area-inset-top,0px))] items-stretch gap-3 rounded-md px-2 text-xs transition-colors ${
+                          className={`group relative flex scroll-mt-[calc(13.25rem+env(safe-area-inset-top,0px))] items-stretch gap-3 rounded-md px-2 text-xs transition-colors ${
                             isPreviewing
                               ? "bg-[var(--border-subtle)]/50"
                               : st.isCurrent && isAtStation
@@ -526,6 +519,19 @@ export function TripLiveAndHistoryView({
                                 : "hover:bg-[var(--bg-surface)]"
                           }`}
                         >
+                          <button
+                            type="button"
+                            aria-pressed={isPreviewing}
+                            aria-label={`Preview crowding at ${st.stationName}${schedHm !== "-" ? ` (${schedHm})` : ""}`}
+                            onClick={() =>
+                              setSelectedStopSeq((prev) =>
+                                prev === st.stopSeq || (st.isCurrent && !isCompleted)
+                                  ? null
+                                  : st.stopSeq,
+                              )
+                            }
+                            className="absolute inset-0 z-0 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--train-ink)]"
+                          />
                           {/* Left column: Time */}
                           <div className="flex w-[4.5rem] shrink-0 flex-col items-end justify-center py-2.5 text-right font-mono tabular-nums sm:w-[5.25rem]">
                             {st.isCancelled ? (
@@ -607,7 +613,7 @@ export function TripLiveAndHistoryView({
                             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                               <Link
                                 href={`/station/${encodeURIComponent(st.crs ?? st.tiploc)}`}
-                                className={`truncate hover:underline ${
+                                className={`relative z-10 truncate hover:underline ${
                                   st.isOrigin || st.isDest || st.isCurrent
                                     ? "font-semibold text-[var(--text-primary)]"
                                     : isStopCompleted

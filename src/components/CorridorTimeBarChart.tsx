@@ -14,7 +14,12 @@ import {
   type CorridorTimeBar,
 } from "@/lib/corridor-timeline";
 import { addCalendarDays } from "@/lib/rail/operators";
-import { getCapacityTone, getMutedCapacityStyle } from "./TrainSilhouette";
+import {
+  getCancelledHatchStyle,
+  getCapacityTone,
+  getPastCapacityStyle,
+  getTypicalCapacityStyle,
+} from "./TrainSilhouette";
 
 export interface CorridorBlockSelection {
   date: string;
@@ -53,14 +58,20 @@ function formatCrowdingSourceLabel(
   return null;
 }
 
-function getBlockVisualStyle(pct: number, isLive: boolean) {
-  if (isLive) {
+function getBlockVisualStyle(
+  pct: number,
+  source: CorridorTimeBar["carriageDisplay"]["source"],
+) {
+  if (source === "live") {
     return {
       backgroundColor: getCapacityTone(pct).barVar,
       forcedColorAdjust: "none" as const,
     };
   }
-  return getMutedCapacityStyle(pct, 3);
+  if (source === "completed") {
+    return getPastCapacityStyle(pct);
+  }
+  return getTypicalCapacityStyle(pct, 2, true);
 }
 
 export function CorridorTimeBarChart({
@@ -199,8 +210,26 @@ export function CorridorTimeBarChart({
     () => bars.some((b) => b.carriageDisplay.source === "live"),
     [bars],
   );
-
-  const showRightGutter = layout.nowYPx != null || hasLiveRow;
+  const hasTypicalRow = useMemo(
+    () => bars.some((b) => b.carriageDisplay.source === "typical"),
+    [bars],
+  );
+  const hasCompletedRow = useMemo(
+    () => bars.some((b) => b.carriageDisplay.source === "completed"),
+    [bars],
+  );
+  const hasWholeTrainRow = useMemo(
+    () => bars.some((b) => b.carriageDisplay.kind === "whole_train"),
+    [bars],
+  );
+  const hasNoDataRow = useMemo(
+    () => bars.some((b) => b.carriageDisplay.kind === "none" && !b.allCancelled),
+    [bars],
+  );
+  const hasCancelledRow = useMemo(
+    () => bars.some((b) => b.carriageDisplay.kind === "cancelled" || b.allCancelled),
+    [bars],
+  );
 
   const barIndexByKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -596,7 +625,10 @@ export function CorridorTimeBarChart({
 
       {/* Compact readout line */}
       <div className="flex min-h-5 flex-wrap items-center justify-between gap-2 text-xs">
-        <p className="font-mono tabular-nums text-[var(--text-muted)]">
+        <p
+          aria-live="polite"
+          className="font-mono tabular-nums text-[var(--text-muted)]"
+        >
           {activeBar ? (() => {
             const display = activeBar.carriageDisplay;
             const statusText = formatCrowdingSourceLabel(display.source);
@@ -744,9 +776,7 @@ export function CorridorTimeBarChart({
             {hasAnyPerCarriage ? (
               <div
                 aria-hidden="true"
-                className={`flex items-center justify-between pl-[52px] font-mono text-[10px] leading-none text-[var(--text-muted)] sm:pl-[56px] ${
-                  showRightGutter ? "pr-9" : ""
-                }`}
+                className="flex items-center justify-between pl-[52px] pr-14 font-mono text-[10px] leading-none text-[var(--text-muted)] sm:pl-[56px]"
               >
                 <span>← Front</span>
                 <span>Rear →</span>
@@ -764,14 +794,14 @@ export function CorridorTimeBarChart({
                 setHoveredBarKey(null);
                 setHoveredCoach(null);
               }}
-              className="no-scrollbar max-h-[480px] overflow-y-auto"
+              className="max-h-[480px] overflow-y-auto"
             >
               <div
                 ref={trackRef}
                 className="relative flex w-full"
                 style={{ height: `${layout.totalHeightPx}px` }}
               >
-                {/* Left Y-axis clock-aligned tick column */}
+                {/* Left Y-axis clock-aligned tick column (including Now) */}
                 <div
                   className="relative w-11 shrink-0 select-none sm:w-12"
                   aria-hidden="true"
@@ -809,6 +839,28 @@ export function CorridorTimeBarChart({
                       </div>
                     );
                   })}
+                  {layout.nowYPx != null ? (
+                    <span
+                      className={`absolute right-2 whitespace-nowrap bg-[var(--bg-page)] px-0.5 font-mono text-[10px] font-semibold leading-none text-[var(--text-primary)] ${
+                        layout.nowYPx < 8
+                          ? ""
+                          : layout.nowYPx > layout.totalHeightPx - 8
+                            ? "-translate-y-full"
+                            : "-translate-y-1/2"
+                      }`}
+                      style={{
+                        top: `${
+                          layout.nowYPx < 8
+                            ? 0
+                            : layout.nowYPx > layout.totalHeightPx - 8
+                              ? layout.totalHeightPx
+                              : layout.nowYPx
+                        }px`,
+                      }}
+                    >
+                      Now
+                    </span>
+                  ) : null}
                 </div>
 
                 {/* Center plot area: full-width horizontal multi-block carriage lines */}
@@ -840,26 +892,19 @@ export function CorridorTimeBarChart({
                           } ${display.source}`
                         : display.kind === "whole_train" &&
                             display.wholeTrainPct != null
-                          ? `${display.wholeTrainPct}% ${display.source}`
+                          ? `whole train ${display.wholeTrainPct}% ${display.source}`
                           : display.kind === "cancelled" || bar.allCancelled
                             ? "cancelled"
                             : "no capacity data";
 
-                    const isLiveDisplay = display.source === "live";
+                    const isTypicalDisplay = display.source === "typical";
                     const visualTopPx =
                       row.yPx - row.hitTopPx - VERTICAL_BAR_HEIGHT_PX / 2;
                     const stripStateClass = isSelected
                       ? "opacity-100 rounded-[2px] ring-1 ring-[var(--train-ink)] ring-offset-1 ring-offset-[var(--bg-page)] forced-colors:outline forced-colors:outline-2 forced-colors:outline-[ButtonText]"
                       : selectedBarKey != null
-                        ? "opacity-40 rounded-[2px] group-hover:opacity-100 group-focus-visible:opacity-100"
-                        : "opacity-100 rounded-[2px] group-hover:ring-1 group-hover:ring-[var(--border-control)] group-hover:ring-offset-1 group-hover:ring-offset-[var(--bg-page)] group-focus-visible:ring-1 group-focus-visible:ring-[var(--train-ink)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-[var(--bg-page)]";
-
-                    const emptyBlockCount =
-                      display.kind === "none" &&
-                      display.carriageCount &&
-                      display.carriageCount > 1
-                        ? Math.min(16, display.carriageCount)
-                        : 1;
+                        ? "opacity-55 rounded-[2px] group-hover:opacity-100 group-focus-visible:opacity-100"
+                        : "opacity-100 rounded-[2px] group-hover:ring-1 group-hover:ring-[var(--border-control)] group-hover:ring-offset-1 group-hover:ring-offset-[var(--bg-page)]";
 
                     return (
                       <button
@@ -916,7 +961,7 @@ export function CorridorTimeBarChart({
                               ?.focus();
                           }
                         }}
-                        className="group absolute inset-x-0 z-10 cursor-pointer bg-transparent pl-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--train-ink)]"
+                        className="group absolute inset-x-0 z-10 cursor-pointer bg-transparent pl-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--train-ink)]"
                         style={{
                           top: `${row.hitTopPx}px`,
                           height: `${row.hitHeightPx}px`,
@@ -948,10 +993,12 @@ export function CorridorTimeBarChart({
                                         index: idx,
                                       })
                                     }
-                                    className="block h-full rounded-[1.5px]"
+                                    className={`block h-full rounded-[1.5px] ${
+                                      isTypicalDisplay ? "border" : ""
+                                    }`}
                                     style={getBlockVisualStyle(
                                       coach.loadingPct,
-                                      isLiveDisplay,
+                                      display.source,
                                     )}
                                   />
                                 );
@@ -959,35 +1006,29 @@ export function CorridorTimeBarChart({
                             </span>
                           ) : display.kind === "whole_train" &&
                             display.wholeTrainPct != null ? (
-                            <span
-                              className="block h-full w-full rounded-[1.5px]"
-                              style={getBlockVisualStyle(
-                                display.wholeTrainPct,
-                                isLiveDisplay,
-                              )}
-                            />
+                            <span className="flex h-full w-full items-center">
+                              <span
+                                className={`block h-[6px] w-full rounded-full ${
+                                  isTypicalDisplay ? "border" : ""
+                                }`}
+                                style={getBlockVisualStyle(
+                                  display.wholeTrainPct,
+                                  display.source,
+                                )}
+                              />
+                            </span>
                           ) : display.kind === "cancelled" ||
                             bar.allCancelled ? (
-                            <span className="block h-full w-full rounded-[1.5px] border border-dashed border-[var(--signal-crimson)]/65 bg-[var(--signal-crimson)]/15" />
-                          ) : emptyBlockCount > 1 ? (
-                            <span
-                              className="grid h-full w-full gap-[2px]"
-                              style={{
-                                gridTemplateColumns: `repeat(${emptyBlockCount}, minmax(0, 1fr))`,
-                              }}
-                            >
-                              {Array.from(
-                                { length: emptyBlockCount },
-                                (_, idx) => (
-                                  <span
-                                    key={idx}
-                                    className="block h-full rounded-[1.5px] border border-dashed border-[var(--border-control)]/55"
-                                  />
-                                ),
-                              )}
+                            <span className="flex h-full w-full items-center">
+                              <span
+                                className="block h-[5px] w-full rounded-[1.5px] border border-[var(--signal-crimson)] forced-colors:border-[CanvasText]"
+                                style={getCancelledHatchStyle(1.5)}
+                              />
                             </span>
                           ) : (
-                            <span className="block h-full w-full rounded-[1.5px] border border-dashed border-[var(--border-control)]/55" />
+                            <span className="flex h-full w-full items-center">
+                              <span className="block h-[8px] w-full rounded-[1.5px] border border-[var(--crowd-nodata-border)] bg-[var(--crowd-nodata-bg)] forced-colors:border-[GrayText]" />
+                            </span>
                           )}
                         </span>
                       </button>
@@ -995,52 +1036,124 @@ export function CorridorTimeBarChart({
                   })}
                 </div>
 
-                {/* Right indicator gutter: live dots & "Now" label */}
-                {showRightGutter ? (
-                  <div
-                    className="relative w-9 shrink-0 select-none"
-                    aria-hidden="true"
-                  >
-                    {layout.rows.map((row) => {
-                      if (row.bar.carriageDisplay.source !== "live") return null;
-                      const isSelected = selectedBarKey === row.bar.key;
-                      return (
-                        <span
-                          key={`live-${row.bar.key}`}
-                          className={`absolute left-[6px] h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[var(--live-ink)] transition-opacity ${
-                            selectedBarKey != null && !isSelected
-                              ? "opacity-45"
-                              : "opacity-100"
-                          }`}
-                          style={{ top: `${row.yPx}px` }}
-                        />
-                      );
-                    })}
-                    {layout.nowYPx != null ? (
+                {/* Right compact summary column: status dot + % / Canc / — */}
+                <div
+                  className="relative w-14 shrink-0 select-none"
+                  aria-hidden="true"
+                >
+                  {layout.rows.map((row) => {
+                    const { bar } = row;
+                    const display = bar.carriageDisplay;
+                    const isSelected = selectedBarKey === bar.key;
+                    const dimmed = selectedBarKey != null && !isSelected;
+                    const isLive = display.source === "live";
+                    const isRunningNoSensor = !isLive && bar.hasRunning;
+                    const isCancelled =
+                      display.kind === "cancelled" || bar.allCancelled;
+                    const pctVal =
+                      display.kind === "coaches"
+                        ? display.maxPct
+                        : display.kind === "whole_train"
+                          ? display.wholeTrainPct
+                          : null;
+
+                    return (
                       <span
-                        className={`absolute right-0 bg-[var(--bg-page)] px-0.5 font-mono text-[9px] leading-none text-[var(--text-muted)] ${
-                          layout.nowYPx < 8
-                            ? ""
-                            : layout.nowYPx > layout.totalHeightPx - 8
-                              ? "-translate-y-full"
-                              : "-translate-y-1/2"
+                        key={`val-${bar.key}`}
+                        className={`absolute inset-x-0 flex -translate-y-1/2 items-center justify-end gap-1 pl-2 font-mono text-[11px] leading-none tabular-nums transition-opacity ${
+                          dimmed ? "opacity-55" : "opacity-100"
                         }`}
-                        style={{
-                          top: `${
-                            layout.nowYPx < 8
-                              ? 0
-                              : layout.nowYPx > layout.totalHeightPx - 8
-                                ? layout.totalHeightPx
-                                : layout.nowYPx
-                          }px`,
-                        }}
+                        style={{ top: `${row.yPx}px` }}
                       >
-                        Now
+                        {isLive ? (
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--live-ink)]" />
+                        ) : isRunningNoSensor ? (
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full border-[1.5px] border-[var(--live-ink)] bg-transparent" />
+                        ) : null}
+
+                        {isCancelled ? (
+                          <span className="font-medium text-[var(--signal-crimson)]">
+                            Canc
+                          </span>
+                        ) : pctVal != null ? (
+                          <span
+                            className={
+                              isLive
+                                ? "font-semibold text-[var(--text-primary)]"
+                                : "text-[var(--text-muted)]"
+                            }
+                          >
+                            {display.source === "typical" ? `~${pctVal}%` : `${pctVal}%`}
+                          </span>
+                        ) : (
+                          <span className="text-[var(--text-muted)]">—</span>
+                        )}
                       </span>
-                    ) : null}
-                  </div>
-                ) : null}
+                    );
+                  })}
+                </div>
               </div>
+            </div>
+
+            {/* Quiet 1-line micro-legend showing only active states in this window */}
+            <div
+              aria-hidden="true"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-[52px] font-mono text-[10px] leading-none text-[var(--text-muted)] sm:pl-[56px]"
+            >
+              {hasLiveRow ? (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-2 w-2.5 rounded-[1px]"
+                    style={{
+                      backgroundColor: "var(--crowd-quiet)",
+                      forcedColorAdjust: "none",
+                    }}
+                  />
+                  <span>Live</span>
+                </span>
+              ) : null}
+              {hasTypicalRow ? (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-2 w-2.5 rounded-[1px] border"
+                    style={getTypicalCapacityStyle(40, 2, true)}
+                  />
+                  <span>Typical</span>
+                </span>
+              ) : null}
+              {hasCompletedRow ? (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-2 w-2.5 rounded-[1px]"
+                    style={getPastCapacityStyle(40)}
+                  />
+                  <span>Ran today</span>
+                </span>
+              ) : null}
+              {hasWholeTrainRow && hasAnyPerCarriage ? (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-[5px] w-3 rounded-full"
+                    style={getPastCapacityStyle(40)}
+                  />
+                  <span>Whole train</span>
+                </span>
+              ) : null}
+              {hasNoDataRow ? (
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2.5 rounded-[1px] border border-[var(--crowd-nodata-border)] bg-[var(--crowd-nodata-bg)]" />
+                  <span>No data</span>
+                </span>
+              ) : null}
+              {hasCancelledRow ? (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-[5px] w-2.5 rounded-[1px] border border-[var(--signal-crimson)]"
+                    style={getCancelledHatchStyle(1.5)}
+                  />
+                  <span>Cancelled</span>
+                </span>
+              ) : null}
             </div>
           </div>
         )}

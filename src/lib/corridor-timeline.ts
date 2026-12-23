@@ -46,6 +46,7 @@ export interface CorridorTimeBar {
   carriageDisplay: CorridorBarCarriageDisplay;
   trips: LiveTripSnapshot[];
   hasLive: boolean;
+  hasRunning: boolean;
   allCancelled: boolean;
   allCompleted: boolean;
   hasDelayed: boolean;
@@ -494,6 +495,7 @@ export function buildCorridorTimeBars(
         carriageDisplay: resolveTripCarriageDisplay(trip),
         trips: [trip],
         hasLive: trip.status === "live",
+        hasRunning: trip.status === "running",
         allCancelled: trip.status === "cancelled",
         allCompleted: trip.status === "completed",
         hasDelayed: isDelayed,
@@ -522,6 +524,7 @@ export function buildCorridorTimeBars(
             : Math.max(existing.typicalMaxCapacityPct, tripTypicalMax);
       }
       if (trip.status === "live") existing.hasLive = true;
+      if (trip.status === "running") existing.hasRunning = true;
       if (trip.status !== "cancelled") existing.allCancelled = false;
       if (trip.status !== "completed") existing.allCompleted = false;
       if (isDelayed) existing.hasDelayed = true;
@@ -1063,8 +1066,8 @@ export function computeTimeSlotTicks(
   return ticks;
 }
 
-export const VERTICAL_BAR_HEIGHT_PX = 8;
-export const VERTICAL_MIN_BAR_PITCH_PX = 12;
+export const VERTICAL_BAR_HEIGHT_PX = 10;
+export const VERTICAL_MIN_BAR_PITCH_PX = 20;
 
 export interface CorridorVerticalBarLayout {
   bar: CorridorTimeBar;
@@ -1133,7 +1136,7 @@ export function computeVerticalTimelineLayout({
   const baseHeight =
     barEntries.length <= 4
       ? 180
-      : Math.max(240, Math.min(360, barEntries.length * 16));
+      : Math.max(240, Math.min(380, barEntries.length * 22));
   const denseWindowBonus =
     slotCount <= 35 && barEntries.length >= 6
       ? Math.min(360, slotCount * VERTICAL_MIN_BAR_PITCH_PX)
@@ -1222,6 +1225,9 @@ export function computeVerticalTimelineLayout({
     ? rows.find((r) => r.bar.key === selectedBarKey) ?? null
     : null;
 
+  const nowYPx =
+    nowSlotRatio != null ? padTopPx + nowSlotRatio * plotHeightPx : null;
+
   const pxPerMin = plotHeightPx / slotCount;
   const stepMin =
     VERTICAL_TICK_STEPS_MIN.find((step) => step * pxPerMin >= 26) ?? 120;
@@ -1241,6 +1247,7 @@ export function computeVerticalTimelineLayout({
     if (!matchesStep) continue;
     const yPx = padTopPx + ((i + 0.5) / slotCount) * plotHeightPx;
     if (selectedRow && Math.abs(yPx - selectedRow.yPx) < 16) continue;
+    if (nowYPx != null && Math.abs(yPx - nowYPx) < 14) continue;
     ticks.push({
       slotIndex: i,
       yPx,
@@ -1265,8 +1272,7 @@ export function computeVerticalTimelineLayout({
     padTopPx,
     rows,
     ticks,
-    nowYPx:
-      nowSlotRatio != null ? padTopPx + nowSlotRatio * plotHeightPx : null,
+    nowYPx,
     referenceYPx:
       referenceSlotRatio != null
         ? padTopPx + referenceSlotRatio * plotHeightPx

@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { HelpCircle } from "lucide-react";
-import { getMutedCapacityStyle } from "./TrainSilhouette";
+import {
+  getCancelledHatchStyle,
+  getPastCapacityStyle,
+  getTypicalCapacityStyle,
+} from "./TrainSilhouette";
 
 /**
  * Compact help popover explaining live indicators, capacity bands, and train direction.
@@ -10,11 +14,16 @@ import { getMutedCapacityStyle } from "./TrainSilhouette";
 export function CrowdingLegendPopover() {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     const onPointer = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
@@ -32,87 +41,112 @@ export function CrowdingLegendPopover() {
   return (
     <div ref={rootRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
+        aria-controls={panelId}
         aria-label="How crowding is measured"
         title="How crowding is measured"
-        className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
+        className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:h-8 sm:w-8"
       >
         <HelpCircle className="h-4 w-4" aria-hidden="true" />
       </button>
 
       {open ? (
         <div
-          role="dialog"
-          aria-label="Crowding guide"
+          id={panelId}
           className="absolute right-0 top-full z-40 mt-2 w-72 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] p-3.5 text-xs text-[var(--text-primary)] shadow-lg"
         >
           <p className="font-semibold">Reading the numbers</p>
           <ul className="mt-2 space-y-2 text-[var(--text-muted)]">
             <li className="flex items-start gap-2">
               <span
-                className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--live-ink)]"
+                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
+                style={{
+                  backgroundColor: "var(--crowd-quiet)",
+                  forcedColorAdjust: "none",
+                }}
                 aria-hidden="true"
               />
               <span>
                 <strong className="font-medium text-[var(--live-ink)]">
                   Live
                 </strong>{" "}
-                — solid colour bars show real-time carriage or whole-train
-                sensors and live train location, updated automatically while you
-                watch.
+                — solid vivid bars with a green dot show real-time sensors.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span
+                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px] border"
+                style={getTypicalCapacityStyle(40, 2, true)}
+                aria-hidden="true"
+              />
+              <span>
+                <strong className="font-medium text-[var(--text-primary)]">
+                  Typical (~%)
+                </strong>{" "}
+                — hatched bars show historical crowding for this day and time.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span
                 className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
-                style={getMutedCapacityStyle(40, 2)}
+                style={getPastCapacityStyle(60)}
                 aria-hidden="true"
               />
               <span>
                 <strong className="font-medium text-[var(--text-primary)]">
-                  Historical
+                  Ran today
                 </strong>{" "}
-                — muted striped bars show typical crowding for this day and time
-                of year.
+                — solid muted bars show the peak reached on completed runs.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span
-                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
-                style={getMutedCapacityStyle(60, 2)}
+                className="mt-1.5 h-[5px] w-2.5 shrink-0 rounded-full"
+                style={getPastCapacityStyle(40)}
                 aria-hidden="true"
               />
               <span>
                 <strong className="font-medium text-[var(--text-primary)]">
-                  Completed
+                  Whole train
                 </strong>{" "}
-                — muted striped bars show the maximum capacity reached during
-                the journey.
+                — slim single bar when per-carriage data isn&apos;t reported.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span
-                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
-                style={{ backgroundColor: "var(--crowd-quiet)" }}
+                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px] border border-[var(--crowd-nodata-border)] bg-[var(--crowd-nodata-bg)]"
                 aria-hidden="true"
               />
               <span>
                 <strong className="font-medium text-[var(--text-primary)]">
-                  Capacity %
+                  No data (—)
                 </strong>{" "}
-                — &lt;50% seats free, 50–74% moderate, 75–89% busy, 90%+ very
-                crowded.
+                — operator doesn&apos;t report crowding on this service.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span
+                className="mt-1.5 h-[5px] w-2.5 shrink-0 rounded-[1px] border border-[var(--signal-crimson)]"
+                style={getCancelledHatchStyle(1.5)}
+                aria-hidden="true"
+              />
+              <span>
+                <strong className="font-medium text-[var(--signal-crimson)]">
+                  Cancelled
+                </strong>{" "}
+                — service cancelled.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span className="mt-0.5 shrink-0 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
-                ←
+                %
               </span>
               <span>
-                Front leads in the direction of travel. Historical carriage
-                charts live on each specific trip&apos;s page.
+                &lt;50% seats free, 50–74% moderate, 75–89% busy, 90%+ very
+                crowded.
               </span>
             </li>
           </ul>

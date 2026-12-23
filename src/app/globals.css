@@ -34,7 +34,7 @@
   --border-subtle-light: #dcd7cc;
   --border-subtle-dark: #2b323d;
   --border-control-light: #8e8779;
-  --border-control-dark: #545e6d;
+  --border-control-dark: #636e80;
   --border-strong-light: #1d2733;
   --border-strong-dark: #8c96a4;
   --rail-blue-light: #0c3b66;
@@ -75,23 +75,21 @@
   --crowd-very-busy-tint-light: #faeaea;
   --crowd-very-busy-tint-dark: #311c1f;
 
-  /* 4-band muted two-tint crowding tokens for historical & completed trains (diagonal stripes) */
-  --crowd-muted-quiet-a-light: #6d9981;
-  --crowd-muted-quiet-b-light: #92b7a2;
-  --crowd-muted-quiet-a-dark: #3a634d;
-  --crowd-muted-quiet-b-dark: #4c7a62;
-  --crowd-muted-moderate-a-light: #b8935c;
-  --crowd-muted-moderate-b-light: #d2b485;
-  --crowd-muted-moderate-a-dark: #755d34;
-  --crowd-muted-moderate-b-dark: #8f7444;
-  --crowd-muted-busy-a-light: #c77f57;
-  --crowd-muted-busy-b-light: #dda280;
-  --crowd-muted-busy-a-dark: #854e31;
-  --crowd-muted-busy-b-dark: #a06342;
-  --crowd-muted-very-busy-a-light: #c46d72;
-  --crowd-muted-very-busy-b-light: #daa0a3;
-  --crowd-muted-very-busy-a-dark: #854045;
-  --crowd-muted-very-busy-b-dark: #a25459;
+  /* 4-band muted solid crowding tokens for completed / observed past trains (AA >= 4:1) */
+  --crowd-past-quiet-light: #4e7c63;
+  --crowd-past-quiet-dark: #4a8667;
+  --crowd-past-moderate-light: #8c6b36;
+  --crowd-past-moderate-dark: #9e8048;
+  --crowd-past-busy-light: #9c5c39;
+  --crowd-past-busy-dark: #b06c45;
+  --crowd-past-very-busy-light: #9e494f;
+  --crowd-past-very-busy-dark: #b35c62;
+
+  /* Solid neutral track tokens for trains with no crowding data (AA >= 3.7:1) */
+  --crowd-nodata-bg-light: #e7e3d9;
+  --crowd-nodata-bg-dark: #1f252e;
+  --crowd-nodata-border-light: #7a7468;
+  --crowd-nodata-border-dark: #667182;
 
   /* Monochrome UK platform-screen train tokens + green live ink */
   --train-ink-light: #000000;
@@ -140,14 +138,12 @@
   --crowd-busy-tint: var(--crowd-busy-tint-light);
   --crowd-very-busy: var(--crowd-very-busy-light);
   --crowd-very-busy-tint: var(--crowd-very-busy-tint-light);
-  --crowd-muted-quiet-a: var(--crowd-muted-quiet-a-light);
-  --crowd-muted-quiet-b: var(--crowd-muted-quiet-b-light);
-  --crowd-muted-moderate-a: var(--crowd-muted-moderate-a-light);
-  --crowd-muted-moderate-b: var(--crowd-muted-moderate-b-light);
-  --crowd-muted-busy-a: var(--crowd-muted-busy-a-light);
-  --crowd-muted-busy-b: var(--crowd-muted-busy-b-light);
-  --crowd-muted-very-busy-a: var(--crowd-muted-very-busy-a-light);
-  --crowd-muted-very-busy-b: var(--crowd-muted-very-busy-b-light);
+  --crowd-past-quiet: var(--crowd-past-quiet-light);
+  --crowd-past-moderate: var(--crowd-past-moderate-light);
+  --crowd-past-busy: var(--crowd-past-busy-light);
+  --crowd-past-very-busy: var(--crowd-past-very-busy-light);
+  --crowd-nodata-bg: var(--crowd-nodata-bg-light);
+  --crowd-nodata-border: var(--crowd-nodata-border-light);
   --train-ink: var(--train-ink-light);
   --live-ink: var(--live-ink-light);
   --train-empty: var(--train-empty-light);
@@ -187,14 +183,12 @@
     --crowd-busy-tint: var(--crowd-busy-tint-dark);
     --crowd-very-busy: var(--crowd-very-busy-dark);
     --crowd-very-busy-tint: var(--crowd-very-busy-tint-dark);
-    --crowd-muted-quiet-a: var(--crowd-muted-quiet-a-dark);
-    --crowd-muted-quiet-b: var(--crowd-muted-quiet-b-dark);
-    --crowd-muted-moderate-a: var(--crowd-muted-moderate-a-dark);
-    --crowd-muted-moderate-b: var(--crowd-muted-moderate-b-dark);
-    --crowd-muted-busy-a: var(--crowd-muted-busy-a-dark);
-    --crowd-muted-busy-b: var(--crowd-muted-busy-b-dark);
-    --crowd-muted-very-busy-a: var(--crowd-muted-very-busy-a-dark);
-    --crowd-muted-very-busy-b: var(--crowd-muted-very-busy-b-dark);
+    --crowd-past-quiet: var(--crowd-past-quiet-dark);
+    --crowd-past-moderate: var(--crowd-past-moderate-dark);
+    --crowd-past-busy: var(--crowd-past-busy-dark);
+    --crowd-past-very-busy: var(--crowd-past-very-busy-dark);
+    --crowd-nodata-bg: var(--crowd-nodata-bg-dark);
+    --crowd-nodata-border: var(--crowd-nodata-border-dark);
     --train-ink: var(--train-ink-dark);
     --live-ink: var(--live-ink-dark);
     --train-empty: var(--train-empty-dark);
@@ -235,14 +229,12 @@
     --crowd-busy-tint: light-dark(var(--crowd-busy-tint-light), var(--crowd-busy-tint-dark));
     --crowd-very-busy: light-dark(var(--crowd-very-busy-light), var(--crowd-very-busy-dark));
     --crowd-very-busy-tint: light-dark(var(--crowd-very-busy-tint-light), var(--crowd-very-busy-tint-dark));
-    --crowd-muted-quiet-a: light-dark(var(--crowd-muted-quiet-a-light), var(--crowd-muted-quiet-a-dark));
-    --crowd-muted-quiet-b: light-dark(var(--crowd-muted-quiet-b-light), var(--crowd-muted-quiet-b-dark));
-    --crowd-muted-moderate-a: light-dark(var(--crowd-muted-moderate-a-light), var(--crowd-muted-moderate-a-dark));
-    --crowd-muted-moderate-b: light-dark(var(--crowd-muted-moderate-b-light), var(--crowd-muted-moderate-b-dark));
-    --crowd-muted-busy-a: light-dark(var(--crowd-muted-busy-a-light), var(--crowd-muted-busy-a-dark));
-    --crowd-muted-busy-b: light-dark(var(--crowd-muted-busy-b-light), var(--crowd-muted-busy-b-dark));
-    --crowd-muted-very-busy-a: light-dark(var(--crowd-muted-very-busy-a-light), var(--crowd-muted-very-busy-a-dark));
-    --crowd-muted-very-busy-b: light-dark(var(--crowd-muted-very-busy-b-light), var(--crowd-muted-very-busy-b-dark));
+    --crowd-past-quiet: light-dark(var(--crowd-past-quiet-light), var(--crowd-past-quiet-dark));
+    --crowd-past-moderate: light-dark(var(--crowd-past-moderate-light), var(--crowd-past-moderate-dark));
+    --crowd-past-busy: light-dark(var(--crowd-past-busy-light), var(--crowd-past-busy-dark));
+    --crowd-past-very-busy: light-dark(var(--crowd-past-very-busy-light), var(--crowd-past-very-busy-dark));
+    --crowd-nodata-bg: light-dark(var(--crowd-nodata-bg-light), var(--crowd-nodata-bg-dark));
+    --crowd-nodata-border: light-dark(var(--crowd-nodata-border-light), var(--crowd-nodata-border-dark));
     --train-ink: light-dark(var(--train-ink-light), var(--train-ink-dark));
     --live-ink: light-dark(var(--live-ink-light), var(--live-ink-dark));
     --train-empty: light-dark(var(--train-empty-light), var(--train-empty-dark));
