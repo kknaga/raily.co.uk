@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -5,15 +6,23 @@ import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
+import { RouteProfileBodySkeleton } from "@/components/PageSkeletons";
 import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import { RouteRunsExplorer } from "@/components/RouteRunsExplorer";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
-import { WindowTabs } from "@/components/WindowTabs";
+import { formatArchiveCoverageNote, WindowTabs } from "@/components/WindowTabs";
 import { formatDuration, trainClassToSlug } from "@/lib/format";
-import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
-import { getRouteProfile } from "@/lib/queries/profiles";
+import {
+  getArchiveCoverage,
+  parseTimeWindow,
+  type TimeWindow,
+} from "@/lib/queries/leaderboards";
+import {
+  getRouteHeaderBySlug,
+  getRouteProfile,
+} from "@/lib/queries/profiles";
 import { formatUkDateShort } from "@/lib/rail/cadence";
 import { buildRouteEditorial } from "@/lib/rail/editorial";
 import { buildCorridorSlug } from "@/lib/saved-rail";
@@ -50,18 +59,15 @@ export async function generateMetadata({
   };
 }
 
-export default async function RouteProfilePage({
-  params,
-  searchParams,
+async function RouteProfileBodySection({
+  slug,
+  window,
+  rawDate,
 }: {
-  params: Promise<{ slug: string }>;
-  searchParams: Promise<{ window?: string; date?: string }>;
+  slug: string;
+  window: TimeWindow;
+  rawDate?: string;
 }) {
-  const [{ slug }, { window: rawWindow, date: rawDate }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
-  const window = parseTimeWindow(rawWindow);
   const [profile, archiveCoverage] = await Promise.all([
     getRouteProfile(slug, window, rawDate),
     getArchiveCoverage(),
@@ -84,168 +90,59 @@ export default async function RouteProfilePage({
   } = profile;
   const originCode = route.originCrs ?? route.originTiploc;
   const destCode = route.destCrs ?? route.destTiploc;
-  const corridorSlug = !route.isCircular
-    ? buildCorridorSlug(route.originName, route.destName)
-    : null;
   const editorialParagraphs = buildRouteEditorial(profile, window);
-
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      {
-        "@type": "ListItem",
-        position: 1,
-        name: "Home",
-        item: absoluteUrl("/"),
-      },
-      {
-        "@type": "ListItem",
-        position: 2,
-        name: `${route.originName} to ${route.destName}`,
-        item: absoluteUrl(`/route/${route.slug}`),
-      },
-    ],
-  };
+  const coverageNote = formatArchiveCoverageNote(window, archiveCoverage);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
-      />
-      {!route.isCircular ? (
-        <RecordVisit
-          item={{
-            kind: "journey",
-            fromCode: originCode,
-            fromName: route.originName,
-            toCode: destCode,
-            toName: route.destName,
-          }}
-        />
-      ) : null}
-
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-            <Link href="/" className="hover:text-[var(--text-primary)]">
-              Home
-            </Link>
-            <span>/</span>
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--text-muted)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span>Operated by</span>
             <Link
               href={`/operator/${primaryOperator.code}`}
-              className="hover:text-[var(--text-primary)]"
+              className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] underline underline-offset-2"
             >
-              {primaryOperator.name}
+              <OperatorLogo tocCode={primaryOperator.code} size="xs" priority />
+              <span>{primaryOperator.name}</span>
             </Link>
-            <span>/</span>
-            <Link
-              href={`/station/${encodeURIComponent(route.originCrs ?? route.originTiploc)}`}
-              className="crs-plate hover:border-[var(--train-border)]"
-            >
-              {route.originCrs ?? route.originTiploc}
-            </Link>
-            <span>→</span>
-            <Link
-              href={`/station/${encodeURIComponent(route.destCrs ?? route.destTiploc)}`}
-              className="crs-plate hover:border-[var(--train-border)]"
-            >
-              {route.destCrs ?? route.destTiploc}
-            </Link>
-          </div>
-
-          <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
-            <Link
-              href={`/station/${encodeURIComponent(route.originCrs ?? route.originTiploc)}`}
-              className="hover:opacity-75"
-            >
-              {route.originName}
-            </Link>{" "}
-            →{" "}
-            <Link
-              href={`/station/${encodeURIComponent(route.destCrs ?? route.destTiploc)}`}
-              className="hover:opacity-75"
-            >
-              {route.destName}
-            </Link>
-          </h1>
-
-          <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-muted)]">
-            <span className="inline-flex flex-wrap items-center gap-2">
-              <span>Operated by</span>
-              <Link
-                href={`/operator/${primaryOperator.code}`}
-                className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] underline underline-offset-2"
-              >
-                <OperatorLogo tocCode={primaryOperator.code} size="xs" priority />
-                <span>{primaryOperator.name}</span>
-              </Link>
-            </span>
-            {route.isCircular ? (
-              <>
-                <span>·</span>
-                <span className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-xs font-medium text-[var(--text-primary)]">
-                  Circular route
-                </span>
-              </>
-            ) : null}
-            {summary.commonClasses.length > 0 ? (
-              <>
-                <span>·</span>
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span>Trains:</span>
-                  {summary.commonClasses.map((cls, idx) => (
-                    <span key={cls}>
-                      <Link
-                        href={`/train-class/${trainClassToSlug(cls)}`}
-                        className="font-medium text-[var(--text-primary)] hover:underline"
-                      >
-                        {cls}
-                      </Link>
-                      {idx < summary.commonClasses.length - 1 ? ", " : ""}
-                    </span>
-                  ))}
-                </span>
-              </>
-            ) : null}
-          </div>
+          </span>
+          {summary.commonClasses.length > 0 ? (
+            <>
+              <span>·</span>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span>Trains:</span>
+                {summary.commonClasses.map((cls, idx) => (
+                  <span key={cls}>
+                    <Link
+                      href={`/train-class/${trainClassToSlug(cls)}`}
+                      className="font-medium text-[var(--text-primary)] hover:underline"
+                    >
+                      {cls}
+                    </Link>
+                    {idx < summary.commonClasses.length - 1 ? ", " : ""}
+                  </span>
+                ))}
+              </span>
+            </>
+          ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {corridorSlug ? (
-            <Link
-              href={`/crowding/${corridorSlug}`}
-              className="inline-flex min-h-10 items-center rounded-[3px] bg-[var(--train-ink)] px-3.5 py-1.5 text-xs font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 sm:min-h-8"
-            >
-              Live crowding →
-            </Link>
-          ) : null}
-          {!route.isCircular ? (
-            <PinButton
-              item={{
-                kind: "journey",
-                fromCode: originCode,
-                fromName: route.originName,
-                toCode: destCode,
-                toName: route.destName,
-              }}
-            />
-          ) : null}
+        <div className="flex flex-wrap items-center gap-2">
           {reverseRouteSlug ? (
             <Link
               href={`/route/${reverseRouteSlug}?window=${window}${rawDate ? `&date=${encodeURIComponent(scheduleDate)}` : ""}`}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] sm:min-h-8"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
               Reverse direction
             </Link>
           ) : null}
-          <WindowTabs
-            basePath={`/route/${route.slug}`}
-            current={window}
-            archiveCoverage={archiveCoverage}
-          />
+          {coverageNote ? (
+            <p className="font-mono text-[11px] text-[var(--text-muted)]">
+              {coverageNote}
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -274,17 +171,19 @@ export default async function RouteProfilePage({
         <MetricCard
           label="Typical Journey & Size"
           value={formatDuration(summary.avgDurationMin)}
-          subtext={[
-            summary.avgScheduledDurationMin != null &&
-            summary.avgScheduledDurationMin !== summary.avgDurationMin
-              ? `Sched ${formatDuration(summary.avgScheduledDurationMin)}`
-              : null,
-            summary.avgCarriages
-              ? `${summary.avgCarriages} carriages${summary.avgSeats ? ` · ${summary.avgSeats} seats` : ""}`
-              : null,
-          ]
-            .filter(Boolean)
-            .join(" · ") || "Train formation data pending"}
+          subtext={
+            [
+              summary.avgScheduledDurationMin != null &&
+              summary.avgScheduledDurationMin !== summary.avgDurationMin
+                ? `Sched ${formatDuration(summary.avgScheduledDurationMin)}`
+                : null,
+              summary.avgCarriages
+                ? `${summary.avgCarriages} carriages${summary.avgSeats ? ` · ${summary.avgSeats} seats` : ""}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ") || "Train formation data pending"
+          }
         />
       </section>
 
@@ -402,14 +301,155 @@ export default async function RouteProfilePage({
           </ul>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+export default async function RouteProfilePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ window?: string; date?: string }>;
+}) {
+  const [{ slug }, { window: rawWindow, date: rawDate }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const window = parseTimeWindow(rawWindow);
+  const header = await getRouteHeaderBySlug(slug);
+  if (!header) notFound();
+
+  const originCode = header.originCrs ?? header.originTiploc;
+  const destCode = header.destCrs ?? header.destTiploc;
+  const corridorSlug = !header.isCircular
+    ? buildCorridorSlug(header.originName, header.destName)
+    : null;
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: absoluteUrl("/"),
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: `${header.originName} to ${header.destName}`,
+        item: absoluteUrl(`/route/${header.slug}`),
+      },
+    ],
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
+      />
+      {!header.isCircular ? (
+        <RecordVisit
+          item={{
+            kind: "journey",
+            fromCode: originCode,
+            fromName: header.originName,
+            toCode: destCode,
+            toName: header.destName,
+          }}
+        />
+      ) : null}
+
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+            <Link href="/" className="hover:text-[var(--text-primary)]">
+              Home
+            </Link>
+            <span>/</span>
+            <Link
+              href={`/station/${encodeURIComponent(originCode)}`}
+              className="crs-plate hover:border-[var(--train-border)]"
+            >
+              {originCode}
+            </Link>
+            <span>→</span>
+            <Link
+              href={`/station/${encodeURIComponent(destCode)}`}
+              className="crs-plate hover:border-[var(--train-border)]"
+            >
+              {destCode}
+            </Link>
+          </div>
+
+          <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
+            <Link
+              href={`/station/${encodeURIComponent(originCode)}`}
+              className="hover:opacity-75"
+            >
+              {header.originName}
+            </Link>{" "}
+            →{" "}
+            <Link
+              href={`/station/${encodeURIComponent(destCode)}`}
+              className="hover:opacity-75"
+            >
+              {header.destName}
+            </Link>
+          </h1>
+
+          {header.isCircular ? (
+            <span className="inline-block rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-xs font-medium text-[var(--text-primary)]">
+              Circular route
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {corridorSlug ? (
+            <Link
+              href={`/crowding/${corridorSlug}`}
+              className="inline-flex min-h-10 items-center rounded-[3px] bg-[var(--train-ink)] px-3.5 py-1.5 text-xs font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 sm:min-h-8"
+            >
+              Live crowding →
+            </Link>
+          ) : null}
+          {!header.isCircular ? (
+            <PinButton
+              item={{
+                kind: "journey",
+                fromCode: originCode,
+                fromName: header.originName,
+                toCode: destCode,
+                toName: header.destName,
+              }}
+            />
+          ) : null}
+          <WindowTabs basePath={`/route/${header.slug}`} current={window} />
+        </div>
+      </div>
+
+      <Suspense
+        key={`${slug}:${window}:${rawDate ?? ""}`}
+        fallback={<RouteProfileBodySkeleton />}
+      >
+        <RouteProfileBodySection
+          slug={slug}
+          window={window}
+          rawDate={rawDate}
+        />
+      </Suspense>
 
       <TechnicalDetails
         title="Route location identifiers"
         items={[
-          { label: "Origin TIPLOC", value: route.originTiploc, mono: true },
-          { label: "Destination TIPLOC", value: route.destTiploc, mono: true },
-          { label: "Origin CRS", value: route.originCrs ?? "-", mono: true },
-          { label: "Destination CRS", value: route.destCrs ?? "-", mono: true },
+          { label: "Origin TIPLOC", value: header.originTiploc, mono: true },
+          { label: "Destination TIPLOC", value: header.destTiploc, mono: true },
+          { label: "Origin CRS", value: header.originCrs ?? "-", mono: true },
+          { label: "Destination CRS", value: header.destCrs ?? "-", mono: true },
         ]}
       />
     </div>

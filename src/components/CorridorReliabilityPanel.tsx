@@ -11,6 +11,7 @@ import { addCalendarDays } from "@/lib/rail/operators";
 import { JourneyServicesExplorer } from "./JourneyServicesExplorer";
 import { MetricCard } from "./MetricCard";
 import { OperatorLogo } from "./OperatorLogo";
+import { CorridorReliabilityBodySkeleton } from "./PageSkeletons";
 
 const WINDOW_OPTIONS: Array<{ id: TimeWindow; label: string }> = [
   { id: "24h", label: "Today" },
@@ -92,26 +93,7 @@ export default function CorridorReliabilityPanel({
   }
 
   if (loading && !data) {
-    return (
-      <div className="space-y-4 py-2" aria-busy="true">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="raily-skeleton-surface space-y-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4"
-            >
-              <div className="raily-skeleton-bar h-3 w-20" />
-              <div className="raily-skeleton-bar h-6 w-16" />
-            </div>
-          ))}
-        </div>
-        <div className="space-y-2">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="raily-skeleton-bar h-9 w-full" />
-          ))}
-        </div>
-      </div>
-    );
+    return <CorridorReliabilityBodySkeleton />;
   }
 
   if (error && !data) {

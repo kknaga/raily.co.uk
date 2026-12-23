@@ -4,16 +4,13 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import type { BoardType, StationBoardData } from "@/lib/queries/board";
 import type { StationProfileData } from "@/lib/queries/profiles";
+import { StationTimetableBodySkeleton } from "./PageSkeletons";
 
 const StationTimetablePanel = dynamic(
   () => import("./StationTimetablePanel"),
   {
     ssr: false,
-    loading: () => (
-      <p className="mt-6 py-4 text-xs text-[var(--text-muted)]">
-        Loading full timetable &amp; reliability…
-      </p>
-    ),
+    loading: () => <StationTimetableBodySkeleton />,
   },
 );
 

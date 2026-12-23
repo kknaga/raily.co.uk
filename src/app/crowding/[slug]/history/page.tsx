@@ -1,12 +1,9 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorCrowdingHistory } from "@/components/CorridorCrowdingHistory";
-import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
-import { PinButton } from "@/components/PinButton";
-import { RecordVisit } from "@/components/RecordVisit";
+import { CorridorHistoryBodySkeleton } from "@/components/PageSkeletons";
 import {
   buildCorridorSlug,
   getCorridorCrowdingHistory,
@@ -38,6 +35,23 @@ export async function generateMetadata({
   };
 }
 
+async function CorridorHistoryContent({
+  fromCode,
+  toCode,
+}: {
+  fromCode: string;
+  toCode: string;
+}) {
+  const history = await getCorridorCrowdingHistory({
+    fromQuery: fromCode,
+    toQuery: toCode,
+  });
+
+  if (!history) notFound();
+
+  return <CorridorCrowdingHistory initialData={history} />;
+}
+
 export default async function CorridorHistoryPage({
   params,
 }: {
@@ -50,14 +64,6 @@ export default async function CorridorHistoryPage({
   const fromCode = resolved.from.crs ?? resolved.from.tiploc;
   const toCode = resolved.to.crs ?? resolved.to.tiploc;
   const corridorSlug = buildCorridorSlug(resolved.from.name, resolved.to.name);
-  const reverseSlug = buildCorridorSlug(resolved.to.name, resolved.from.name);
-
-  const history = await getCorridorCrowdingHistory({
-    fromQuery: fromCode,
-    toQuery: toCode,
-  });
-
-  if (!history) notFound();
 
   const breadcrumbLd = {
     "@context": "https://schema.org",
@@ -72,7 +78,7 @@ export default async function CorridorHistoryPage({
       {
         "@type": "ListItem",
         position: 2,
-        name: `${history.from.name} to ${history.to.name}`,
+        name: `${resolved.from.name} to ${resolved.to.name}`,
         item: absoluteUrl(`/crowding/${corridorSlug}`),
       },
       {
@@ -85,79 +91,14 @@ export default async function CorridorHistoryPage({
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
+    <div className="space-y-6">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbLd) }}
       />
-      <RecordVisit
-        item={{
-          kind: "journey",
-          fromCode: history.from.code,
-          fromName: history.from.name,
-          toCode: history.to.code,
-          toName: history.to.name,
-        }}
-      />
-
-      <div className="space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            <Link
-              href={`/station/${encodeURIComponent(history.from.code)}`}
-              className="hover:opacity-75"
-            >
-              {history.from.name}
-            </Link>{" "}
-            →{" "}
-            <Link
-              href={`/station/${encodeURIComponent(history.to.code)}`}
-              className="hover:opacity-75"
-            >
-              {history.to.name}
-            </Link>
-          </h1>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            <CrowdingLegendPopover />
-            <Link
-              href={`/crowding/${reverseSlug}/history`}
-              aria-label="Reverse direction history"
-              title="Reverse direction history"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
-            >
-              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <PinButton
-              item={{
-                kind: "journey",
-                fromCode: history.from.code,
-                fromName: history.from.name,
-                toCode: history.to.code,
-                toName: history.to.name,
-              }}
-            />
-          </div>
-        </div>
-
-        <nav
-          aria-label="Route sections"
-          className="flex items-center gap-6 border-b border-[var(--border-subtle)] text-sm"
-        >
-          <Link
-            href={`/crowding/${corridorSlug}`}
-            className="border-b-2 border-transparent pb-2.5 font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
-          >
-            Live trains
-          </Link>
-          <span className="border-b-2 border-[var(--train-ink)] pb-2.5 font-medium text-[var(--text-primary)]">
-            Route history
-          </span>
-        </nav>
-      </div>
-
-      <CorridorCrowdingHistory initialData={history} />
-
+      <Suspense key={corridorSlug} fallback={<CorridorHistoryBodySkeleton />}>
+        <CorridorHistoryContent fromCode={fromCode} toCode={toCode} />
+      </Suspense>
       <AdSlot id="corridor-history-mid" placement="mid" />
     </div>
   );

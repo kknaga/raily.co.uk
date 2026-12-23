@@ -49,6 +49,7 @@ import { resolveFirstStationMatch } from "./HomeFinderHero";
 import { LiveStickyBar, useTripListScrollAnchor } from "./LiveStickyBar";
 import { LiveTripCard } from "./LiveTrainView";
 import { startNavigationProgress } from "./NavigationProgress";
+import { TripListSkeleton } from "./PageSkeletons";
 import { PinButton } from "./PinButton";
 import { RailyLogo } from "./RailyLogo";
 import { StationCombobox, type StationOption } from "./StationCombobox";
@@ -1267,9 +1268,7 @@ export function CommuterHomeDashboard({
                   ) : null}
 
                   {corridorLoading && visibleCorridorTrips.length === 0 ? (
-                    <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">
-                      Loading live trains around now…
-                    </p>
+                    <TripListSkeleton rows={3} compact />
                   ) : visibleCorridorTrips.length > 0 ? (
                     <div className="space-y-1.5">
                       {activeRoutePinnedTrips.length > 0 ? (

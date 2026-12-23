@@ -14,6 +14,7 @@ import { TrainGlyph } from "./CrowdingGlyphs";
 import { LiveRefreshButton } from "./LiveRefreshButton";
 import { LiveStatusReadout } from "./LiveStickyBar";
 import { LiveTrainView } from "./LiveTrainView";
+import { TripHistoryBodySkeleton } from "./PageSkeletons";
 import { RouteStopSpine } from "./RouteStopSpine";
 import { useLiveStream } from "./useLiveStream";
 import {
@@ -37,9 +38,17 @@ const WEEKDAY_PILLS = [
   { value: "6", label: "Sun" },
 ];
 
+export interface TripHistoryRequest {
+  uid: string;
+  fromCode: string;
+  toCode: string;
+  depTimeHm: string;
+}
+
 export function TripLiveAndHistoryView({
   initialLive,
   initialHistory,
+  historyRequest = null,
   initialTab = "live",
   isToday,
   delayRepayEligible,
@@ -49,6 +58,7 @@ export function TripLiveAndHistoryView({
 }: {
   initialLive: LiveTripSnapshot | null;
   initialHistory: TripCrowdingHistoryResult | null;
+  historyRequest?: TripHistoryRequest | null;
   initialTab?: TripTab;
   isToday: boolean;
   delayRepayEligible: boolean;
@@ -150,6 +160,7 @@ export function TripLiveAndHistoryView({
   const [history, setHistory] = useState<TripCrowdingHistoryResult | null>(
     initialHistory,
   );
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [dow, setDow] = useState(initialHistory?.filters.dow ?? "all");
   const [year, setYear] = useState(initialHistory?.filters.year ?? "all");
   const [scale, setScale] = useState<TripHistoryScale>("trip");
@@ -160,6 +171,91 @@ export function TripLiveAndHistoryView({
     slot: number | null;
   }>({ scale: "trip", slot: null });
   const reqSeqRef = useRef(0);
+
+  async function loadInitialHistory() {
+    if (!historyRequest || loadingHistory) return;
+    const seq = ++reqSeqRef.current;
+    setLoadingHistory(true);
+    setHistoryError(null);
+    try {
+      const sp = new URLSearchParams({
+        uid: historyRequest.uid,
+        from: historyRequest.fromCode,
+        to: historyRequest.toCode,
+        dep: historyRequest.depTimeHm,
+        dow: "all",
+        year: "all",
+      });
+      const res = await fetch(`/api/commute/trip-history?${sp.toString()}`);
+      if (seq !== reqSeqRef.current) return;
+      if (!res.ok) {
+        setHistoryError(
+          res.status === 404
+            ? "No historical crowding data recorded for this trip."
+            : "Could not load trip history.",
+        );
+        return;
+      }
+      const json = (await res.json()) as TripCrowdingHistoryResult;
+      setHistory(json);
+      setDow(json.filters.dow);
+      setYear(json.filters.year);
+    } catch {
+      if (seq === reqSeqRef.current) {
+        setHistoryError("Could not load trip history.");
+      }
+    } finally {
+      if (seq === reqSeqRef.current) {
+        setLoadingHistory(false);
+      }
+    }
+  }
+
+  function openHistoryTab() {
+    setActiveTab("history");
+  }
+
+  useEffect(() => {
+    if (activeTab !== "history" || history || !historyRequest || historyError) {
+      return;
+    }
+    let cancelled = false;
+    const sp = new URLSearchParams({
+      uid: historyRequest.uid,
+      from: historyRequest.fromCode,
+      to: historyRequest.toCode,
+      dep: historyRequest.depTimeHm,
+      dow: "all",
+      year: "all",
+    });
+    fetch(`/api/commute/trip-history?${sp.toString()}`)
+      .then(async (res) => {
+        if (cancelled) return;
+        if (!res.ok) {
+          setHistoryError(
+            res.status === 404
+              ? "No historical crowding data recorded for this trip."
+              : "Could not load trip history.",
+          );
+          return;
+        }
+        const json = (await res.json()) as TripCrowdingHistoryResult;
+        if (!cancelled) {
+          setHistory(json);
+          setDow(json.filters.dow);
+          setYear(json.filters.year);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setHistoryError("Could not load trip history.");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, history, historyRequest, historyError]);
 
   async function applyHistoryFilter(nextDow: string, nextYear: string) {
     if (!history) return;
@@ -302,9 +398,9 @@ export function TripLiveAndHistoryView({
               tabIndex={activeTab === "live" ? 0 : -1}
               onClick={() => setActiveTab("live")}
               onKeyDown={(e) => {
-                if (e.key === "ArrowRight" && history) {
+                if (e.key === "ArrowRight" && (history || historyRequest)) {
                   e.preventDefault();
-                  setActiveTab("history");
+                  openHistoryTab();
                 }
               }}
               className={`inline-flex cursor-pointer items-center gap-1.5 border-b-2 pb-2.5 font-medium transition-colors ${
@@ -323,14 +419,14 @@ export function TripLiveAndHistoryView({
             </button>
           ) : null}
 
-          {history ? (
+          {history || historyRequest ? (
             <button
               type="button"
               role="tab"
               id="tab-history"
               aria-selected={activeTab === "history"}
               tabIndex={activeTab === "history" ? 0 : -1}
-              onClick={() => setActiveTab("history")}
+              onClick={openHistoryTab}
               onKeyDown={(e) => {
                 if (e.key === "ArrowLeft" && liveTrip) {
                   e.preventDefault();
@@ -699,6 +795,27 @@ export function TripLiveAndHistoryView({
       ) : null}
 
       {/* HISTORY & CARRIAGES TAB (complete per-trip analytics) */}
+      {activeTab === "history" && !history ? (
+        <div role="tabpanel" aria-labelledby="tab-history" className="space-y-4">
+          {historyError ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-4 text-xs text-[var(--text-muted)]">
+              <span>{historyError}</span>
+              {historyRequest ? (
+                <button
+                  type="button"
+                  onClick={() => void loadInitialHistory()}
+                  className="cursor-pointer rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                >
+                  Retry
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <TripHistoryBodySkeleton />
+          )}
+        </div>
+      ) : null}
+
       {activeTab === "history" && history ? (
         <div
           role="tabpanel"

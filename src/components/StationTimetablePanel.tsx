@@ -5,6 +5,7 @@ import type { BoardType, StationBoardData } from "@/lib/queries/board";
 import type { StationProfileData } from "@/lib/queries/profiles";
 import { RouteLeaderboardTable } from "./LeaderboardTables";
 import { MetricCard } from "./MetricCard";
+import { StationTimetableBodySkeleton } from "./PageSkeletons";
 import { StationBoardExplorer } from "./StationBoardExplorer";
 import { TechnicalDetails } from "./TechnicalDetails";
 import { TimetableDateBar } from "./TimetableDateBar";
@@ -87,9 +88,11 @@ export default function StationTimetablePanel({
           key={`${board.station.code}-${board.boardType}-${board.selectedDate}`}
           board={board}
         />
+      ) : loading ? (
+        <StationTimetableBodySkeleton />
       ) : (
         <p className="py-4 text-xs text-[var(--text-muted)]">
-          {loading ? "Loading full timetable…" : "Timetable rows unavailable."}
+          Timetable rows unavailable.
         </p>
       )}
 

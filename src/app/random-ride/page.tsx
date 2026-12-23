@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
+import { RandomRideBodySkeleton } from "@/components/PageSkeletons";
 import { RandomRideClient } from "@/components/RandomRideClient";
 import type { StationOption } from "@/components/StationCombobox";
 import { getStationFrequencyLeaderboard } from "@/lib/queries/leaderboards";
@@ -49,27 +51,14 @@ export async function generateMetadata({
   };
 }
 
-export default async function RandomRidePage({
-  searchParams,
+async function RandomRideLoader({
+  parsed,
+  cityId,
 }: {
-  searchParams: Promise<{
-    mode?: string | string[];
-    from?: string | string[];
-    duration?: string | string[];
-    sector?: string | string[];
-    conn?: string | string[];
-    live?: string | string[];
-    seed?: string | string[];
-    speed?: string | string[];
-  }>;
+  parsed: ReturnType<typeof parseRandomRideParams>;
+  cityId: string;
 }) {
-  const [rawParams, cityId] = await Promise.all([
-    searchParams,
-    getServerSiteCityId(),
-  ]);
-  const parsed = parseRandomRideParams(rawParams);
   const activeCity = getSiteCityById(cityId);
-
   const [initialPool, busiestStations] = await Promise.all([
     getRandomRidePool({
       mode: parsed.mode,
@@ -113,6 +102,41 @@ export default async function RandomRidePage({
   const initialSeed = parsed.seed ?? generateRailSeed();
 
   return (
+    <RandomRideClient
+      initialPool={initialPool}
+      initialMode={parsed.mode}
+      initialDuration={parsed.duration}
+      initialSector={parsed.sector}
+      initialConnections={parsed.connections}
+      initialLiveOnly={parsed.liveOnly}
+      initialSeed={initialSeed}
+      initialSpeedId={parsed.speed ?? DEFAULT_SPEED_ID}
+      popularStations={popularStations}
+    />
+  );
+}
+
+export default async function RandomRidePage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    mode?: string | string[];
+    from?: string | string[];
+    duration?: string | string[];
+    sector?: string | string[];
+    conn?: string | string[];
+    live?: string | string[];
+    seed?: string | string[];
+    speed?: string | string[];
+  }>;
+}) {
+  const [rawParams, cityId] = await Promise.all([
+    searchParams,
+    getServerSiteCityId(),
+  ]);
+  const parsed = parseRandomRideParams(rawParams);
+
+  return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
       <div className="space-y-1.5 border-b border-[var(--border-subtle)] pb-5">
         <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
@@ -124,17 +148,9 @@ export default async function RandomRidePage({
         </p>
       </div>
 
-      <RandomRideClient
-        initialPool={initialPool}
-        initialMode={parsed.mode}
-        initialDuration={parsed.duration}
-        initialSector={parsed.sector}
-        initialConnections={parsed.connections}
-        initialLiveOnly={parsed.liveOnly}
-        initialSeed={initialSeed}
-        initialSpeedId={parsed.speed ?? DEFAULT_SPEED_ID}
-        popularStations={popularStations}
-      />
+      <Suspense fallback={<RandomRideBodySkeleton />}>
+        <RandomRideLoader parsed={parsed} cityId={cityId} />
+      </Suspense>
     </div>
   );
 }

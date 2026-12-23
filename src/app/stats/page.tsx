@@ -1,7 +1,12 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { AdSlot } from "@/components/AdSlot";
 import { BusiestTrainsNowSection } from "@/components/BusiestTrainsNowSection";
 import { NetworkStatsExplorer } from "@/components/NetworkStatsExplorer";
+import {
+  BusiestTrainsNowSkeleton,
+  NetworkStatsBodySkeleton,
+} from "@/components/PageSkeletons";
 import { getBusiestTrainsNow } from "@/lib/queries/busiest-now";
 import { getNetworkCrowdingStats } from "@/lib/queries/stats";
 import { getSiteCityById } from "@/lib/rail/cities";
@@ -23,13 +28,19 @@ export const metadata: Metadata = {
   }),
 };
 
+async function BusiestTrainsNowLoader({ cityId }: { cityId: string }) {
+  const initialBusiest = await getBusiestTrainsNow(cityId, 6);
+  return <BusiestTrainsNowSection key={cityId} initialData={initialBusiest} />;
+}
+
+async function NetworkStatsLoader({ cityId }: { cityId: string }) {
+  const initialData = await getNetworkCrowdingStats({ city: cityId });
+  return <NetworkStatsExplorer key={cityId} initialData={initialData} />;
+}
+
 export default async function NetworkStatsPage() {
   const cityId = await getServerSiteCityId();
   const activeCity = getSiteCityById(cityId);
-  const [initialData, initialBusiest] = await Promise.all([
-    getNetworkCrowdingStats({ city: cityId }),
-    getBusiestTrainsNow(cityId, 6),
-  ]);
 
   const datasetLd = {
     "@context": "https://schema.org",
@@ -59,9 +70,19 @@ export default async function NetworkStatsPage() {
         </p>
       </section>
 
-      <BusiestTrainsNowSection key={cityId} initialData={initialBusiest} />
+      <Suspense
+        key={`busiest:${cityId}`}
+        fallback={<BusiestTrainsNowSkeleton />}
+      >
+        <BusiestTrainsNowLoader cityId={cityId} />
+      </Suspense>
 
-      <NetworkStatsExplorer key={cityId} initialData={initialData} />
+      <Suspense
+        key={`stats:${cityId}`}
+        fallback={<NetworkStatsBodySkeleton />}
+      >
+        <NetworkStatsLoader cityId={cityId} />
+      </Suspense>
 
       <AdSlot id="stats-mid" placement="mid" />
     </div>

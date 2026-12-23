@@ -1,15 +1,14 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorLivePicker } from "@/components/CorridorLivePicker";
-import { CorridorSectionTabs } from "@/components/CorridorSectionTabs";
-import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
-import { PinButton } from "@/components/PinButton";
-import { RecordVisit } from "@/components/RecordVisit";
-import { buildCorridorSlug, resolveCorridorFromSlug } from "@/lib/queries/crowding";
+import { CorridorLiveBodySkeleton } from "@/components/PageSkeletons";
+import {
+  buildCorridorSlug,
+  resolveCorridorFromSlug,
+} from "@/lib/queries/crowding";
 import {
   getCorridorLiveOnlyTrips,
   resolveLiveTripsBatch,
@@ -45,24 +44,18 @@ export async function generateMetadata({
   };
 }
 
-export default async function CorridorCrowdingPage({
-  params,
-  searchParams,
+async function CorridorLiveContent({
+  fromCode,
+  toCode,
+  date,
+  at,
 }: {
-  params: Promise<{ slug: string }>;
-  searchParams: Promise<{ date?: string; at?: string }>;
+  fromCode: string;
+  toCode: string;
+  date: string | null;
+  at: string | null;
 }) {
-  const [{ slug }, { date, at }, cookieStore] = await Promise.all([
-    params,
-    searchParams,
-    cookies(),
-  ]);
-  const resolved = resolveCorridorFromSlug(slug);
-  if (!resolved) notFound();
-
-  const fromCode = resolved.from.crs ?? resolved.from.tiploc;
-  const toCode = resolved.to.crs ?? resolved.to.tiploc;
-
+  const cookieStore = await cookies();
   const routeSpecs = filterTripsForCorridor(
     parseTripsCookie(cookieStore.get(TRIPS_COOKIE_NAME)?.value),
     fromCode,
@@ -73,8 +66,8 @@ export default async function CorridorCrowdingPage({
     getCorridorLiveOnlyTrips({
       fromQuery: fromCode,
       toQuery: toCode,
-      date: date ?? null,
-      atTime: at ?? null,
+      date,
+      atTime: at,
       windowMode: "block",
     }),
     routeSpecs.length > 0
@@ -84,14 +77,31 @@ export default async function CorridorCrowdingPage({
 
   if (!liveCorridor) notFound();
 
-  const corridorSlug = buildCorridorSlug(
-    liveCorridor.from.name,
-    liveCorridor.to.name,
+  return (
+    <CorridorLivePicker
+      initialCorridor={liveCorridor}
+      initialPinnedTrips={initialPinnedTrips}
+      initialDate={date}
+      initialAtTime={at}
+    />
   );
-  const reverseSlug = buildCorridorSlug(
-    liveCorridor.to.name,
-    liveCorridor.from.name,
-  );
+}
+
+export default async function CorridorCrowdingPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ date?: string; at?: string }>;
+}) {
+  const [{ slug }, { date, at }] = await Promise.all([params, searchParams]);
+  const resolved = resolveCorridorFromSlug(slug);
+  if (!resolved) notFound();
+
+  const fromCode = resolved.from.crs ?? resolved.from.tiploc;
+  const toCode = resolved.to.crs ?? resolved.to.tiploc;
+  const corridorSlug = buildCorridorSlug(resolved.from.name, resolved.to.name);
+
   const breadcrumbLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -111,83 +121,29 @@ export default async function CorridorCrowdingPage({
       {
         "@type": "ListItem",
         position: 3,
-        name: `${liveCorridor.from.name} to ${liveCorridor.to.name}`,
+        name: `${resolved.from.name} to ${resolved.to.name}`,
         item: absoluteUrl(`/crowding/${corridorSlug}`),
       },
     ],
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
+    <div className="space-y-6">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbLd) }}
       />
-      <RecordVisit
-        item={{
-          kind: "journey",
-          fromCode: liveCorridor.from.code,
-          fromName: liveCorridor.from.name,
-          toCode: liveCorridor.to.code,
-          toName: liveCorridor.to.name,
-        }}
-      />
-
-      <div className="space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            <Link
-              href={`/station/${encodeURIComponent(liveCorridor.from.code)}`}
-              className="hover:opacity-75"
-            >
-              {liveCorridor.from.name}
-            </Link>{" "}
-            →{" "}
-            <Link
-              href={`/station/${encodeURIComponent(liveCorridor.to.code)}`}
-              className="hover:opacity-75"
-            >
-              {liveCorridor.to.name}
-            </Link>
-          </h1>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            <CrowdingLegendPopover />
-            <Link
-              href={`/crowding/${reverseSlug}`}
-              aria-label="Reverse direction"
-              title="Reverse direction"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:h-8 sm:w-8"
-            >
-              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <PinButton
-              item={{
-                kind: "journey",
-                fromCode: liveCorridor.from.code,
-                fromName: liveCorridor.from.name,
-                toCode: liveCorridor.to.code,
-                toName: liveCorridor.to.name,
-              }}
-            />
-          </div>
-        </div>
-
-        <CorridorSectionTabs
-          corridorSlug={corridorSlug}
-          fromCode={liveCorridor.from.code}
-          toCode={liveCorridor.to.code}
-          initialDate={date ?? null}
-        >
-          <CorridorLivePicker
-            initialCorridor={liveCorridor}
-            initialPinnedTrips={initialPinnedTrips}
-            initialDate={date ?? null}
-            initialAtTime={at ?? null}
-          />
-        </CorridorSectionTabs>
-      </div>
-
+      <Suspense
+        key={`${corridorSlug}:${date ?? ""}:${at ?? ""}`}
+        fallback={<CorridorLiveBodySkeleton />}
+      >
+        <CorridorLiveContent
+          fromCode={fromCode}
+          toCode={toCode}
+          date={date ?? null}
+          at={at ?? null}
+        />
+      </Suspense>
       <AdSlot id="corridor-crowding-mid" placement="mid" />
     </div>
   );

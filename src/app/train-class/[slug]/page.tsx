@@ -1,20 +1,29 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
+import { TrainClassBodySkeleton } from "@/components/PageSkeletons";
 import { TrainClassRunsTable } from "@/components/ProfileTables";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
-import { WindowTabs } from "@/components/WindowTabs";
-import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
-import { getTrainClassProfile } from "@/lib/queries/profiles";
+import { formatArchiveCoverageNote, WindowTabs } from "@/components/WindowTabs";
+import { formatTrainClassSubtitle } from "@/lib/format";
+import {
+  getArchiveCoverage,
+  parseTimeWindow,
+  type TimeWindow,
+} from "@/lib/queries/leaderboards";
+import {
+  getTrainClassProfile,
+  resolveTrainClassSlug,
+} from "@/lib/queries/profiles";
 import { buildTrainClassEditorial } from "@/lib/rail/editorial";
 import {
   formatFormationBreakdown,
   formatFormationHeadline,
 } from "@/lib/rail/formations";
-import { formatTrainClassSubtitle } from "@/lib/format";
 import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -45,83 +54,55 @@ export async function generateMetadata({
   };
 }
 
-export default async function TrainClassPage({
-  params,
-  searchParams,
+async function TrainClassBodySection({
+  slug,
+  window,
 }: {
-  params: Promise<{ slug: string }>;
-  searchParams: Promise<{ window?: string }>;
+  slug: string;
+  window: TimeWindow;
 }) {
-  const [{ slug }, { window: rawWindow }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
-  const window = parseTimeWindow(rawWindow);
   const [profile, archiveCoverage] = await Promise.all([
     getTrainClassProfile(slug, window),
     getArchiveCoverage(),
   ]);
   if (!profile) notFound();
 
-  const { trainClass, fleetIds, operators, summary, topRoutes, recentRuns, recentDefects } =
-    profile;
-  const classSubtitle = formatTrainClassSubtitle(trainClass);
+  const {
+    trainClass,
+    fleetIds,
+    operators,
+    summary,
+    topRoutes,
+    recentRuns,
+    recentDefects,
+  } = profile;
   const uniqueOperators = operators.filter(
     (op, idx, arr) => arr.findIndex((other) => other.name === op.name) === idx,
   );
   const editorialParagraphs = buildTrainClassEditorial(profile, window);
+  const coverageNote = formatArchiveCoverageNote(window, archiveCoverage);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {uniqueOperators.map((op) => (
-              <Link
-                key={op.code}
-                href={`/operator/${op.code}`}
-                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
-              >
-                <OperatorLogo tocCode={op.code} size="xs" priority />
-                <span>{op.shortName}</span>
-              </Link>
-            ))}
-          </div>
-          <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
-            {trainClass}
-          </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            {classSubtitle ? `${classSubtitle} · ` : ""}
-            Rolling stock punctuality, seating capacity, and routes operated.
-          </p>
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {uniqueOperators.map((op) => (
+            <Link
+              key={op.code}
+              href={`/operator/${op.code}`}
+              className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+            >
+              <OperatorLogo tocCode={op.code} size="xs" priority />
+              <span>{op.shortName}</span>
+            </Link>
+          ))}
         </div>
-
-        <WindowTabs
-          basePath={`/train-class/${profile.slug}`}
-          current={window}
-          archiveCoverage={archiveCoverage}
-        />
+        {coverageNote ? (
+          <p className="font-mono text-[11px] text-[var(--text-muted)]">
+            {coverageNote}
+          </p>
+        ) : null}
       </div>
-
-      {window === "24h" ? (
-        <p className="border-b border-[var(--border-subtle)] pb-4 text-xs text-[var(--text-muted)]">
-          24h snapshot uses small single-day samples; compare against{" "}
-          <Link
-            href={`/train-class/${profile.slug}?window=7d`}
-            className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
-          >
-            7d
-          </Link>{" "}
-          or{" "}
-          <Link
-            href={`/train-class/${profile.slug}?window=30d`}
-            className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
-          >
-            30d
-          </Link>{" "}
-          for fleet trends.
-        </p>
-      ) : null}
 
       <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <MetricCard
@@ -274,6 +255,72 @@ export default async function TrainClassPage({
           </div>
         ) : null}
       </TechnicalDetails>
+    </div>
+  );
+}
+
+export default async function TrainClassPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ window?: string }>;
+}) {
+  const [{ slug }, { window: rawWindow }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const window = parseTimeWindow(rawWindow);
+  const matched = await resolveTrainClassSlug(slug);
+  if (!matched) notFound();
+
+  const classSubtitle = formatTrainClassSubtitle(matched.trainClass);
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+        <div className="space-y-2">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
+            {matched.trainClass}
+          </h1>
+          <p className="text-sm text-[var(--text-muted)]">
+            {classSubtitle ? `${classSubtitle} · ` : ""}
+            Rolling stock punctuality, seating capacity, and routes operated.
+          </p>
+        </div>
+
+        <WindowTabs
+          basePath={`/train-class/${matched.slug}`}
+          current={window}
+        />
+      </div>
+
+      {window === "24h" ? (
+        <p className="border-b border-[var(--border-subtle)] pb-4 text-xs text-[var(--text-muted)]">
+          24h snapshot uses small single-day samples; compare against{" "}
+          <Link
+            href={`/train-class/${matched.slug}?window=7d`}
+            className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
+          >
+            7d
+          </Link>{" "}
+          or{" "}
+          <Link
+            href={`/train-class/${matched.slug}?window=30d`}
+            className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
+          >
+            30d
+          </Link>{" "}
+          for fleet trends.
+        </p>
+      ) : null}
+
+      <Suspense
+        key={`${slug}:${window}`}
+        fallback={<TrainClassBodySkeleton />}
+      >
+        <TrainClassBodySection slug={slug} window={window} />
+      </Suspense>
     </div>
   );
 }

@@ -1,6 +1,8 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { CommuterHomeDashboard } from "@/components/CommuterHomeDashboard";
+import { HomeReturningSkeleton } from "@/components/PageSkeletons";
 import {
   computeBatchHash,
   getCorridorLiveOnlyTrips,
@@ -119,8 +121,57 @@ function buildInitialHomeState({
   return { serverNowMs, initialCorridors };
 }
 
+async function HomeDashboardAsync({
+  initialSpecs,
+  initialCorridors,
+  initialCorridorSpec,
+  initialSelectedCorridorKey,
+  serverNowMs,
+  initialCityId,
+}: {
+  initialSpecs: SavedTripSpec[];
+  initialCorridors: HomeCorridorEntry[];
+  initialCorridorSpec: HomeCorridorEntry | null;
+  initialSelectedCorridorKey: string | null;
+  serverNowMs: number;
+  initialCityId: string;
+}) {
+  const [initialTrips, initialCorridor]: [
+    LiveTripSnapshot[],
+    CorridorLiveTripsResult | null,
+  ] = await Promise.all([
+    initialSpecs.length > 0
+      ? resolveLiveTripsBatch(initialSpecs)
+      : Promise.resolve([]),
+    initialCorridorSpec
+      ? getCorridorLiveOnlyTrips({
+          fromQuery: initialCorridorSpec.fromCode,
+          toQuery: initialCorridorSpec.toCode,
+          limit: 6,
+        })
+      : Promise.resolve(null),
+  ]);
+  const initialHash = computeBatchHash(initialTrips);
+
+  return (
+    <CommuterHomeDashboard
+      initialSpecs={initialSpecs}
+      initialTrips={initialTrips}
+      initialHash={initialHash}
+      initialCorridor={initialCorridor}
+      initialCorridors={initialCorridors}
+      initialSelectedCorridorKey={initialSelectedCorridorKey}
+      initialNowMs={serverNowMs}
+      initialCityId={initialCityId}
+    />
+  );
+}
+
 export default async function HomePage() {
-  const cookieStore = await cookies();
+  const [cookieStore, initialCityId] = await Promise.all([
+    cookies(),
+    getServerSiteCityId(),
+  ]);
   const initialSpecs: SavedTripSpec[] = parseTripsCookie(
     cookieStore.get(TRIPS_COOKIE_NAME)?.value,
   );
@@ -144,25 +195,6 @@ export default async function HomePage() {
     initialSelectedCorridorKey,
   );
 
-  const [initialTrips, initialCorridor, initialCityId]: [
-    LiveTripSnapshot[],
-    CorridorLiveTripsResult | null,
-    string,
-  ] = await Promise.all([
-    initialSpecs.length > 0
-      ? resolveLiveTripsBatch(initialSpecs)
-      : Promise.resolve([]),
-    initialCorridorSpec
-      ? getCorridorLiveOnlyTrips({
-          fromQuery: initialCorridorSpec.fromCode,
-          toQuery: initialCorridorSpec.toCode,
-          limit: 6,
-        })
-      : Promise.resolve(null),
-    getServerSiteCityId(),
-  ]);
-  const initialHash = computeBatchHash(initialTrips);
-
   const websiteLd = {
     "@context": "https://schema.org",
     "@type": "WebSite",
@@ -177,22 +209,44 @@ export default async function HomePage() {
     },
   };
 
+  const hasSavedState = initialSpecs.length > 0 || Boolean(initialCorridorSpec);
+
   return (
     <div className="mx-auto max-w-4xl px-4 pb-12 pt-4 sm:px-6 sm:pt-8">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(websiteLd) }}
       />
-      <CommuterHomeDashboard
-        initialSpecs={initialSpecs}
-        initialTrips={initialTrips}
-        initialHash={initialHash}
-        initialCorridor={initialCorridor}
-        initialCorridors={initialCorridors}
-        initialSelectedCorridorKey={initialSelectedCorridorKey}
-        initialNowMs={serverNowMs}
-        initialCityId={initialCityId}
-      />
+      {hasSavedState ? (
+        <Suspense
+          fallback={
+            <HomeReturningSkeleton
+              corridors={initialCorridors}
+              selectedKey={initialSelectedCorridorKey}
+            />
+          }
+        >
+          <HomeDashboardAsync
+            initialSpecs={initialSpecs}
+            initialCorridors={initialCorridors}
+            initialCorridorSpec={initialCorridorSpec}
+            initialSelectedCorridorKey={initialSelectedCorridorKey}
+            serverNowMs={serverNowMs}
+            initialCityId={initialCityId}
+          />
+        </Suspense>
+      ) : (
+        <CommuterHomeDashboard
+          initialSpecs={[]}
+          initialTrips={[]}
+          initialHash={computeBatchHash([])}
+          initialCorridor={null}
+          initialCorridors={initialCorridors}
+          initialSelectedCorridorKey={initialSelectedCorridorKey}
+          initialNowMs={serverNowMs}
+          initialCityId={initialCityId}
+        />
+      )}
     </div>
   );
 }

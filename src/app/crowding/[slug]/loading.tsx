@@ -1,5 +1,5 @@
-import { CorridorLiveSkeleton } from "@/components/PageSkeletons";
+import { CorridorLiveBodySkeleton } from "@/components/PageSkeletons";
 
 export default function Loading() {
-  return <CorridorLiveSkeleton />;
+  return <CorridorLiveBodySkeleton />;
 }

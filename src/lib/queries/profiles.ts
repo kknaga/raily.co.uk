@@ -2363,4 +2363,279 @@ export async function getTrainClassProfile(
   );
 }
 
+export interface RouteHeaderData {
+  id: number;
+  slug: string;
+  originTiploc: string;
+  destTiploc: string;
+  originName: string;
+  destName: string;
+  originCrs: string | null;
+  destCrs: string | null;
+  isCircular: boolean;
+}
+
+export async function getRouteHeaderBySlug(
+  slug: string,
+): Promise<RouteHeaderData | null> {
+  return cachedQuery(
+    `header:route:${slug}`,
+    async () => {
+      try {
+        let routeRows = await db
+          .select()
+          .from(routes)
+          .where(eq(routes.slug, slug))
+          .limit(1);
+        if (!routeRows[0]) {
+          routeRows = await db
+            .select()
+            .from(routes)
+            .where(
+              sql`LOWER(${routes.originTiploc}) || '-to-' || LOWER(${routes.destTiploc}) = ${slug.toLowerCase()}`,
+            )
+            .limit(1);
+        }
+        const route = routeRows[0];
+        if (!route) return null;
+
+        const isCircular =
+          route.isCircular || route.originTiploc === route.destTiploc;
+
+        return {
+          id: route.id,
+          slug: route.slug,
+          originTiploc: route.originTiploc,
+          destTiploc: route.destTiploc,
+          originName: displayStationName(route.originTiploc, route.originName),
+          destName: displayStationName(route.destTiploc, route.destName),
+          originCrs: route.originCrs,
+          destCrs: route.destCrs,
+          isCircular,
+        };
+      } catch {
+        return null;
+      }
+    },
+    { ttlSec: 300, swrSec: 600, shouldCache: (v) => v !== null },
+  );
+}
+
+export interface TrainHeaderData {
+  rid: string;
+  uid: string;
+  headcode: string | null;
+  serviceDate: string;
+  tocCode: string;
+  operator: RailOperator;
+  trainClass: string | null;
+  originTiploc: string;
+  originName: string;
+  originCrs: string | null;
+  destTiploc: string;
+  destName: string;
+  destCrs: string | null;
+  scheduledDeparture: string | null;
+  boardingDeparture: string | null;
+  delayRepayEligible: boolean;
+}
+
+export async function getTrainHeaderById(
+  id: string,
+  rawFrom?: string | null,
+): Promise<TrainHeaderData | null> {
+  const cleanId = decodeURIComponent(id).trim();
+  const cleanFrom = rawFrom?.trim().toUpperCase() || "";
+  const today = getTodayUkDateStr();
+
+  return cachedQuery(
+    `header:train:${cleanId}:${cleanFrom}:${today}`,
+    async () => {
+      try {
+        const excludedTocs = sqlExcludedTocs();
+        const byRid = await db
+          .select({
+            rid: serviceRuns.rid,
+            uid: serviceRuns.uid,
+            headcode: serviceRuns.headcode,
+            serviceDate: serviceRuns.serviceDate,
+            tocCode: serviceRuns.tocCode,
+            trainClass: serviceRuns.trainClass,
+            originTiploc: serviceRuns.originTiploc,
+            destTiploc: serviceRuns.destTiploc,
+            scheduledDeparture: serviceRuns.scheduledDeparture,
+            delayRepayEligible: serviceRuns.delayRepayEligible,
+          })
+          .from(serviceRuns)
+          .where(
+            and(
+              eq(serviceRuns.rid, cleanId),
+              sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
+            ),
+          )
+          .limit(1);
+
+        let targetRun = byRid[0];
+        if (!targetRun) {
+          const byUid = await db
+            .select({
+              rid: serviceRuns.rid,
+              uid: serviceRuns.uid,
+              headcode: serviceRuns.headcode,
+              serviceDate: serviceRuns.serviceDate,
+              tocCode: serviceRuns.tocCode,
+              trainClass: serviceRuns.trainClass,
+              originTiploc: serviceRuns.originTiploc,
+              destTiploc: serviceRuns.destTiploc,
+              scheduledDeparture: serviceRuns.scheduledDeparture,
+              delayRepayEligible: serviceRuns.delayRepayEligible,
+            })
+            .from(serviceRuns)
+            .where(
+              and(
+                eq(serviceRuns.uid, cleanId),
+                sql`${serviceRuns.serviceDate} <= ${today}`,
+                sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
+              ),
+            )
+            .orderBy(desc(serviceRuns.serviceDate))
+            .limit(1);
+          targetRun = byUid[0];
+
+          if (!targetRun) {
+            const futureByUid = await db
+              .select({
+                rid: serviceRuns.rid,
+                uid: serviceRuns.uid,
+                headcode: serviceRuns.headcode,
+                serviceDate: serviceRuns.serviceDate,
+                tocCode: serviceRuns.tocCode,
+                trainClass: serviceRuns.trainClass,
+                originTiploc: serviceRuns.originTiploc,
+                destTiploc: serviceRuns.destTiploc,
+                scheduledDeparture: serviceRuns.scheduledDeparture,
+                delayRepayEligible: serviceRuns.delayRepayEligible,
+              })
+              .from(serviceRuns)
+              .where(
+                and(
+                  eq(serviceRuns.uid, cleanId),
+                  sql`${serviceRuns.tocCode} NOT IN (${excludedTocs})`,
+                ),
+              )
+              .orderBy(serviceRuns.serviceDate)
+              .limit(1);
+            targetRun = futureByUid[0];
+          }
+        }
+
+        if (!targetRun) {
+          const fallback = await getPlannedTrainFallback(cleanId);
+          if (!fallback) return null;
+          return {
+            rid: fallback.latestRun.rid,
+            uid: fallback.uid,
+            headcode: fallback.headcode,
+            serviceDate: fallback.latestRun.serviceDate,
+            tocCode: fallback.operator.code,
+            operator: fallback.operator,
+            trainClass: fallback.latestRun.trainClass,
+            originTiploc: fallback.originTiploc,
+            originName: fallback.originName,
+            originCrs: fallback.originCrs,
+            destTiploc: fallback.destTiploc,
+            destName: fallback.destName,
+            destCrs: fallback.destCrs,
+            scheduledDeparture: fallback.latestRun.scheduledDeparture,
+            boardingDeparture: fallback.latestRun.scheduledDeparture,
+            delayRepayEligible: fallback.latestRun.delayRepayEligible,
+          };
+        }
+
+        const originSt = resolveStation(targetRun.originTiploc);
+        const destSt = resolveStation(targetRun.destTiploc);
+        const scheduledDeparture =
+          targetRun.scheduledDeparture?.toISOString() ?? null;
+        let boardingDeparture = scheduledDeparture;
+
+        if (cleanFrom) {
+          const fromTiplocs = getTiplocsForStationCode(cleanFrom);
+          if (
+            fromTiplocs.length > 0 &&
+            !fromTiplocs.includes(targetRun.originTiploc)
+          ) {
+            const stopRows = await db
+              .select({
+                scheduledDep: serviceStops.scheduledDep,
+                scheduledArr: serviceStops.scheduledArr,
+              })
+              .from(serviceStops)
+              .where(
+                and(
+                  eq(serviceStops.rid, targetRun.rid),
+                  inArray(serviceStops.tiploc, fromTiplocs),
+                ),
+              )
+              .limit(1);
+            const stopTs = stopRows[0]?.scheduledDep ?? stopRows[0]?.scheduledArr;
+            if (stopTs) {
+              boardingDeparture = stopTs.toISOString();
+            }
+          }
+        }
+
+        return {
+          rid: targetRun.rid,
+          uid: targetRun.uid,
+          headcode: targetRun.headcode,
+          serviceDate: targetRun.serviceDate,
+          tocCode: canonicalizeTocCode(targetRun.tocCode),
+          operator: resolveOperator(targetRun.tocCode),
+          trainClass: targetRun.trainClass,
+          originTiploc: targetRun.originTiploc,
+          originName: originSt.name,
+          originCrs: originSt.crs,
+          destTiploc: targetRun.destTiploc,
+          destName: destSt.name,
+          destCrs: destSt.crs,
+          scheduledDeparture,
+          boardingDeparture,
+          delayRepayEligible: targetRun.delayRepayEligible,
+        };
+      } catch {
+        return null;
+      }
+    },
+    { ttlSec: 120, swrSec: 300, shouldCache: (v) => v !== null },
+  );
+}
+
+export async function resolveTrainClassSlug(
+  slug: string,
+): Promise<{ slug: string; trainClass: string } | null> {
+  const cleanSlug = decodeURIComponent(slug).trim().toLowerCase();
+  if (!cleanSlug) return null;
+
+  const allClasses = await cachedQuery(
+    "fleet:distinct-classes",
+    async () => {
+      const classNamesRes = await db.execute(sql`
+        SELECT DISTINCT train_class
+        FROM daily_fleet_stats
+      `);
+      return (classNamesRes.rows as Array<{ train_class: string }>).map(
+        (r) => r.train_class,
+      );
+    },
+    { ttlSec: 600, swrSec: 1200 },
+  );
+
+  const matched = allClasses.find(
+    (c) => trainClassToSlug(c) === cleanSlug || c.toLowerCase() === cleanSlug,
+  );
+  if (!matched) return null;
+
+  return { slug: trainClassToSlug(matched), trainClass: matched };
+}
+
 void inArray;

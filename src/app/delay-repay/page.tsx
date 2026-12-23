@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DelayRepayChecker } from "@/components/DelayRepayChecker";
 import { OperatorLogo } from "@/components/OperatorLogo";
+import { DelayRepayLookupSkeleton } from "@/components/PageSkeletons";
 import type { StationOption } from "@/components/StationCombobox";
 import { getJourneyLookup } from "@/lib/queries/journey";
 import { parseDateParam } from "@/lib/rail/cadence";
@@ -38,6 +40,51 @@ const DEFAULT_POPULAR_STATIONS: StationOption[] = [
   { code: "MAN", name: "Manchester Piccadilly", crs: "MAN" },
 ];
 
+async function DelayRepayLookupSection({
+  rawFrom,
+  rawTo,
+  validDate,
+  rawFare,
+  ticketType,
+  fromOption,
+  toOption,
+  popularStations,
+  cityId,
+}: {
+  rawFrom: string;
+  rawTo: string;
+  validDate: string | null;
+  rawFare: string;
+  ticketType: TicketType;
+  fromOption: StationOption | null;
+  toOption: StationOption | null;
+  popularStations: StationOption[];
+  cityId: string;
+}) {
+  const lookup = await getJourneyLookup({
+    fromQuery: rawFrom,
+    toQuery: rawTo,
+    date: validDate ?? undefined,
+    mode: "day",
+  });
+  const isSameStation =
+    lookup != null &&
+    lookup.from.code.toUpperCase() === lookup.to.code.toUpperCase();
+
+  return (
+    <DelayRepayChecker
+      key={`${rawFrom}-${rawTo}-${validDate ?? ""}-${cityId}`}
+      initialFrom={fromOption}
+      initialTo={toOption}
+      initialDate={validDate ?? ""}
+      initialFare={rawFare}
+      initialTicketType={ticketType}
+      popularStations={popularStations}
+      lookup={lookup && !isSameStation ? lookup : null}
+    />
+  );
+}
+
 export default async function DelayRepayPage({
   searchParams,
 }: {
@@ -66,19 +113,20 @@ export default async function DelayRepayPage({
   const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
   const toPre = rawTo.trim() ? resolveStationFromQuery(rawTo) : null;
 
-  const lookup =
-    rawFrom.trim() && rawTo.trim()
-      ? await getJourneyLookup({
-          fromQuery: rawFrom,
-          toQuery: rawTo,
-          date: validDate ?? undefined,
-          mode: "day",
-        })
-      : null;
-
-  const isSameStation =
-    lookup != null &&
-    lookup.from.code.toUpperCase() === lookup.to.code.toUpperCase();
+  const fromOption: StationOption | null = fromPre
+    ? {
+        code: fromPre.crs ?? fromPre.tiploc,
+        name: fromPre.name,
+        crs: fromPre.crs,
+      }
+    : null;
+  const toOption: StationOption | null = toPre
+    ? {
+        code: toPre.crs ?? toPre.tiploc,
+        name: toPre.name,
+        crs: toPre.crs,
+      }
+    : null;
 
   const popularStations: StationOption[] = activeCity?.primaryStations.length
     ? activeCity.primaryStations.slice(0, 6).map((st) => ({
@@ -87,7 +135,10 @@ export default async function DelayRepayPage({
         crs: st.code.length === 3 ? st.code : null,
       }))
     : DEFAULT_POPULAR_STATIONS;
+  const safePopularStations =
+    popularStations.length > 0 ? popularStations : DEFAULT_POPULAR_STATIONS;
 
+  const hasLookupParams = Boolean(rawFrom.trim() && rawTo.trim());
   const operators = getCanonicalOperators();
 
   return (
@@ -102,34 +153,35 @@ export default async function DelayRepayPage({
         </p>
       </div>
 
-      <DelayRepayChecker
-        key={`${rawFrom}-${rawTo}-${validDate ?? ""}-${cityId}`}
-        initialFrom={
-          fromPre
-            ? {
-                code: fromPre.crs ?? fromPre.tiploc,
-                name: fromPre.name,
-                crs: fromPre.crs,
-              }
-            : null
-        }
-        initialTo={
-          toPre
-            ? {
-                code: toPre.crs ?? toPre.tiploc,
-                name: toPre.name,
-                crs: toPre.crs,
-              }
-            : null
-        }
-        initialDate={validDate ?? ""}
-        initialFare={rawFare}
-        initialTicketType={ticketType}
-        popularStations={
-          popularStations.length > 0 ? popularStations : DEFAULT_POPULAR_STATIONS
-        }
-        lookup={lookup && !isSameStation ? lookup : null}
-      />
+      {hasLookupParams ? (
+        <Suspense
+          key={`${rawFrom}:${rawTo}:${validDate ?? ""}`}
+          fallback={<DelayRepayLookupSkeleton />}
+        >
+          <DelayRepayLookupSection
+            rawFrom={rawFrom}
+            rawTo={rawTo}
+            validDate={validDate ?? null}
+            rawFare={rawFare}
+            ticketType={ticketType}
+            fromOption={fromOption}
+            toOption={toOption}
+            popularStations={safePopularStations}
+            cityId={cityId}
+          />
+        </Suspense>
+      ) : (
+        <DelayRepayChecker
+          key={`empty-${cityId}`}
+          initialFrom={fromOption}
+          initialTo={toOption}
+          initialDate={validDate ?? ""}
+          initialFare={rawFare}
+          initialTicketType={ticketType}
+          popularStations={safePopularStations}
+          lookup={null}
+        />
+      )}
 
       <section className="space-y-4">
         <h2 className="font-serif text-lg font-semibold tracking-tight">

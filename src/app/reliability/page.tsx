@@ -1,11 +1,13 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { MetricCard } from "@/components/MetricCard";
+import { KpiGridSkeleton, TableBodySkeleton } from "@/components/PageSkeletons";
 import {
   ReliabilityExplorer,
   type ReliabilityTab,
   type RouteSortMode,
 } from "@/components/ReliabilityExplorer";
-import { WindowTabs } from "@/components/WindowTabs";
+import { formatArchiveCoverageNote, WindowTabs } from "@/components/WindowTabs";
 import { getShortFormedServices } from "@/lib/queries/board";
 import {
   getArchiveCoverage,
@@ -16,6 +18,7 @@ import {
   getRouteLeaderboard,
   getStationFrequencyLeaderboard,
   parseTimeWindow,
+  type TimeWindow,
 } from "@/lib/queries/leaderboards";
 import { getSiteCityById } from "@/lib/rail/cities";
 import { getServerSiteCityId } from "@/lib/rail/city-cookie";
@@ -72,63 +75,30 @@ function parseRouteSort(raw?: string): RouteSortMode {
   return "delays";
 }
 
-export default async function ReliabilityPage({
-  searchParams,
+async function ReliabilitySummarySection({
+  window,
+  cityId,
 }: {
-  searchParams: Promise<{ tab?: string; sort?: string; window?: string; q?: string }>;
+  window: TimeWindow;
+  cityId: string;
 }) {
-  const { tab: rawTab, sort: rawSort, window: rawWindow, q = "" } =
-    await searchParams;
-  const window = parseTimeWindow(rawWindow);
-  const initialTab = parseTab(rawTab);
-  const initialRouteSort = parseRouteSort(rawSort);
-  const cityId = await getServerSiteCityId();
-  const activeCity = getSiteCityById(cityId);
-
-  const [
-    summary,
-    archiveCoverage,
-    routesDelayed,
-    routesCancelled,
-    routesPunctual,
-    routesDelayRepay,
-    longestJourneys,
-    operators,
-    busiestStations,
-    disruptions,
-    shortFormed,
-  ] = await Promise.all([
+  const [summary, archiveCoverage] = await Promise.all([
     getNetworkSummary(window, cityId),
     getArchiveCoverage(),
-    getRouteLeaderboard(window, "delayed_count", 50, cityId),
-    getRouteLeaderboard(window, "cancelled", 50, cityId),
-    getRouteLeaderboard(window, "punctual", 50, cityId),
-    getRouteLeaderboard(window, "delay_repay", 50, cityId),
-    getJourneyDurationLeaderboard(window, "longest", 50, cityId),
-    getOperatorLeaderboard(window, "punctual", { cityId }),
-    getStationFrequencyLeaderboard(window, "busiest", 60, cityId),
-    getMostDelayedServices(window, 50, cityId),
-    getShortFormedServices(30, cityId),
   ]);
-
+  const coverageNote = formatArchiveCoverageNote(window, archiveCoverage);
   const drSharePct =
     summary.evaluatedRuns > 0
       ? Number(((summary.drEligibleRuns / summary.evaluatedRuns) * 100).toFixed(1))
       : 0;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
-          {activeCity ? `${activeCity.label} Rail Reliability` : "Rail Reliability"}
-        </h1>
-        <WindowTabs
-          basePath="/reliability"
-          current={window}
-          archiveCoverage={archiveCoverage}
-        />
-      </div>
-
+    <div className="space-y-3">
+      {coverageNote ? (
+        <p className="-mt-4 text-right font-mono text-[11px] text-[var(--text-muted)]">
+          {coverageNote}
+        </p>
+      ) : null}
       <section
         aria-label="Network summary"
         className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
@@ -160,22 +130,109 @@ export default async function ReliabilityPage({
           subtext={`${summary.activeRoutes.toLocaleString("en-GB")} routes · ${summary.activeOperators} operators`}
         />
       </section>
+    </div>
+  );
+}
 
-      <ReliabilityExplorer
-        key={`${initialTab}-${initialRouteSort}-${window}-${cityId}`}
-        initialTab={initialTab}
-        initialRouteSort={initialRouteSort}
-        initialQuery={q.trim()}
-        routesDelayed={routesDelayed}
-        routesCancelled={routesCancelled}
-        routesPunctual={routesPunctual}
-        routesDelayRepay={routesDelayRepay}
-        longestJourneys={longestJourneys}
-        operators={operators}
-        busiestStations={busiestStations}
-        disruptions={disruptions}
-        shortFormed={shortFormed}
-      />
+async function ReliabilityExplorerSection({
+  initialTab,
+  initialRouteSort,
+  initialQuery,
+  window,
+  cityId,
+}: {
+  initialTab: ReliabilityTab;
+  initialRouteSort: RouteSortMode;
+  initialQuery: string;
+  window: TimeWindow;
+  cityId: string;
+}) {
+  const [
+    routesDelayed,
+    routesCancelled,
+    routesPunctual,
+    routesDelayRepay,
+    longestJourneys,
+    operators,
+    busiestStations,
+    disruptions,
+    shortFormed,
+  ] = await Promise.all([
+    getRouteLeaderboard(window, "delayed_count", 50, cityId),
+    getRouteLeaderboard(window, "cancelled", 50, cityId),
+    getRouteLeaderboard(window, "punctual", 50, cityId),
+    getRouteLeaderboard(window, "delay_repay", 50, cityId),
+    getJourneyDurationLeaderboard(window, "longest", 50, cityId),
+    getOperatorLeaderboard(window, "punctual", { cityId }),
+    getStationFrequencyLeaderboard(window, "busiest", 60, cityId),
+    getMostDelayedServices(window, 50, cityId),
+    getShortFormedServices(30, cityId),
+  ]);
+
+  return (
+    <ReliabilityExplorer
+      key={`${initialTab}-${initialRouteSort}-${window}-${cityId}`}
+      initialTab={initialTab}
+      initialRouteSort={initialRouteSort}
+      initialQuery={initialQuery}
+      routesDelayed={routesDelayed}
+      routesCancelled={routesCancelled}
+      routesPunctual={routesPunctual}
+      routesDelayRepay={routesDelayRepay}
+      longestJourneys={longestJourneys}
+      operators={operators}
+      busiestStations={busiestStations}
+      disruptions={disruptions}
+      shortFormed={shortFormed}
+    />
+  );
+}
+
+export default async function ReliabilityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string; sort?: string; window?: string; q?: string }>;
+}) {
+  const [{ tab: rawTab, sort: rawSort, window: rawWindow, q = "" }, cityId] =
+    await Promise.all([searchParams, getServerSiteCityId()]);
+  const window = parseTimeWindow(rawWindow);
+  const initialTab = parseTab(rawTab);
+  const initialRouteSort = parseRouteSort(rawSort);
+  const activeCity = getSiteCityById(cityId);
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
+          {activeCity ? `${activeCity.label} Rail Reliability` : "Rail Reliability"}
+        </h1>
+        <WindowTabs basePath="/reliability" current={window} />
+      </div>
+
+      <Suspense
+        key={`rel-summary:${cityId}:${window}`}
+        fallback={
+          <KpiGridSkeleton
+            count={4}
+            colsClassName="grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+          />
+        }
+      >
+        <ReliabilitySummarySection window={window} cityId={cityId} />
+      </Suspense>
+
+      <Suspense
+        key={`rel-explorer:${initialTab}:${initialRouteSort}:${window}:${cityId}`}
+        fallback={<TableBodySkeleton rows={8} />}
+      >
+        <ReliabilityExplorerSection
+          initialTab={initialTab}
+          initialRouteSort={initialRouteSort}
+          initialQuery={q.trim()}
+          window={window}
+          cityId={cityId}
+        />
+      </Suspense>
     </div>
   );
 }

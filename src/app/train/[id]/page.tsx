@@ -1,19 +1,22 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
 import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
 import { OperatorLogo } from "@/components/OperatorLogo";
+import { TrainBodySkeleton } from "@/components/PageSkeletons";
 import { RecordVisit } from "@/components/RecordVisit";
 import { SaveTripButton } from "@/components/SaveTripButton";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TripLiveAndHistoryView } from "@/components/TripLiveAndHistoryView";
 import { formatLengthMeters, formatTimeHm, trainClassToSlug } from "@/lib/format";
 import { getLiveTripByRidOrUid } from "@/lib/queries/live-trips";
-import { getTrainProfile } from "@/lib/queries/profiles";
+import { getTrainHeaderById, getTrainProfile } from "@/lib/queries/profiles";
 import { getTripCrowdingHistory } from "@/lib/queries/trip-history";
 import { formatUkDateShort } from "@/lib/rail/cadence";
 import { getTodayUkDateStr, isFutureService } from "@/lib/rail/operators";
+import { resolveStationFromQuery } from "@/lib/rail/stations";
 import { buildCorridorSlug } from "@/lib/saved-rail";
 import { buildSocialMetadata } from "@/lib/seo";
 
@@ -29,8 +32,14 @@ function getServerNowMs(): number {
 
 type CacheBox<T> = { value: T; expiresAt: number };
 const gTrain = globalThis as unknown as {
-  __railyTrainProfileCache?: Map<string, CacheBox<Awaited<ReturnType<typeof getTrainProfile>>>>;
-  __railyTripHistoryCache?: Map<string, CacheBox<Awaited<ReturnType<typeof getTripCrowdingHistory>>>>;
+  __railyTrainProfileCache?: Map<
+    string,
+    CacheBox<Awaited<ReturnType<typeof getTrainProfile>>>
+  >;
+  __railyTripHistoryCache?: Map<
+    string,
+    CacheBox<Awaited<ReturnType<typeof getTripCrowdingHistory>>>
+  >;
 };
 
 function pruneMap<T>(map: Map<string, CacheBox<T>>) {
@@ -96,6 +105,150 @@ export async function generateMetadata({
   };
 }
 
+async function TrainLiveAndHistorySection({
+  id,
+  uid,
+  fromCode,
+  toCode,
+  depTimeHm,
+  rawTab,
+  isToday,
+  isPastRun,
+  delayRepayEligible,
+  delayRepayUrl,
+  operatorShortName,
+}: {
+  id: string;
+  uid: string;
+  fromCode: string;
+  toCode: string;
+  depTimeHm: string;
+  rawTab?: string;
+  isToday: boolean;
+  isPastRun: boolean;
+  delayRepayEligible: boolean;
+  delayRepayUrl: string;
+  operatorShortName: string;
+}) {
+  const wantHistoryFirst = rawTab === "history" || isPastRun;
+  const historyArgs = { uid, fromCode, toCode, depTimeHm };
+
+  let liveTrip: Awaited<ReturnType<typeof getLiveTripByRidOrUid>>;
+  let tripHistory: Awaited<ReturnType<typeof getTripCrowdingHistory>> = null;
+
+  if (wantHistoryFirst) {
+    [liveTrip, tripHistory] = await Promise.all([
+      getLiveTripByRidOrUid(id, { fromCode, toCode }),
+      getCachedTripHistory(historyArgs),
+    ]);
+  } else {
+    liveTrip = await getLiveTripByRidOrUid(id, { fromCode, toCode });
+    if (!liveTrip) {
+      tripHistory = await getCachedTripHistory(historyArgs);
+    }
+  }
+
+  const serverNowMs = getServerNowMs();
+  const initialTab: "live" | "history" =
+    wantHistoryFirst || !liveTrip ? "history" : "live";
+
+  return (
+    <TripLiveAndHistoryView
+      initialLive={liveTrip}
+      initialHistory={tripHistory}
+      historyRequest={historyArgs}
+      initialTab={initialTab}
+      isToday={isToday}
+      delayRepayEligible={delayRepayEligible}
+      delayRepayUrl={delayRepayUrl}
+      operatorShortName={operatorShortName}
+      initialNowMs={serverNowMs}
+    />
+  );
+}
+
+async function TrainTechnicalDetailsSection({ id }: { id: string }) {
+  const profile = await getCachedTrainProfile(id);
+  if (!profile) return null;
+
+  const { latestRun, consistDefects } = profile;
+
+  return (
+    <TechnicalDetails
+      title="Operational, unit & fault details"
+      badge={
+        consistDefects.length > 0
+          ? `${consistDefects.length} logged fault(s)`
+          : undefined
+      }
+      items={[
+        { label: "Headcode", value: profile.headcode ?? "-", mono: true },
+        { label: "Timetable UID", value: profile.uid, mono: true },
+        { label: "Run ID (RID)", value: latestRun.rid, mono: true },
+        {
+          label: "Darwin Reason Code",
+          value:
+            latestRun.reasonCode != null ? String(latestRun.reasonCode) : "-",
+          mono: true,
+        },
+        { label: "Fleet ID", value: latestRun.fleetId ?? "-", mono: true },
+        {
+          label: "Unit Number(s)",
+          value:
+            latestRun.unitNumbers.length > 0
+              ? latestRun.unitNumbers.join(" + ")
+              : "-",
+          mono: true,
+        },
+        {
+          label: "Train Length",
+          value: formatLengthMeters(latestRun.totalLengthMm),
+        },
+        {
+          label: "Total Weight",
+          value: latestRun.totalWeightTonnes
+            ? `${latestRun.totalWeightTonnes} t`
+            : "-",
+        },
+        {
+          label: "Max Speed",
+          value: latestRun.maxSpeedMph ? `${latestRun.maxSpeedMph} mph` : "-",
+        },
+      ]}
+    >
+      {consistDefects.length > 0 ? (
+        <div className="space-y-2">
+          <p className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+            WebGemini Vehicle Defect Log
+          </p>
+          <ul className="space-y-2 text-xs">
+            {consistDefects.slice(0, 30).map((d, idx) => (
+              <li
+                key={idx}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2.5"
+              >
+                <span>
+                  {d.code ? (
+                    <span className="mr-2 font-mono font-semibold">
+                      {d.code}
+                    </span>
+                  ) : null}
+                  {d.description ?? "Logged vehicle defect"}
+                </span>
+                {d.status ? (
+                  <span className="font-medium text-[var(--text-muted)]">
+                    {d.status}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </TechnicalDetails>
+  );
+}
+
 export default async function TrainProfilePage({
   params,
   searchParams,
@@ -108,54 +261,38 @@ export default async function TrainProfilePage({
     searchParams,
   ]);
 
-  const profile = await getCachedTrainProfile(id);
-  if (!profile) notFound();
+  const header = await getTrainHeaderById(id, rawFrom);
+  if (!header) notFound();
 
-  const fromCode = rawFrom?.trim() || profile.originCrs || profile.originTiploc;
-  const toCode = rawTo?.trim() || profile.destCrs || profile.destTiploc;
+  const fromCode = rawFrom?.trim() || header.originCrs || header.originTiploc;
+  const toCode = rawTo?.trim() || header.destCrs || header.destTiploc;
 
-  const [liveTrip, tripHistory] = await Promise.all([
-    getLiveTripByRidOrUid(id, { fromCode, toCode }),
-    getCachedTripHistory({
-      uid: profile.uid,
-      fromCode,
-      toCode,
-      depTimeHm: formatTimeHm(profile.latestRun.scheduledDeparture),
-    }),
-  ]);
+  const fromResolved = rawFrom?.trim() ? resolveStationFromQuery(rawFrom) : null;
+  const toResolved = rawTo?.trim() ? resolveStationFromQuery(rawTo) : null;
 
-  const { latestRun, operator, consistDefects } = profile;
-  const serverNowMs = getServerNowMs();
+  const displayFrom = {
+    code: fromResolved?.crs ?? fromResolved?.tiploc ?? fromCode,
+    name: fromResolved?.name ?? header.originName,
+  };
+  const displayTo = {
+    code: toResolved?.crs ?? toResolved?.tiploc ?? toCode,
+    name: toResolved?.name ?? header.destName,
+  };
+
   const todayUk = getTodayUkDateStr();
-  const isToday = latestRun.serviceDate === todayUk;
-  const isPastRun = latestRun.serviceDate < todayUk;
+  const isToday = header.serviceDate === todayUk;
+  const isPastRun = header.serviceDate < todayUk;
   const isFutureLatest = isFutureService(
-    latestRun.serviceDate,
-    latestRun.scheduledDeparture,
+    header.serviceDate,
+    header.scheduledDeparture,
   );
 
-  const displayFrom = liveTrip?.from ??
-    tripHistory?.from ?? {
-      code: fromCode,
-      name: profile.originName,
-      crs: profile.originCrs,
-    };
-  const displayTo = liveTrip?.to ??
-    tripHistory?.to ?? {
-      code: toCode,
-      name: profile.destName,
-      crs: profile.destCrs,
-    };
-
-  const depTime =
-    liveTrip?.depTimeHm && liveTrip.depTimeHm !== "-"
-      ? liveTrip.depTimeHm
-      : formatTimeHm(latestRun.scheduledDeparture);
+  const depTime = formatTimeHm(
+    header.boardingDeparture ?? header.scheduledDeparture,
+  );
+  const fullDepTime = formatTimeHm(header.scheduledDeparture);
   const titlePrefix = depTime !== "-" ? `${depTime} ` : "";
   const corridorSlug = buildCorridorSlug(displayFrom.name, displayTo.name);
-
-  const initialTab: "live" | "history" =
-    rawTab === "history" || isPastRun || !liveTrip ? "history" : "live";
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
@@ -170,12 +307,13 @@ export default async function TrainProfilePage({
           }}
         />
       ) : null}
+
       {isPastRun ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-4 py-3 text-xs">
           <p className="text-[var(--text-primary)]">
             Showing recorded run from{" "}
-            <strong>{formatUkDateShort(latestRun.serviceDate, todayUk)}</strong> (
-            {latestRun.serviceDate}).
+            <strong>{formatUkDateShort(header.serviceDate, todayUk)}</strong> (
+            {header.serviceDate}).
           </p>
           <Link
             href={`/crowding/${corridorSlug}`}
@@ -190,18 +328,18 @@ export default async function TrainProfilePage({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href={`/operator/${operator.code}`}
+              href={`/operator/${header.operator.code}`}
               className="inline-flex items-center gap-2 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
             >
-              <OperatorLogo tocCode={operator.code} size="xs" priority />
-              <span>{operator.shortName}</span>
+              <OperatorLogo tocCode={header.operator.code} size="xs" priority />
+              <span>{header.operator.shortName}</span>
             </Link>
-            {latestRun.trainClass ? (
+            {header.trainClass ? (
               <Link
-                href={`/train-class/${trainClassToSlug(latestRun.trainClass)}`}
+                href={`/train-class/${trainClassToSlug(header.trainClass)}`}
                 className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--train-border)]"
               >
-                {latestRun.trainClass}
+                {header.trainClass}
               </Link>
             ) : null}
           </div>
@@ -223,16 +361,16 @@ export default async function TrainProfilePage({
             {depTime !== "-" ? (
               <SaveTripButton
                 trip={{
-                  uid: profile.uid,
+                  uid: header.uid,
                   depTimeHm: depTime,
                   fromCode: displayFrom.code,
                   fromName: displayFrom.name,
                   toCode: displayTo.code,
                   toName: displayTo.name,
-                  tocCode: operator.code,
-                  operatorShortName: operator.shortName,
-                  trainOriginName: profile.originName,
-                  trainDestName: profile.destName,
+                  tocCode: header.operator.code,
+                  operatorShortName: header.operator.shortName,
+                  trainOriginName: header.originName,
+                  trainDestName: header.destName,
                 }}
               />
             ) : null}
@@ -258,96 +396,35 @@ export default async function TrainProfilePage({
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
           <span>
-            Full service: {profile.originName} → {profile.destName}
+            Full service: {header.originName} → {header.destName}
           </span>
         </div>
       </header>
 
-      <TripLiveAndHistoryView
-        initialLive={liveTrip}
-        initialHistory={tripHistory}
-        initialTab={initialTab}
-        isToday={isToday}
-        delayRepayEligible={latestRun.delayRepayEligible && !isFutureLatest}
-        delayRepayUrl={operator.claimUrl}
-        operatorShortName={operator.shortName}
-        initialNowMs={serverNowMs}
-      />
+      <Suspense
+        key={`${id}:${fromCode}:${toCode}:${rawTab ?? ""}`}
+        fallback={<TrainBodySkeleton />}
+      >
+        <TrainLiveAndHistorySection
+          id={id}
+          uid={header.uid}
+          fromCode={fromCode}
+          toCode={toCode}
+          depTimeHm={fullDepTime}
+          rawTab={rawTab}
+          isToday={isToday}
+          isPastRun={isPastRun}
+          delayRepayEligible={header.delayRepayEligible && !isFutureLatest}
+          delayRepayUrl={header.operator.claimUrl}
+          operatorShortName={header.operator.shortName}
+        />
+      </Suspense>
 
       <AdSlot id="train-mid" placement="mid" />
 
-      <TechnicalDetails
-        title="Operational, unit & fault details"
-        badge={
-          consistDefects.length > 0
-            ? `${consistDefects.length} logged fault(s)`
-            : undefined
-        }
-        items={[
-          { label: "Headcode", value: profile.headcode ?? "-", mono: true },
-          { label: "Timetable UID", value: profile.uid, mono: true },
-          { label: "Run ID (RID)", value: latestRun.rid, mono: true },
-          {
-            label: "Darwin Reason Code",
-            value:
-              latestRun.reasonCode != null ? String(latestRun.reasonCode) : "-",
-            mono: true,
-          },
-          { label: "Fleet ID", value: latestRun.fleetId ?? "-", mono: true },
-          {
-            label: "Unit Number(s)",
-            value:
-              latestRun.unitNumbers.length > 0
-                ? latestRun.unitNumbers.join(" + ")
-                : "-",
-            mono: true,
-          },
-          {
-            label: "Train Length",
-            value: formatLengthMeters(latestRun.totalLengthMm),
-          },
-          {
-            label: "Total Weight",
-            value: latestRun.totalWeightTonnes
-              ? `${latestRun.totalWeightTonnes} t`
-              : "-",
-          },
-          {
-            label: "Max Speed",
-            value: latestRun.maxSpeedMph ? `${latestRun.maxSpeedMph} mph` : "-",
-          },
-        ]}
-      >
-        {consistDefects.length > 0 ? (
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              WebGemini Vehicle Defect Log
-            </p>
-            <ul className="space-y-2 text-xs">
-              {consistDefects.slice(0, 30).map((d, idx) => (
-                <li
-                  key={idx}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2.5"
-                >
-                  <span>
-                    {d.code ? (
-                      <span className="mr-2 font-mono font-semibold">
-                        {d.code}
-                      </span>
-                    ) : null}
-                    {d.description ?? "Logged vehicle defect"}
-                  </span>
-                  {d.status ? (
-                    <span className="font-medium text-[var(--text-muted)]">
-                      {d.status}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </TechnicalDetails>
+      <Suspense fallback={null}>
+        <TrainTechnicalDetailsSection id={id} />
+      </Suspense>
     </div>
   );
 }
