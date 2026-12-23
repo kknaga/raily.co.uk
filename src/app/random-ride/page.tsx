@@ -31,6 +31,7 @@ export async function generateMetadata({
     conn?: string | string[];
     live?: string | string[];
     seed?: string | string[];
+    pick?: string | string[];
     speed?: string | string[];
   }>;
 }): Promise<Metadata> {
@@ -110,6 +111,8 @@ async function RandomRideLoader({
       initialConnections={parsed.connections}
       initialLiveOnly={parsed.liveOnly}
       initialSeed={initialSeed}
+      initialPick={parsed.pick ?? null}
+      hasExplicitSeed={Boolean(parsed.seed)}
       initialSpeedId={parsed.speed ?? DEFAULT_SPEED_ID}
       popularStations={popularStations}
     />
@@ -127,6 +130,7 @@ export default async function RandomRidePage({
     conn?: string | string[];
     live?: string | string[];
     seed?: string | string[];
+    pick?: string | string[];
     speed?: string | string[];
   }>;
 }) {

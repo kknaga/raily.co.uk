@@ -81,6 +81,7 @@ export default async function DelayRepayPage({
     date?: string;
     fare?: string;
     ticket?: string;
+    view?: string;
   }>;
 }) {
   const [
@@ -90,6 +91,7 @@ export default async function DelayRepayPage({
       date: rawDate = "",
       fare: rawFare = "",
       ticket: rawTicket = "",
+      view: rawView = "",
     },
     cityId,
   ] = await Promise.all([searchParams, getServerSiteCityId()]);
@@ -97,6 +99,8 @@ export default async function DelayRepayPage({
   const activeCity = getSiteCityById(cityId);
   const validDate = parseDateParam(rawDate);
   const ticketType: TicketType = rawTicket === "return" ? "return" : "single";
+  const initialView: "claimable" | "all" | undefined =
+    rawView === "claimable" || rawView === "all" ? rawView : undefined;
   const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
   const toPre = rawTo.trim() ? resolveStationFromQuery(rawTo) : null;
 
@@ -146,6 +150,7 @@ export default async function DelayRepayPage({
         initialDate={validDate ?? ""}
         initialFare={rawFare}
         initialTicketType={ticketType}
+        hasActiveLookup={hasLookupParams}
         popularStations={safePopularStations}
       >
         {hasLookupParams ? (
@@ -157,6 +162,7 @@ export default async function DelayRepayPage({
               rawFrom={rawFrom}
               rawTo={rawTo}
               validDate={validDate ?? null}
+              initialView={initialView}
             />
           </Suspense>
         ) : null}

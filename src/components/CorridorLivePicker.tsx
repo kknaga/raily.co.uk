@@ -182,12 +182,14 @@ export function CorridorLivePicker({
   initialPinnedTrips = [],
   initialDate,
   initialAtTime,
+  initialSelectAt,
   showHistoryLink = true,
 }: {
   initialCorridor: CorridorLiveTripsResult;
   initialPinnedTrips?: LiveTripSnapshot[];
   initialDate?: string | null;
   initialAtTime?: string | null;
+  initialSelectAt?: string | null;
   showHistoryLink?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -218,6 +220,18 @@ export function CorridorLivePicker({
 
   const defaultView = useMemo<CorridorViewModel>(() => {
     const defaultIsNow = !initialDate && !initialAtTime;
+    let initialSelectedBar = null;
+    if (initialSelectAt) {
+      const initialBars = buildCorridorTimeBars(initialCorridor.trips);
+      initialSelectedBar =
+        initialBars.find(
+          (b) =>
+            b.depTimeHm === initialSelectAt &&
+            (!initialDate || b.depDate === initialDate),
+        ) ??
+        initialBars.find((b) => b.depTimeHm === initialSelectAt) ??
+        null;
+    }
     return {
       corridor: initialCorridor,
       isNowMode: defaultIsNow,
@@ -226,12 +240,12 @@ export function CorridorLivePicker({
       earlierCursor: null,
       extraLaterTrips: [],
       laterCursor: null,
-      selectedBarKey: null,
-      selectedFallbackBar: null,
+      selectedBarKey: initialSelectedBar?.key ?? null,
+      selectedFallbackBar: initialSelectedBar,
       visibleCount: 12,
       showEarlier: false,
     };
-  }, [initialAtTime, initialCorridor, initialDate]);
+  }, [initialAtTime, initialCorridor, initialDate, initialSelectAt]);
 
   const restoredSnapshot = useMemo(() => {
     if (!isClient) return null;
@@ -1122,9 +1136,15 @@ export function CorridorLivePicker({
           if (nextIsNow) {
             url.searchParams.delete("date");
             url.searchParams.delete("at");
+            url.searchParams.delete("sel");
           } else {
             url.searchParams.set("date", autoSelected?.depDate ?? json.date);
             url.searchParams.set("at", autoSelected?.depTimeHm ?? json.atTime);
+            if (autoSelected) {
+              url.searchParams.set("sel", "1");
+            } else {
+              url.searchParams.delete("sel");
+            }
           }
           const key = historyKeyRef.current ?? ensureCurrentHistoryCorridorKey();
           historyKeyRef.current = key;
@@ -1248,6 +1268,23 @@ export function CorridorLivePicker({
         selectedBarKey: null,
         selectedFallbackBar: null,
       }));
+      if (typeof window !== "undefined") {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("sel");
+        if (view.isNowMode) {
+          url.searchParams.delete("date");
+          url.searchParams.delete("at");
+        } else {
+          url.searchParams.set("date", view.corridor.date);
+          url.searchParams.set("at", view.corridor.atTime);
+        }
+        const key = historyKeyRef.current ?? ensureCurrentHistoryCorridorKey();
+        historyKeyRef.current = key;
+        replaceHistoryStatePreservingCustom(
+          { [CORRIDOR_HISTORY_KEY_FIELD]: key },
+          url.pathname + url.search + url.hash,
+        );
+      }
       return;
     }
     const match = bars.find((b) => b.key === barKey) ?? null;
@@ -1256,6 +1293,18 @@ export function CorridorLivePicker({
       selectedBarKey: match?.key ?? null,
       selectedFallbackBar: match,
     }));
+    if (match && typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("date", match.depDate);
+      url.searchParams.set("at", match.depTimeHm);
+      url.searchParams.set("sel", "1");
+      const key = historyKeyRef.current ?? ensureCurrentHistoryCorridorKey();
+      historyKeyRef.current = key;
+      replaceHistoryStatePreservingCustom(
+        { [CORRIDOR_HISTORY_KEY_FIELD]: key },
+        url.pathname + url.search + url.hash,
+      );
+    }
   }
 
   async function handleLoadEarlier() {

@@ -1,7 +1,77 @@
 "use client";
 
-import { useId, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useId,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { usePathname } from "next/navigation";
 import { ArrowDownUp, ArrowUp, ChevronDown } from "lucide-react";
+
+interface PersistedSort {
+  key: string;
+  direction: "ascending" | "descending";
+}
+
+const SORT_CHANGE_EVENT = "raily:table-sort-change";
+const sortSnapshotCache = new Map<
+  string,
+  { raw: string | null; parsed: PersistedSort | null }
+>();
+
+function readPersistedSort(storageKey: string | null): PersistedSort | null {
+  if (!storageKey || typeof window === "undefined") return null;
+  let raw: string | null = null;
+  try {
+    raw = window.sessionStorage.getItem(storageKey);
+  } catch {
+    return null;
+  }
+  const cached = sortSnapshotCache.get(storageKey);
+  if (cached && cached.raw === raw) {
+    return cached.parsed;
+  }
+  let parsed: PersistedSort | null = null;
+  if (raw) {
+    try {
+      const obj = JSON.parse(raw) as Record<string, unknown>;
+      if (
+        typeof obj?.key === "string" &&
+        (obj.direction === "ascending" || obj.direction === "descending")
+      ) {
+        parsed = { key: obj.key, direction: obj.direction };
+      }
+    } catch {
+      parsed = null;
+    }
+  }
+  sortSnapshotCache.set(storageKey, { raw, parsed });
+  return parsed;
+}
+
+function writePersistedSort(
+  storageKey: string | null,
+  value: PersistedSort,
+): void {
+  if (!storageKey || typeof window === "undefined") return;
+  try {
+    const raw = JSON.stringify(value);
+    window.sessionStorage.setItem(storageKey, raw);
+    sortSnapshotCache.set(storageKey, { raw, parsed: value });
+    window.dispatchEvent(new Event(SORT_CHANGE_EVENT));
+  } catch {
+    // Ignore restricted sessionStorage
+  }
+}
+
+function subscribeSortStore(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(SORT_CHANGE_EVENT, cb);
+  return () => window.removeEventListener(SORT_CHANGE_EVENT, cb);
+}
 
 export type MobileColumnRole = "title" | "badge" | "summary" | "detail";
 
@@ -18,7 +88,7 @@ export interface SortableColumn<T> {
   mobileFullWidth?: boolean;
 }
 
-const collator = new Intl.Collator(undefined, {
+const collator = new Intl.Collator("en-GB", {
   numeric: true,
   sensitivity: "base",
 });
@@ -33,6 +103,7 @@ export function SortableTable<T>({
   pinLast,
   emptyMessage = "No records available for this timeframe yet.",
   mobileDetailsLabel = "More stats",
+  persistKey,
 }: {
   caption: string;
   rows: T[];
@@ -43,14 +114,37 @@ export function SortableTable<T>({
   pinLast?: (row: T) => boolean;
   emptyMessage?: string;
   mobileDetailsLabel?: string;
+  persistKey?: string;
 }) {
+  const pathname = usePathname();
   const captionId = useId();
   const mobileSortId = useId();
-  const [sortKey, setSortKey] = useState<string | null>(initialSortKey ?? null);
-  const [direction, setDirection] = useState<"ascending" | "descending">(
-    initialDirection,
+  const storageKey = persistKey ? `raily:sort:${pathname}:${persistKey}` : null;
+  const persistedSort = useSyncExternalStore(
+    subscribeSortStore,
+    useCallback(() => readPersistedSort(storageKey), [storageKey]),
+    () => null,
   );
+  const [localSort, setLocalSort] = useState<{
+    scope: string | null;
+    sort: PersistedSort;
+  } | null>(null);
+  const effectiveSort =
+    persistedSort ??
+    (localSort && localSort.scope === storageKey ? localSort.sort : null);
+  const validPersistedKey =
+    effectiveSort && columns.some((c) => c.key === effectiveSort.key && c.sortable)
+      ? effectiveSort
+      : null;
+  const sortKey = validPersistedKey?.key ?? initialSortKey ?? null;
+  const direction = validPersistedKey?.direction ?? initialDirection;
   const [announcement, setAnnouncement] = useState("");
+
+  function commitSort(nextKey: string, nextDir: "ascending" | "descending") {
+    const next: PersistedSort = { key: nextKey, direction: nextDir };
+    setLocalSort({ scope: storageKey, sort: next });
+    writePersistedSort(storageKey, next);
+  }
 
   const sortableColumns = useMemo(
     () => columns.filter((c) => Boolean(c.sortable && c.sortValue)),
@@ -129,8 +223,7 @@ export function SortableTable<T>({
         : col.type === "number"
           ? "descending"
           : "ascending";
-    setSortKey(col.key);
-    setDirection(nextDir);
+    commitSort(col.key, nextDir);
     setAnnouncement(
       `Sorted by ${col.label}, ${nextDir}, ${rows.length} rows`,
     );
@@ -141,8 +234,7 @@ export function SortableTable<T>({
     if (!col) return;
     const nextDir: "ascending" | "descending" =
       col.type === "number" ? "descending" : "ascending";
-    setSortKey(col.key);
-    setDirection(nextDir);
+    commitSort(col.key, nextDir);
     setAnnouncement(
       `Sorted by ${col.label}, ${nextDir}, ${rows.length} rows`,
     );
@@ -154,8 +246,7 @@ export function SortableTable<T>({
     if (!activeCol) return;
     const nextDir: "ascending" | "descending" =
       direction === "ascending" ? "descending" : "ascending";
-    setSortKey(activeCol.key);
-    setDirection(nextDir);
+    commitSort(activeCol.key, nextDir);
     setAnnouncement(
       `Sorted by ${activeCol.label}, ${nextDir}, ${rows.length} rows`,
     );

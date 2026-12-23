@@ -22,6 +22,7 @@ import {
   type TicketType,
 } from "@/lib/rail/intelligence";
 import { offsetUkDateStr } from "@/lib/rail/operators";
+import { replaceUrlParams } from "@/lib/url-state";
 import { DelayRepayBadge, StatusBadge } from "./Badges";
 import { startNavigationProgress } from "./NavigationProgress";
 import { resolveFirstStationMatch } from "./HomeFinderHero";
@@ -280,6 +281,7 @@ export function DelayRepayResults({
 
   function selectTab(next: "claimable" | "all") {
     setTab(next);
+    replaceUrlParams({ view: next });
     onViewChange?.(next);
   }
 
@@ -323,6 +325,7 @@ export function DelayRepayResults({
         rows={visibleServices}
         columns={columns}
         rowKey={(r) => r.rid}
+        persistKey="delay-repay-results"
         emptyMessage={
           tab === "claimable"
             ? "No Delay Repay qualifying trains recorded on this date."
@@ -339,6 +342,7 @@ export function DelayRepayChecker({
   initialDate = "",
   initialFare = "",
   initialTicketType = "single",
+  hasActiveLookup = false,
   popularStations = [],
   lookup = null,
   children,
@@ -348,6 +352,7 @@ export function DelayRepayChecker({
   initialDate?: string;
   initialFare?: string;
   initialTicketType?: TicketType;
+  hasActiveLookup?: boolean;
   popularStations?: StationOption[];
   lookup?: JourneyLookupResult | null;
   children?: ReactNode;
@@ -356,9 +361,13 @@ export function DelayRepayChecker({
   const baseId = useId();
   const fromRef = useRef<HTMLInputElement>(null);
   const toRef = useRef<HTMLInputElement>(null);
+  const fareRef = useRef<HTMLInputElement>(null);
 
-  const urlSyncSig = `${initialFrom?.code ?? ""}|${initialTo?.code ?? ""}|${initialDate}|${initialFare}|${initialTicketType}`;
-  const prevUrlSyncSigRef = useRef(urlSyncSig);
+  const isLookupActive = Boolean(lookup || hasActiveLookup);
+  const routeUrlSig = `${initialFrom?.code ?? ""}|${initialTo?.code ?? ""}|${initialDate}`;
+  const prevRouteUrlSigRef = useRef(routeUrlSig);
+  const fareUrlSig = `${initialFare}|${initialTicketType}`;
+  const prevFareUrlSigRef = useRef(fareUrlSig);
 
   const [fromStation, setFromStation] = useState<StationOption | null>(initialFrom);
   const [fromQuery, setFromQuery] = useState(initialFrom?.name ?? "");
@@ -371,28 +380,32 @@ export function DelayRepayChecker({
   const [toError, setToError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Sync form fields only when URL query parameters actually change (e.g. Back/Forward),
-  // NEVER when unrelated server refreshes (like CitySelector) re-render the page.
+  // Sync route/date fields only when route/date URL params actually change
+  // (e.g. submit or Back/Forward), NEVER on CitySelector refresh or live fare edits.
   useEffect(() => {
-    if (prevUrlSyncSigRef.current === urlSyncSig) return;
-    prevUrlSyncSigRef.current = urlSyncSig;
+    if (prevRouteUrlSigRef.current === routeUrlSig) return;
+    prevRouteUrlSigRef.current = routeUrlSig;
     setFromStation(initialFrom);
     setFromQuery(initialFrom?.name ?? "");
     setToStation(initialTo);
     setToQuery(initialTo?.name ?? "");
     setDate(initialDate || offsetUkDateStr(0));
-    setFareStr(initialFare);
-    setTicketType(initialTicketType);
     setFromError(null);
     setToError(null);
-  }, [
-    initialDate,
-    initialFare,
-    initialFrom,
-    initialTicketType,
-    initialTo,
-    urlSyncSig,
-  ]);
+  }, [initialDate, initialFrom, initialTo, routeUrlSig]);
+
+  // Sync fare/ticket separately on URL navigation (without clobbering focused input)
+  useEffect(() => {
+    if (prevFareUrlSigRef.current === fareUrlSig) return;
+    prevFareUrlSigRef.current = fareUrlSig;
+    if (
+      typeof document === "undefined" ||
+      document.activeElement !== fareRef.current
+    ) {
+      setFareStr(initialFare);
+    }
+    setTicketType(initialTicketType);
+  }, [fareUrlSig, initialFare, initialTicketType]);
 
   const parsedFare = useMemo(() => {
     const n = Number.parseFloat(fareStr);
@@ -580,6 +593,7 @@ export function DelayRepayChecker({
                   Fare (£, optional)
                 </label>
                 <input
+                  ref={fareRef}
                   id={`${baseId}-fare`}
                   type="number"
                   name="fare"
@@ -587,7 +601,13 @@ export function DelayRepayChecker({
                   step="0.01"
                   min="0"
                   value={fareStr}
-                  onChange={(e) => setFareStr(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setFareStr(next);
+                    if (isLookupActive) {
+                      replaceUrlParams({ fare: next.trim() || null });
+                    }
+                  }}
                   placeholder="e.g. 24.50"
                   className="min-h-10 w-28 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--train-border)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:min-h-9 sm:text-xs"
                 />
@@ -605,7 +625,12 @@ export function DelayRepayChecker({
                   <button
                     type="button"
                     aria-pressed={ticketType === "single"}
-                    onClick={() => setTicketType("single")}
+                    onClick={() => {
+                      setTicketType("single");
+                      if (isLookupActive) {
+                        replaceUrlParams({ ticket: null });
+                      }
+                    }}
                     className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
                       ticketType === "single"
                         ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
@@ -617,7 +642,12 @@ export function DelayRepayChecker({
                   <button
                     type="button"
                     aria-pressed={ticketType === "return"}
-                    onClick={() => setTicketType("return")}
+                    onClick={() => {
+                      setTicketType("return");
+                      if (isLookupActive) {
+                        replaceUrlParams({ ticket: "return" });
+                      }
+                    }}
                     className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
                       ticketType === "return"
                         ? "bg-[var(--train-ink)] text-[var(--bg-page)]"

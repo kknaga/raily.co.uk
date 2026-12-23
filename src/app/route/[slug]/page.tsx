@@ -63,10 +63,12 @@ async function RouteProfileBodySection({
   slug,
   window,
   rawDate,
+  rawFilter,
 }: {
   slug: string;
   window: TimeWindow;
   rawDate?: string;
+  rawFilter?: string;
 }) {
   const [profile, archiveCoverage] = await Promise.all([
     getRouteProfile(slug, window, rawDate),
@@ -213,7 +215,7 @@ async function RouteProfileBodySection({
           basePath={`/route/${route.slug}`}
           selectedDate={scheduleDate}
           todayUk={todayUk}
-          preservedParams={{ window }}
+          preservedParams={{ window, filter: rawFilter }}
           modeLabel={
             scheduleSource === "planned"
               ? "Advance timetable (NWR Schedule)"
@@ -235,6 +237,7 @@ async function RouteProfileBodySection({
           isCircular={route.isCircular}
           window={window}
           latestActiveDate={latestActiveDate}
+          initialFilter={rawFilter}
         />
       </section>
 
@@ -310,12 +313,10 @@ export default async function RouteProfilePage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ window?: string; date?: string }>;
+  searchParams: Promise<{ window?: string; date?: string; filter?: string }>;
 }) {
-  const [{ slug }, { window: rawWindow, date: rawDate }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [{ slug }, { window: rawWindow, date: rawDate, filter: rawFilter }] =
+    await Promise.all([params, searchParams]);
   const window = parseTimeWindow(rawWindow);
   const header = await getRouteHeaderBySlug(slug);
   if (!header) notFound();
@@ -428,7 +429,11 @@ export default async function RouteProfilePage({
               }}
             />
           ) : null}
-          <WindowTabs basePath={`/route/${header.slug}`} current={window} />
+          <WindowTabs
+            basePath={`/route/${header.slug}`}
+            current={window}
+            preservedParams={{ date: rawDate, filter: rawFilter }}
+          />
         </div>
       </div>
 
@@ -440,6 +445,7 @@ export default async function RouteProfilePage({
           slug={slug}
           window={window}
           rawDate={rawDate}
+          rawFilter={rawFilter}
         />
       </Suspense>
 

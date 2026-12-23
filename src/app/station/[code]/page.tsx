@@ -30,12 +30,38 @@ export async function generateMetadata({
   searchParams,
 }: {
   params: Promise<{ code: string }>;
-  searchParams: Promise<{ type?: string; date?: string; window?: string }>;
+  searchParams: Promise<{
+    type?: string;
+    date?: string;
+    window?: string;
+    view?: string;
+    wm?: string;
+    day?: string;
+    cmp?: string;
+    dow?: string;
+    timeBand?: string;
+    year?: string;
+    bf?: string;
+    bq?: string;
+  }>;
 }): Promise<Metadata> {
-  const [{ code }, { type, date, window: rawWindow }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [
+    { code },
+    {
+      type,
+      date,
+      window: rawWindow,
+      view,
+      wm,
+      day,
+      cmp,
+      dow,
+      timeBand,
+      year,
+      bf,
+      bq,
+    },
+  ] = await Promise.all([params, searchParams]);
   const profile = await getStationProfile(code, "30d");
   if (!profile) return { title: "Station Not Found" };
 
@@ -44,7 +70,20 @@ export async function generateMetadata({
   const description = `${profile.station.name} station busyness by time of day, day of week, and season, plus upcoming departures.`;
   const canonical = `/station/${codeLabel}`;
   const shouldNoindex =
-    Boolean(type || date || rawWindow) ||
+    Boolean(
+      type ||
+        date ||
+        rawWindow ||
+        view ||
+        wm ||
+        day ||
+        cmp ||
+        dow ||
+        timeBand ||
+        year ||
+        bf ||
+        bq?.trim(),
+    ) ||
     !profile.station.crs ||
     profile.summary.totalCalls === 0;
 
@@ -57,14 +96,34 @@ export async function generateMetadata({
   };
 }
 
+function parseDowInt(raw?: string): number | null {
+  if (!raw) return null;
+  const n = Number.parseInt(raw, 10);
+  return Number.isInteger(n) && n >= 0 && n <= 6 ? n : null;
+}
+
 async function StationCrowdingSection({
   code,
   validDate,
   rawAt,
+  initialView,
+  initialWeekMode,
+  initialDayDow,
+  initialCompareDow,
+  initialDow,
+  initialTimeBand,
+  initialYear,
 }: {
   code: string;
   validDate: string | null;
   rawAt: string | null;
+  initialView?: "day" | "week" | "year";
+  initialWeekMode?: "bars" | "overlay" | "panels";
+  initialDayDow?: number | null;
+  initialCompareDow?: number | null;
+  initialDow?: string;
+  initialTimeBand?: string;
+  initialYear?: string;
 }) {
   const [stationLive, stationDetail] = await Promise.all([
     getStationLiveCrowding({
@@ -73,7 +132,12 @@ async function StationCrowdingSection({
       atTime: rawAt,
       limit: 12,
     }),
-    getStationCrowdingDetail({ stationQuery: code }),
+    getStationCrowdingDetail({
+      stationQuery: code,
+      dow: initialDow || "all",
+      timeBand: initialTimeBand || "all",
+      month: initialYear || "all",
+    }),
   ]);
 
   if (!stationLive) return null;
@@ -82,6 +146,13 @@ async function StationCrowdingSection({
     <StationCrowdingView
       stationLive={stationLive}
       stationDetail={stationDetail}
+      initialView={initialView}
+      initialWeekMode={initialWeekMode}
+      initialDayDow={initialDayDow}
+      initialCompareDow={initialCompareDow}
+      initialDow={initialDow}
+      initialTimeBand={initialTimeBand}
+      initialYear={initialYear}
     />
   );
 }
@@ -96,6 +167,8 @@ async function StationTimetableSection({
   window,
   rawWindow,
   needsBoardSsr,
+  initialBoardFilter,
+  initialBoardQuery,
 }: {
   code: string;
   stationCode: string;
@@ -106,6 +179,8 @@ async function StationTimetableSection({
   window: TimeWindow;
   rawWindow?: string;
   needsBoardSsr: boolean;
+  initialBoardFilter?: string;
+  initialBoardQuery?: string;
 }) {
   const [board, profile] = await Promise.all([
     needsBoardSsr
@@ -128,6 +203,8 @@ async function StationTimetableSection({
       initialBoard={board}
       initialProfile={needsBoardSsr ? profile : null}
       defaultOpen={needsBoardSsr}
+      initialBoardFilter={initialBoardFilter}
+      initialBoardQuery={initialBoardQuery}
       summaryText={`Full departures, arrivals & reliability (${summary.avgCallsPerDay} trains/day · ${summary.avgDelayMin.toFixed(1)}m mean delay)`}
     />
   );
@@ -143,10 +220,35 @@ export default async function StationProfilePage({
     date?: string;
     at?: string;
     window?: string;
+    view?: string;
+    wm?: string;
+    day?: string;
+    cmp?: string;
+    dow?: string;
+    timeBand?: string;
+    year?: string;
+    bf?: string;
+    bq?: string;
   }>;
 }) {
-  const [{ code }, { type, date: rawDate, at: rawAt, window: rawWindow }] =
-    await Promise.all([params, searchParams]);
+  const [
+    { code },
+    {
+      type,
+      date: rawDate,
+      at: rawAt,
+      window: rawWindow,
+      view: rawView,
+      wm: rawWm,
+      day: rawDay,
+      cmp: rawCmp,
+      dow: rawDow,
+      timeBand: rawTimeBand,
+      year: rawYear,
+      bf: rawBf,
+      bq: rawBq,
+    },
+  ] = await Promise.all([params, searchParams]);
 
   const resolved = resolveStationByCode(code);
   if (!resolved) notFound();
@@ -154,7 +256,21 @@ export default async function StationProfilePage({
   const boardType: BoardType = type === "arrivals" ? "arrivals" : "departures";
   const validDate = parseDateParam(rawDate);
   const window = parseTimeWindow(rawWindow);
-  const needsBoardSsr = Boolean(type || validDate);
+  const initialBoardFilter = rawBf?.trim() || undefined;
+  const initialBoardQuery = rawBq?.trim() || "";
+  const needsBoardSsr = Boolean(
+    type || validDate || initialBoardFilter || initialBoardQuery,
+  );
+
+  const initialView: "day" | "week" | "year" =
+    rawView === "week" || rawView === "year" ? rawView : "day";
+  const initialWeekMode: "bars" | "overlay" | "panels" =
+    rawWm === "overlay" || rawWm === "panels" ? rawWm : "bars";
+  const initialDayDow = parseDowInt(rawDay);
+  const initialCompareDow = parseDowInt(rawCmp);
+  const initialDow = rawDow?.trim() || "all";
+  const initialTimeBand = rawTimeBand?.trim() || "all";
+  const initialYear = rawYear?.trim() || "all";
 
   if (!resolved.known) {
     const profileCheck = await getStationProfile(code, window);
@@ -234,6 +350,13 @@ export default async function StationProfilePage({
           code={code}
           validDate={validDate ?? null}
           rawAt={rawAt ?? null}
+          initialView={initialView}
+          initialWeekMode={initialWeekMode}
+          initialDayDow={initialDayDow}
+          initialCompareDow={initialCompareDow}
+          initialDow={initialDow}
+          initialTimeBand={initialTimeBand}
+          initialYear={initialYear}
         />
       </Suspense>
 
@@ -254,6 +377,8 @@ export default async function StationProfilePage({
           window={window}
           rawWindow={rawWindow}
           needsBoardSsr={needsBoardSsr}
+          initialBoardFilter={initialBoardFilter}
+          initialBoardQuery={initialBoardQuery}
         />
       </Suspense>
     </div>

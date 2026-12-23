@@ -15,31 +15,92 @@ import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "UK Rail Crowding & Reliability Statistics | raily.co.uk",
-  description:
-    "Explore UK-wide rail crowding and reliability statistics: most crowded trains, hybrid-work demand curves, crunch hours, Sunday cancellations, and operator league tables.",
-  alternates: { canonical: "/stats" },
-  ...buildSocialMetadata({
-    title: "UK Rail Crowding & Reliability Statistics | raily.co.uk",
-    description:
-      "Explore UK-wide rail crowding and reliability statistics across operators, days of the week, hours, and major stations.",
-    url: "/stats",
-  }),
-};
+const STATS_TITLE = "UK Rail Crowding & Reliability Statistics | raily.co.uk";
+const STATS_DESCRIPTION =
+  "Explore UK-wide rail crowding and reliability statistics: most crowded trains, hybrid-work demand curves, crunch hours, Sunday cancellations, and operator league tables.";
+
+function normalizeFilterParam(raw?: string): string {
+  const trimmed = raw?.trim();
+  return trimmed && trimmed !== "all" ? trimmed : "all";
+}
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    toc?: string;
+    dow?: string;
+    timeBand?: string;
+    year?: string;
+  }>;
+}): Promise<Metadata> {
+  const { toc, dow, timeBand, year } = await searchParams;
+  const hasFilters =
+    normalizeFilterParam(toc) !== "all" ||
+    normalizeFilterParam(dow) !== "all" ||
+    normalizeFilterParam(timeBand) !== "all" ||
+    normalizeFilterParam(year) !== "all";
+
+  return {
+    title: STATS_TITLE,
+    description: STATS_DESCRIPTION,
+    ...(hasFilters ? { robots: { index: false, follow: true } } : {}),
+    alternates: { canonical: "/stats" },
+    ...buildSocialMetadata({
+      title: STATS_TITLE,
+      description:
+        "Explore UK-wide rail crowding and reliability statistics across operators, days of the week, hours, and major stations.",
+      url: "/stats",
+    }),
+  };
+}
 
 async function BusiestTrainsNowLoader({ cityId }: { cityId: string }) {
   const initialBusiest = await getBusiestTrainsNow(cityId, 6);
   return <BusiestTrainsNowSection key={cityId} initialData={initialBusiest} />;
 }
 
-async function NetworkStatsLoader({ cityId }: { cityId: string }) {
-  const initialData = await getNetworkCrowdingStats({ city: cityId });
+async function NetworkStatsLoader({
+  cityId,
+  toc,
+  dow,
+  timeBand,
+  year,
+}: {
+  cityId: string;
+  toc: string;
+  dow: string;
+  timeBand: string;
+  year: string;
+}) {
+  const initialData = await getNetworkCrowdingStats({
+    city: cityId,
+    toc,
+    dow,
+    timeBand,
+    year,
+  });
   return <NetworkStatsExplorer key={cityId} initialData={initialData} />;
 }
 
-export default async function NetworkStatsPage() {
-  const cityId = await getServerSiteCityId();
+export default async function NetworkStatsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    toc?: string;
+    dow?: string;
+    timeBand?: string;
+    year?: string;
+  }>;
+}) {
+  const [params, cityId] = await Promise.all([
+    searchParams,
+    getServerSiteCityId(),
+  ]);
+  const toc = normalizeFilterParam(params.toc);
+  const dow = normalizeFilterParam(params.dow);
+  const timeBand = normalizeFilterParam(params.timeBand);
+  const year = normalizeFilterParam(params.year);
   const activeCity = getSiteCityById(cityId);
 
   const datasetLd = {
@@ -81,7 +142,13 @@ export default async function NetworkStatsPage() {
         key={`stats:${cityId}`}
         fallback={<NetworkStatsBodySkeleton />}
       >
-        <NetworkStatsLoader cityId={cityId} />
+        <NetworkStatsLoader
+          cityId={cityId}
+          toc={toc}
+          dow={dow}
+          timeBand={timeBand}
+          year={year}
+        />
       </Suspense>
 
       <AdSlot id="stats-mid" placement="mid" />

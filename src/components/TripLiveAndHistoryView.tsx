@@ -16,6 +16,7 @@ import { LiveStatusReadout } from "./LiveStickyBar";
 import { LiveTrainView } from "./LiveTrainView";
 import { TripHistoryBodySkeleton } from "./PageSkeletons";
 import { RouteStopSpine } from "./RouteStopSpine";
+import { replaceUrlParams } from "@/lib/url-state";
 import { useLiveStream } from "./useLiveStream";
 import {
   formatMonthTickLabel,
@@ -43,6 +44,8 @@ export interface TripHistoryRequest {
   fromCode: string;
   toCode: string;
   depTimeHm: string;
+  dow?: string;
+  year?: string;
 }
 
 export function TripLiveAndHistoryView({
@@ -50,7 +53,12 @@ export function TripLiveAndHistoryView({
   initialHistory,
   historyRequest = null,
   initialTab = "live",
+  initialDow = "all",
+  initialYear = "all",
+  initialScale = "trip",
+  initialLayout = "matrix",
   isToday,
+  isPastRun = false,
   delayRepayEligible,
   delayRepayUrl,
   operatorShortName,
@@ -60,7 +68,12 @@ export function TripLiveAndHistoryView({
   initialHistory: TripCrowdingHistoryResult | null;
   historyRequest?: TripHistoryRequest | null;
   initialTab?: TripTab;
+  initialDow?: string;
+  initialYear?: string;
+  initialScale?: TripHistoryScale;
+  initialLayout?: "matrix" | "rows";
   isToday: boolean;
+  isPastRun?: boolean;
   delayRepayEligible: boolean;
   delayRepayUrl: string;
   operatorShortName: string;
@@ -161,10 +174,10 @@ export function TripLiveAndHistoryView({
     initialHistory,
   );
   const [historyError, setHistoryError] = useState<string | null>(null);
-  const [dow, setDow] = useState(initialHistory?.filters.dow ?? "all");
-  const [year, setYear] = useState(initialHistory?.filters.year ?? "all");
-  const [scale, setScale] = useState<TripHistoryScale>("trip");
-  const [layout, setLayout] = useState<"matrix" | "rows">("matrix");
+  const [dow, setDow] = useState(initialHistory?.filters.dow ?? initialDow);
+  const [year, setYear] = useState(initialHistory?.filters.year ?? initialYear);
+  const [scale, setScale] = useState<TripHistoryScale>(initialScale);
+  const [layout, setLayout] = useState<"matrix" | "rows">(initialLayout);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [filterError, setFilterError] = useState<string | null>(null);
   const [failedFilter, setFailedFilter] = useState<{
@@ -196,8 +209,8 @@ export function TripLiveAndHistoryView({
         from: historyRequest.fromCode,
         to: historyRequest.toCode,
         dep: historyRequest.depTimeHm,
-        dow: "all",
-        year: "all",
+        dow: dow || historyRequest.dow || "all",
+        year: year || historyRequest.year || "all",
       });
       const res = await fetch(`/api/commute/trip-history?${sp.toString()}`);
       if (seq !== reqSeqRef.current) return;
@@ -224,8 +237,35 @@ export function TripLiveAndHistoryView({
     }
   }
 
+  function syncHistoryParams(next: {
+    dow: string;
+    year: string;
+    scale: TripHistoryScale;
+    layout: "matrix" | "rows";
+  }) {
+    replaceUrlParams({
+      tab: "history",
+      dow: next.dow !== "all" ? next.dow : null,
+      year: next.year !== "all" ? next.year : null,
+      scale: next.scale !== "trip" ? next.scale : null,
+      layout: next.layout !== "matrix" ? next.layout : null,
+    });
+  }
+
+  function openLiveTab() {
+    setActiveTab("live");
+    replaceUrlParams({
+      tab: isPastRun ? "live" : null,
+      dow: null,
+      year: null,
+      scale: null,
+      layout: null,
+    });
+  }
+
   function openHistoryTab() {
     setActiveTab("history");
+    syncHistoryParams({ dow, year, scale, layout });
   }
 
   useEffect(() => {
@@ -238,8 +278,8 @@ export function TripLiveAndHistoryView({
       from: historyRequest.fromCode,
       to: historyRequest.toCode,
       dep: historyRequest.depTimeHm,
-      dow: "all",
-      year: "all",
+      dow: dow || historyRequest.dow || "all",
+      year: year || historyRequest.year || "all",
     });
     fetch(`/api/commute/trip-history?${sp.toString()}`)
       .then(async (res) => {
@@ -268,7 +308,7 @@ export function TripLiveAndHistoryView({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, history, historyRequest, historyError]);
+  }, [activeTab, history, historyRequest, historyError, dow, year]);
 
   async function applyHistoryFilter(nextDow: string, nextYear: string) {
     if (!history) return;
@@ -302,6 +342,7 @@ export function TripLiveAndHistoryView({
       setHistory(json);
       setDow(nextDow);
       setYear(nextYear);
+      syncHistoryParams({ dow: nextDow, year: nextYear, scale, layout });
     } catch (err) {
       if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
         setFilterError("Could not update trip history.");
@@ -427,7 +468,7 @@ export function TripLiveAndHistoryView({
               id="tab-live"
               aria-selected={activeTab === "live"}
               tabIndex={activeTab === "live" ? 0 : -1}
-              onClick={() => setActiveTab("live")}
+              onClick={openLiveTab}
               onKeyDown={(e) => {
                 if (e.key === "ArrowRight" && (history || historyRequest)) {
                   e.preventDefault();
@@ -461,7 +502,7 @@ export function TripLiveAndHistoryView({
               onKeyDown={(e) => {
                 if (e.key === "ArrowLeft" && liveTrip) {
                   e.preventDefault();
-                  setActiveTab("live");
+                  openLiveTab();
                 }
               }}
               className={`cursor-pointer border-b-2 pb-2.5 font-medium transition-colors ${
@@ -1037,7 +1078,10 @@ export function TripLiveAndHistoryView({
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => setLayout(m.id)}
+                        onClick={() => {
+                          setLayout(m.id);
+                          syncHistoryParams({ dow, year, scale, layout: m.id });
+                        }}
                         aria-pressed={layout === m.id}
                         className={`cursor-pointer rounded-[2px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
                           layout === m.id
@@ -1066,7 +1110,10 @@ export function TripLiveAndHistoryView({
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setScale(opt.id)}
+                      onClick={() => {
+                        setScale(opt.id);
+                        syncHistoryParams({ dow, year, scale: opt.id, layout });
+                      }}
                       aria-pressed={scale === opt.id}
                       className={`cursor-pointer rounded-[2px] px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
                         scale === opt.id

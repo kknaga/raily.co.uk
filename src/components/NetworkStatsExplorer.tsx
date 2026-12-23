@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { NetworkCrowdingStatsResult } from "@/lib/queries/stats";
+import { replaceUrlParams } from "@/lib/url-state";
 import { HourlyCrowdingScrubber } from "./HourlyCrowdingScrubber";
 import { OperatorLogo } from "./OperatorLogo";
 import { StationAreaChart } from "./StationAreaChart";
@@ -97,6 +98,12 @@ export function NetworkStatsExplorer({
       setYear(nextYear);
       setSelectedMonthSlot(null);
       setSelectedHourSlot(null);
+      replaceUrlParams({
+        toc: nextToc !== "all" ? nextToc : null,
+        dow: nextDow !== "all" ? nextDow : null,
+        timeBand: nextTimeBand !== "all" ? nextTimeBand : null,
+        year: nextYear !== "all" ? nextYear : null,
+      });
     } catch (err) {
       if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
         setFilterError("Could not update network statistics.");

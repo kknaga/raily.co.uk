@@ -8,6 +8,7 @@ import {
   partitionTripsByNow,
   type DayCadenceSummary,
 } from "@/lib/rail/cadence";
+import { replaceUrlParams } from "@/lib/url-state";
 import {
   DelayRepayBadge,
   FormationBadge,
@@ -19,7 +20,7 @@ import { OperatorLogo } from "./OperatorLogo";
 import { SaveTripButton } from "./SaveTripButton";
 import { SortableTable, type SortableColumn } from "./SortableTable";
 
-type JourneyFilter =
+export type JourneyFilter =
   | "upcoming"
   | "previous"
   | "all"
@@ -33,7 +34,9 @@ export function JourneyServicesExplorer({
   fromName,
   toCode,
   toName,
-  initialFilter = "all",
+  initialFilter,
+  initialOperator = "ALL",
+  syncToUrl = false,
   mode = "day",
   selectedDate,
   todayUk,
@@ -45,7 +48,9 @@ export function JourneyServicesExplorer({
   fromName: string;
   toCode?: string;
   toName: string;
-  initialFilter?: "all" | "claimable";
+  initialFilter?: JourneyFilter;
+  initialOperator?: string;
+  syncToUrl?: boolean;
   mode?: "day" | "window";
   selectedDate?: string | null;
   todayUk?: string;
@@ -60,12 +65,23 @@ export function JourneyServicesExplorer({
     return partitionTripsByNow(services, selectedDate, new Date(nowIso));
   }, [isDayMode, services, selectedDate, nowIso]);
 
+  const defaultFilter: JourneyFilter =
+    partition?.isToday && partition.upcoming.length > 0 ? "upcoming" : "all";
+
   const [filter, setFilter] = useState<JourneyFilter>(() => {
-    if (initialFilter === "claimable") return "claimable";
-    if (partition?.isToday && partition.upcoming.length > 0) return "upcoming";
-    return "all";
+    if (initialFilter) return initialFilter;
+    return defaultFilter;
   });
-  const [operatorFilter, setOperatorFilter] = useState<string>("ALL");
+  const [operatorFilter, setOperatorFilter] = useState<string>(initialOperator);
+
+  function syncUrl(nextFilter: JourneyFilter, nextOperator: string) {
+    if (!syncToUrl) return;
+    replaceUrlParams({
+      filter: nextFilter !== defaultFilter ? nextFilter : null,
+      toc: nextOperator !== "ALL" ? nextOperator : null,
+      dr: null,
+    });
+  }
 
   const activeFilter: JourneyFilter =
     !partition?.isToday && (filter === "upcoming" || filter === "previous")
@@ -392,7 +408,10 @@ export function JourneyServicesExplorer({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setFilter(tab.id)}
+                onClick={() => {
+                  setFilter(tab.id);
+                  syncUrl(tab.id, operatorFilter);
+                }}
                 aria-pressed={active}
                 className={
                   active
@@ -418,7 +437,11 @@ export function JourneyServicesExplorer({
             <select
               id="journey-operator-filter"
               value={operatorFilter}
-              onChange={(e) => setOperatorFilter(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setOperatorFilter(next);
+                syncUrl(filter, next);
+              }}
               className="min-h-10 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3 py-1 text-base font-medium text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9 sm:text-xs"
             >
               <option value="ALL">All operators</option>
@@ -437,6 +460,7 @@ export function JourneyServicesExplorer({
         rows={filtered}
         columns={columns}
         rowKey={(r) => r.rid}
+        persistKey="journey-services"
         emptyMessage={
           activeFilter === "upcoming"
             ? "No more direct departures remaining today."

@@ -226,7 +226,7 @@ test("getCuratedRandomRides and filterRideCandidates support liveOnly, connectio
   );
 });
 
-test("generateRailSeed and share URL round-trip work cleanly including liveOnly and connections", () => {
+test("generateRailSeed and share URL round-trip work cleanly including liveOnly, connections, and pick", () => {
   const seed = generateRailSeed();
   assert.match(seed, /^[a-z]+-[a-z]+-\d{6}$/);
 
@@ -238,6 +238,7 @@ test("generateRailSeed and share URL round-trip work cleanly including liveOnly 
     connections: "multi",
     liveOnly: true,
     seed,
+    pick: "EDB-INV-SR",
     speed: "express",
   });
 
@@ -250,6 +251,7 @@ test("generateRailSeed and share URL round-trip work cleanly including liveOnly 
     conn: parsedUrl.searchParams.get("conn") ?? undefined,
     live: parsedUrl.searchParams.get("live") ?? undefined,
     seed: parsedUrl.searchParams.get("seed") ?? undefined,
+    pick: parsedUrl.searchParams.get("pick") ?? undefined,
     speed: parsedUrl.searchParams.get("speed") ?? undefined,
   });
 
@@ -261,10 +263,39 @@ test("generateRailSeed and share URL round-trip work cleanly including liveOnly 
     connections: "multi",
     liveOnly: true,
     seed,
+    pick: "EDB-INV-SR",
     speed: "express",
   });
 
   const defaults = parseRandomRideParams({});
   assert.equal(defaults.liveOnly, false);
   assert.equal(defaults.connections, "all");
+  assert.equal(defaults.pick, null);
+});
+
+test("generateRideRollPlan honors pinnedWinnerId by id or ORIG:DEST even if pool size drifts", () => {
+  const pool20 = Array.from({ length: 20 }, (_, i) => makeMockCandidate(i + 1));
+  const pool21 = [...pool20, makeMockCandidate(21)];
+  const target = pool20[7]; // PAD-ST8-GW
+
+  const planById = generateRideRollPlan(pool21, "azuma-waverley-482910", 12, target.id);
+  assert.ok(planById);
+  assert.equal(planById.winner.id, target.id);
+  assert.ok(planById.initialContenders.some((c) => c.id === target.id));
+  assert.equal(planById.stages[planById.stages.length - 1].activeIds[0], target.id);
+
+  const planByPair = generateRideRollPlan(
+    pool21,
+    "azuma-waverley-482910",
+    12,
+    `${target.originCode}:${target.destCode}`,
+  );
+  assert.ok(planByPair);
+  assert.equal(planByPair.winner.id, target.id);
+
+  // Unknown pin degrades gracefully to deterministic seed selection
+  const planFallback = generateRideRollPlan(pool20, "azuma-waverley-482910", 12, "MISSING-ID");
+  const planNormal = generateRideRollPlan(pool20, "azuma-waverley-482910", 12);
+  assert.ok(planFallback && planNormal);
+  assert.equal(planFallback.winner.id, planNormal.winner.id);
 });

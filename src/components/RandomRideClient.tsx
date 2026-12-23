@@ -28,6 +28,7 @@ import { StationCombobox, type StationOption } from "@/components/StationCombobo
 import type { RandomRidePoolResponse } from "@/lib/queries/random-ride";
 import { buildCorridorSlug } from "@/lib/saved-rail";
 import { railAudio } from "@/lib/rail/rail-audio";
+import { replaceUrlParams } from "@/lib/url-state";
 import {
   computeStageDelays,
   DEFAULT_SPEED_ID,
@@ -126,6 +127,8 @@ export interface RandomRideClientProps {
   initialConnections: ConnectionFilter;
   initialLiveOnly: boolean;
   initialSeed: string;
+  initialPick?: string | null;
+  hasExplicitSeed?: boolean;
   initialSpeedId: string;
   popularStations: StationOption[];
 }
@@ -138,6 +141,8 @@ export function RandomRideClient({
   initialConnections,
   initialLiveOnly,
   initialSeed,
+  initialPick = null,
+  hasExplicitSeed = false,
   initialSpeedId,
   popularStations,
 }: RandomRideClientProps) {
@@ -205,10 +210,57 @@ export function RandomRideClient({
     }
   }, [rawHistoryJson]);
 
-  const [plan, setPlan] = useState<RideRollPlan | null>(null);
+  const initialRevealedPlan = useMemo(() => {
+    if (
+      !hasExplicitSeed ||
+      initialPool.candidates.length === 0
+    ) {
+      return null;
+    }
+    return generateRideRollPlan(
+      initialPool.candidates,
+      initialSeed,
+      12,
+      initialPick,
+    );
+  }, [hasExplicitSeed, initialPick, initialPool.candidates, initialSeed]);
+
+  const [plan, setPlan] = useState<RideRollPlan | null>(initialRevealedPlan);
   const [isRolling, setIsRolling] = useState(false);
-  const [currentStageIndex, setCurrentStageIndex] = useState(0);
-  const [hasCompletedRoll, setHasCompletedRoll] = useState(false);
+  const [currentStageIndex, setCurrentStageIndex] = useState(
+    initialRevealedPlan ? initialRevealedPlan.stages.length - 1 : 0,
+  );
+  const [hasCompletedRoll, setHasCompletedRoll] = useState(
+    Boolean(initialRevealedPlan),
+  );
+
+  const syncRideUrl = useCallback(
+    (next: {
+      mode: RandomRideMode;
+      from: string | null;
+      duration: DurationBucket;
+      sector: SectorFilter;
+      connections: ConnectionFilter;
+      liveOnly: boolean;
+      seed?: string | null;
+      pick?: string | null;
+      speed?: string | null;
+    }) => {
+      replaceUrlParams({
+        mode: next.mode === "from" && next.from ? "from" : null,
+        from: next.mode === "from" && next.from ? next.from : null,
+        duration: next.duration !== "all" ? next.duration : null,
+        sector: next.sector !== "all" ? next.sector : null,
+        conn: next.connections !== "all" ? next.connections : null,
+        live: next.liveOnly ? "1" : null,
+        seed: next.pick && next.seed?.trim() ? next.seed.trim() : null,
+        pick: next.pick?.trim() || null,
+        speed:
+          next.speed && next.speed !== DEFAULT_SPEED_ID ? next.speed : null,
+      });
+    },
+    [],
+  );
 
   const [statusMessage, setStatusMessage] = useState<string>("");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -330,6 +382,17 @@ export function RandomRideClient({
       setHasCompletedRoll(false);
       setPlan(null);
       setCurrentStageIndex(0);
+      syncRideUrl({
+        mode: nextMode,
+        from: nextMode === "from" ? nextOrigin?.code ?? null : null,
+        duration: nextDuration,
+        sector: nextSector,
+        connections: nextConnections,
+        liveOnly: nextLiveOnly,
+        seed: null,
+        pick: null,
+        speed: speedId,
+      });
 
       if (nextMode === "from" && !nextOrigin) {
         setPool({
@@ -380,7 +443,7 @@ export function RandomRideClient({
           }
         });
     },
-    [clearRollTimers, notifyStatus],
+    [clearRollTimers, notifyStatus, speedId, syncRideUrl],
   );
 
   const speedOption = useMemo(() => getSpeedOption(speedId), [speedId]);
@@ -415,7 +478,7 @@ export function RandomRideClient({
   );
 
   const executeRollWithSeed = useCallback(
-    (targetSeed: string) => {
+    (targetSeed: string, pinnedWinnerId?: string | null) => {
       if (pool.candidates.length === 0) {
         notifyStatus("No matching routes in pool to roll.", true);
         return;
@@ -424,8 +487,27 @@ export function RandomRideClient({
       clearRollTimers();
       railAudio.playClick();
 
-      const nextPlan = generateRideRollPlan(pool.candidates, targetSeed, 12);
+      const nextPlan = generateRideRollPlan(
+        pool.candidates,
+        targetSeed,
+        12,
+        pinnedWinnerId,
+      );
       if (!nextPlan) return;
+
+      const commitCompletedUrl = () => {
+        syncRideUrl({
+          mode,
+          from: mode === "from" ? originStation?.code ?? null : null,
+          duration,
+          sector,
+          connections,
+          liveOnly,
+          seed: targetSeed,
+          pick: nextPlan.winner.id,
+          speed: speedId,
+        });
+      };
 
       setPlan(nextPlan);
       const totalMs = speedOption.totalMs;
@@ -435,6 +517,7 @@ export function RandomRideClient({
         setCurrentStageIndex(nextPlan.stages.length - 1);
         setIsRolling(false);
         setHasCompletedRoll(true);
+        commitCompletedUrl();
         railAudio.playStationChime();
         appendHistory(nextPlan.winner, targetSeed, mode);
         notifyStatus(
@@ -471,6 +554,7 @@ export function RandomRideClient({
           if (stage.isWinnerLocked || idx === nextPlan.stages.length - 1) {
             setIsRolling(false);
             setHasCompletedRoll(true);
+            commitCompletedUrl();
             railAudio.playStationChime();
             appendHistory(nextPlan.winner, targetSeed, mode);
             notifyStatus(
@@ -494,6 +578,13 @@ export function RandomRideClient({
       speedOption.totalMs,
       appendHistory,
       mode,
+      originStation,
+      duration,
+      sector,
+      connections,
+      liveOnly,
+      speedId,
+      syncRideUrl,
       notifyStatus,
     ],
   );
@@ -508,13 +599,19 @@ export function RandomRideClient({
   }, [seed, hasCompletedRoll, executeRollWithSeed]);
 
   const handleReplaySeed = useCallback(
-    (overrideSeed?: string) => {
+    (overrideSeed?: string, pinnedWinnerId?: string | null) => {
       const targetSeed =
         overrideSeed?.trim() || seed.trim() || generateRailSeed();
       setSeed(targetSeed);
-      executeRollWithSeed(targetSeed);
+      const effectivePin =
+        pinnedWinnerId !== undefined
+          ? pinnedWinnerId
+          : !overrideSeed && plan?.winner
+            ? plan.winner.id
+            : null;
+      executeRollWithSeed(targetSeed, effectivePin);
     },
-    [seed, executeRollWithSeed],
+    [seed, plan, executeRollWithSeed],
   );
 
   const handleSkipToReveal = useCallback(() => {
@@ -523,13 +620,38 @@ export function RandomRideClient({
     setCurrentStageIndex(plan.stages.length - 1);
     setIsRolling(false);
     setHasCompletedRoll(true);
+    syncRideUrl({
+      mode,
+      from: mode === "from" ? originStation?.code ?? null : null,
+      duration,
+      sector,
+      connections,
+      liveOnly,
+      seed,
+      pick: plan.winner.id,
+      speed: speedId,
+    });
     railAudio.playStationChime();
     appendHistory(plan.winner, seed, mode);
     notifyStatus(
       `Destination locked: ${plan.winner.originName} to ${plan.winner.destName}`,
       false,
     );
-  }, [plan, clearRollTimers, appendHistory, seed, mode, notifyStatus]);
+  }, [
+    plan,
+    clearRollTimers,
+    appendHistory,
+    seed,
+    mode,
+    originStation,
+    duration,
+    sector,
+    connections,
+    liveOnly,
+    speedId,
+    syncRideUrl,
+    notifyStatus,
+  ]);
 
   const handleNextManualStep = useCallback(() => {
     if (!plan) return;
@@ -543,6 +665,17 @@ export function RandomRideClient({
     if (stage.isWinnerLocked || nextIdx === plan.stages.length - 1) {
       setIsRolling(false);
       setHasCompletedRoll(true);
+      syncRideUrl({
+        mode,
+        from: mode === "from" ? originStation?.code ?? null : null,
+        duration,
+        sector,
+        connections,
+        liveOnly,
+        seed,
+        pick: plan.winner.id,
+        speed: speedId,
+      });
       railAudio.playStationChime();
       appendHistory(plan.winner, seed, mode);
       notifyStatus(
@@ -554,7 +687,21 @@ export function RandomRideClient({
     } else {
       railAudio.playFlapTick(0.85 + (nextIdx / regularCount) * 1.1);
     }
-  }, [plan, currentStageIndex, appendHistory, seed, mode, notifyStatus]);
+  }, [
+    plan,
+    currentStageIndex,
+    appendHistory,
+    seed,
+    mode,
+    originStation,
+    duration,
+    sector,
+    connections,
+    liveOnly,
+    speedId,
+    syncRideUrl,
+    notifyStatus,
+  ]);
 
   const handlePrevManualStep = useCallback(() => {
     if (!plan || currentStageIndex <= 0) return;
@@ -562,16 +709,41 @@ export function RandomRideClient({
     setCurrentStageIndex((prev) => Math.max(0, prev - 1));
   }, [plan, currentStageIndex]);
 
-  const handleSelectSpeed = useCallback((nextId: string) => {
-    railAudio.playClick();
-    setSpeedOverride(nextId);
-    try {
-      window.localStorage.setItem(STORAGE_SPEED_KEY, nextId);
-      notifyLocalPrefsChanged();
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
+  const handleSelectSpeed = useCallback(
+    (nextId: string) => {
+      railAudio.playClick();
+      setSpeedOverride(nextId);
+      try {
+        window.localStorage.setItem(STORAGE_SPEED_KEY, nextId);
+        notifyLocalPrefsChanged();
+      } catch {
+        // Ignore storage errors
+      }
+      syncRideUrl({
+        mode,
+        from: mode === "from" ? originStation?.code ?? null : null,
+        duration,
+        sector,
+        connections,
+        liveOnly,
+        seed: hasCompletedRoll ? seed : null,
+        pick: hasCompletedRoll && plan?.winner ? plan.winner.id : null,
+        speed: nextId,
+      });
+    },
+    [
+      mode,
+      originStation,
+      duration,
+      sector,
+      connections,
+      liveOnly,
+      hasCompletedRoll,
+      seed,
+      plan,
+      syncRideUrl,
+    ],
+  );
 
   const handleToggleMute = useCallback(() => {
     const next = !isMuted;
@@ -599,6 +771,7 @@ export function RandomRideClient({
         connections,
         liveOnly,
         seed,
+        pick: plan?.winner ? plan.winner.id : null,
         speed: speedId,
       },
     );
@@ -1330,7 +1503,12 @@ export function RandomRideClient({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => handleReplaySeed(item.seed)}
+                    onClick={() =>
+                      handleReplaySeed(
+                        item.seed,
+                        `${item.originCode}:${item.destCode}`,
+                      )
+                    }
                     className="rounded-[2px] border border-[var(--border-control)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     Replay

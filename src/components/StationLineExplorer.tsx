@@ -5,6 +5,7 @@ import type {
   StationCrowdingDetailResult,
   StationCrowdingSnapshot,
 } from "@/lib/queries/crowding";
+import { replaceUrlParams } from "@/lib/url-state";
 import { StationGlyph } from "./CrowdingGlyphs";
 import {
   formatMinutesHm,
@@ -99,6 +100,14 @@ export function StationLineExplorer({
   name,
   focusMinuteOfDay = null,
   compact = false,
+  syncToUrl = false,
+  initialView = "day",
+  initialWeekMode = "bars",
+  initialDayDow = null,
+  initialCompareDow = null,
+  initialDow = "all",
+  initialTimeBand = "all",
+  initialYear = "all",
 }: {
   initialSnapshot: StationCrowdingSnapshot;
   initialDetail?: StationCrowdingDetailResult | null;
@@ -106,20 +115,43 @@ export function StationLineExplorer({
   name: string;
   focusMinuteOfDay?: number | null;
   compact?: boolean;
+  syncToUrl?: boolean;
+  initialView?: StationViewMode;
+  initialWeekMode?: WeekDisplayMode;
+  initialDayDow?: number | null;
+  initialCompareDow?: number | null;
+  initialDow?: string;
+  initialTimeBand?: string;
+  initialYear?: string;
 }) {
   const [detail, setDetail] = useState<StationCrowdingDetailResult | null>(
     initialDetail,
   );
-  const [view, setView] = useState<StationViewMode>("day");
-  const [weekMode, setWeekMode] = useState<WeekDisplayMode>("bars");
+  const [view, setView] = useState<StationViewMode>(initialView);
+  const [weekMode, setWeekMode] = useState<WeekDisplayMode>(
+    compact && initialWeekMode === "panels" ? "bars" : initialWeekMode,
+  );
 
   const defaultTodayDow = initialDetail?.todayDow ?? 0;
-  const [selectedDayDow, setSelectedDayDow] = useState<number>(defaultTodayDow);
-  const [compareDow, setCompareDow] = useState<number | null>(null);
+  const resolvedInitialDayDow =
+    initialDayDow != null && initialDayDow >= 0 && initialDayDow <= 6
+      ? initialDayDow
+      : defaultTodayDow;
+  const [selectedDayDow, setSelectedDayDow] = useState<number>(
+    resolvedInitialDayDow,
+  );
+  const [compareDow, setCompareDow] = useState<number | null>(
+    initialCompareDow != null &&
+      initialCompareDow >= 0 &&
+      initialCompareDow <= 6 &&
+      initialCompareDow !== resolvedInitialDayDow
+      ? initialCompareDow
+      : null,
+  );
 
-  const [dow, setDow] = useState<string>("all");
-  const [timeBand, setTimeBand] = useState<string>("all");
-  const [year, setYear] = useState<string>("all");
+  const [dow, setDow] = useState<string>(initialDow || "all");
+  const [timeBand, setTimeBand] = useState<string>(initialTimeBand || "all");
+  const [year, setYear] = useState<string>(initialYear || "all");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingRetry, setPendingRetry] = useState<{
@@ -130,7 +162,7 @@ export function StationLineExplorer({
   const [scrubState, setScrubState] = useState<{
     view: StationViewMode;
     slot: number | null;
-  }>({ view: "day", slot: null });
+  }>({ view: initialView, slot: null });
   const [hoveredSlot, setHoveredSlot] = useState<{
     view: StationViewMode;
     slot: number;
@@ -139,6 +171,37 @@ export function StationLineExplorer({
   const [dragging, setDragging] = useState(false);
   const reqSeqRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
+
+  const todayDowNum = detail?.todayDow ?? defaultTodayDow;
+
+  function syncUrl(next: {
+    view?: StationViewMode;
+    weekMode?: WeekDisplayMode;
+    day?: number;
+    cmp?: number | null;
+    dow?: string;
+    timeBand?: string;
+    year?: string;
+  }) {
+    if (!syncToUrl) return;
+    const v = next.view ?? view;
+    const wm = next.weekMode ?? weekMode;
+    const d = next.day !== undefined ? next.day : selectedDayDow;
+    const c = next.cmp !== undefined ? next.cmp : compareDow;
+    const dw = next.dow ?? dow;
+    const tb = next.timeBand ?? timeBand;
+    const yr = next.year ?? year;
+    const usesDay = v === "day" || (v === "week" && wm === "overlay");
+    replaceUrlParams({
+      view: v !== "day" ? v : null,
+      wm: v === "week" && wm !== "bars" ? wm : null,
+      day: usesDay && d !== todayDowNum ? String(d) : null,
+      cmp: v === "week" && wm === "overlay" && c != null ? String(c) : null,
+      dow: v === "year" && dw !== "all" ? dw : null,
+      timeBand: v === "year" && tb !== "all" ? tb : null,
+      year: yr !== "all" ? yr : null,
+    });
+  }
 
   useEffect(() => {
     return () => {
@@ -181,6 +244,7 @@ export function StationLineExplorer({
       setDow(nextDow);
       setTimeBand(nextTimeBand);
       setYear(nextYear);
+      syncUrl({ dow: nextDow, timeBand: nextTimeBand, year: nextYear });
     } catch (err) {
       if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
         setError("Could not update station crowding.");
@@ -397,7 +461,6 @@ export function StationLineExplorer({
       ? comparePoints.find((p) => p.slot === activeTimeSlot.slot)?.avgPct ?? null
       : null;
 
-  const todayDowNum = detail?.todayDow ?? defaultTodayDow;
   const primaryDayName =
     selectedDayDow === todayDowNum
       ? `Today (${DOW_SHORT[selectedDayDow]})`
@@ -435,7 +498,10 @@ export function StationLineExplorer({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setView(opt.id)}
+                  onClick={() => {
+                    setView(opt.id);
+                    syncUrl({ view: opt.id });
+                  }}
                   aria-pressed={active}
                   className={`cursor-pointer rounded-[2px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
                     active
@@ -506,7 +572,13 @@ export function StationLineExplorer({
               <select
                 aria-label={`${name} day of week`}
                 value={String(selectedDayDow)}
-                onChange={(e) => setSelectedDayDow(Number(e.target.value))}
+                onChange={(e) => {
+                  const nextDay = Number(e.target.value);
+                  setSelectedDayDow(nextDay);
+                  const nextCmp = compareDow === nextDay ? null : compareDow;
+                  if (compareDow === nextDay) setCompareDow(null);
+                  syncUrl({ day: nextDay, cmp: nextCmp });
+                }}
                 className={INLINE_SELECT_CLASS}
               >
                 {DOW_SHORT.map((lbl, idx) => (
@@ -533,7 +605,11 @@ export function StationLineExplorer({
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setWeekMode(m.id as WeekDisplayMode)}
+                    onClick={() => {
+                      const nextWm = m.id as WeekDisplayMode;
+                      setWeekMode(nextWm);
+                      syncUrl({ weekMode: nextWm });
+                    }}
                     aria-pressed={weekMode === m.id}
                     className={`cursor-pointer rounded-[2px] px-2 py-0.5 text-[11px] font-medium transition-colors ${
                       weekMode === m.id
@@ -551,11 +627,12 @@ export function StationLineExplorer({
               <select
                 aria-label="Compare day"
                 value={compareDow != null ? String(compareDow) : "none"}
-                onChange={(e) =>
-                  setCompareDow(
-                    e.target.value === "none" ? null : Number(e.target.value),
-                  )
-                }
+                onChange={(e) => {
+                  const nextCmp =
+                    e.target.value === "none" ? null : Number(e.target.value);
+                  setCompareDow(nextCmp);
+                  syncUrl({ cmp: nextCmp });
+                }}
                 className={INLINE_SELECT_CLASS}
               >
                 <option value="none">vs. None</option>
@@ -634,7 +711,9 @@ export function StationLineExplorer({
                   type="button"
                   onClick={() => {
                     setSelectedDayDow(idx);
+                    const nextCmp = compareDow === idx ? null : compareDow;
                     if (compareDow === idx) setCompareDow(null);
+                    syncUrl({ day: idx, cmp: nextCmp });
                   }}
                   aria-pressed={isPrimary}
                   className={`cursor-pointer rounded-[2px] border px-2 py-0.5 font-mono text-[10px] font-medium transition-colors ${

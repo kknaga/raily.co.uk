@@ -6,6 +6,7 @@ import type {
   CorridorHistoryResult,
   SegmentStopCrowding,
 } from "@/lib/queries/crowding";
+import { replaceUrlParams } from "@/lib/url-state";
 import {
   HourlyCrowdingScrubber,
   formatMinutesHm,
@@ -29,12 +30,16 @@ type TripRankTab = "busiest" | "quietest" | "schedule";
 
 export function CorridorCrowdingHistory({
   initialData,
+  initialView = "day",
+  initialTripTab = "busiest",
 }: {
   initialData: CorridorHistoryResult;
+  initialView?: CrowdingChartView;
+  initialTripTab?: TripRankTab;
 }) {
   const [data, setData] = useState(initialData);
-  const [view, setView] = useState<CrowdingChartView>("day");
-  const [tripTab, setTripTab] = useState<TripRankTab>("busiest");
+  const [view, setView] = useState<CrowdingChartView>(initialView);
+  const [tripTab, setTripTab] = useState<TripRankTab>(initialTripTab);
   const [dow, setDow] = useState(initialData.filters.dow);
   const [timeBand, setTimeBand] = useState(initialData.filters.timeBand);
   const [year, setYear] = useState(initialData.filters.month);
@@ -94,6 +99,12 @@ export function CorridorCrowdingHistory({
       setDow(nextDow);
       setTimeBand(nextTimeBand);
       setYear(nextYear);
+      replaceUrlParams({
+        dow: nextDow !== "all" ? nextDow : null,
+        timeBand: nextTimeBand !== "all" ? nextTimeBand : null,
+        year: nextYear !== "all" ? nextYear : null,
+        month: null,
+      });
     } catch (err) {
       if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
         setFilterError("Could not update route history.");
@@ -409,7 +420,10 @@ export function CorridorCrowdingHistory({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setView(opt.id)}
+                  onClick={() => {
+                    setView(opt.id);
+                    replaceUrlParams({ view: opt.id !== "day" ? opt.id : null });
+                  }}
                   aria-pressed={active}
                   className={`cursor-pointer rounded-[2px] px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
                     active
@@ -468,7 +482,12 @@ export function CorridorCrowdingHistory({
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setTripTab(t.id)}
+                  onClick={() => {
+                    setTripTab(t.id);
+                    replaceUrlParams({
+                      trips: t.id !== "busiest" ? t.id : null,
+                    });
+                  }}
                   aria-pressed={tripTab === t.id}
                   className={`cursor-pointer rounded-[2px] px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
                     tripTab === t.id

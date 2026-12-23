@@ -72,7 +72,7 @@ async function getCachedTripHistory(
   args: Parameters<typeof getTripCrowdingHistory>[0],
 ): Promise<Awaited<ReturnType<typeof getTripCrowdingHistory>>> {
   const map = (gTrain.__railyTripHistoryCache ||= new Map());
-  const key = `${args.uid}|${args.fromCode}|${args.toCode}|${args.depTimeHm}`;
+  const key = `${args.uid}|${args.fromCode}|${args.toCode}|${args.depTimeHm}|${args.dow ?? "all"}|${args.year ?? "all"}`;
   const now = Date.now();
   const hit = map.get(key);
   if (hit && hit.expiresAt > now) return hit.value;
@@ -112,6 +112,10 @@ async function TrainLiveAndHistorySection({
   toCode,
   depTimeHm,
   rawTab,
+  initialDow,
+  initialYear,
+  initialScale,
+  initialLayout,
   isToday,
   isPastRun,
   delayRepayEligible,
@@ -124,14 +128,26 @@ async function TrainLiveAndHistorySection({
   toCode: string;
   depTimeHm: string;
   rawTab?: string;
+  initialDow: string;
+  initialYear: string;
+  initialScale: "trip" | "week" | "year";
+  initialLayout: "matrix" | "rows";
   isToday: boolean;
   isPastRun: boolean;
   delayRepayEligible: boolean;
   delayRepayUrl: string;
   operatorShortName: string;
 }) {
-  const wantHistoryFirst = rawTab === "history" || isPastRun;
-  const historyArgs = { uid, fromCode, toCode, depTimeHm };
+  const wantHistoryFirst =
+    rawTab === "history" || (rawTab !== "live" && isPastRun);
+  const historyArgs = {
+    uid,
+    fromCode,
+    toCode,
+    depTimeHm,
+    dow: initialDow,
+    year: initialYear,
+  };
 
   let liveTrip: Awaited<ReturnType<typeof getLiveTripByRidOrUid>>;
   let tripHistory: Awaited<ReturnType<typeof getTripCrowdingHistory>> = null;
@@ -158,7 +174,12 @@ async function TrainLiveAndHistorySection({
       initialHistory={tripHistory}
       historyRequest={historyArgs}
       initialTab={initialTab}
+      initialDow={initialDow}
+      initialYear={initialYear}
+      initialScale={initialScale}
+      initialLayout={initialLayout}
       isToday={isToday}
+      isPastRun={isPastRun}
       delayRepayEligible={delayRepayEligible}
       delayRepayUrl={delayRepayUrl}
       operatorShortName={operatorShortName}
@@ -254,12 +275,35 @@ export default async function TrainProfilePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ from?: string; to?: string; tab?: string }>;
+  searchParams: Promise<{
+    from?: string;
+    to?: string;
+    tab?: string;
+    dow?: string;
+    year?: string;
+    scale?: string;
+    layout?: string;
+  }>;
 }) {
-  const [{ id }, { from: rawFrom, to: rawTo, tab: rawTab }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [
+    { id },
+    {
+      from: rawFrom,
+      to: rawTo,
+      tab: rawTab,
+      dow: rawDow,
+      year: rawYear,
+      scale: rawScale,
+      layout: rawLayout,
+    },
+  ] = await Promise.all([params, searchParams]);
+
+  const initialDow = rawDow?.trim() || "all";
+  const initialYear = rawYear?.trim() || "all";
+  const initialScale: "trip" | "week" | "year" =
+    rawScale === "week" || rawScale === "year" ? rawScale : "trip";
+  const initialLayout: "matrix" | "rows" =
+    rawLayout === "rows" ? "rows" : "matrix";
 
   const header = await getTrainHeaderById(id, rawFrom);
   if (!header) notFound();
@@ -402,7 +446,7 @@ export default async function TrainProfilePage({
       </header>
 
       <Suspense
-        key={`${id}:${fromCode}:${toCode}:${rawTab ?? ""}`}
+        key={`${id}:${fromCode}:${toCode}`}
         fallback={<TrainBodySkeleton />}
       >
         <TrainLiveAndHistorySection
@@ -412,6 +456,10 @@ export default async function TrainProfilePage({
           toCode={toCode}
           depTimeHm={fullDepTime}
           rawTab={rawTab}
+          initialDow={initialDow}
+          initialYear={initialYear}
+          initialScale={initialScale}
+          initialLayout={initialLayout}
           isToday={isToday}
           isPastRun={isPastRun}
           delayRepayEligible={header.delayRepayEligible && !isFutureLatest}

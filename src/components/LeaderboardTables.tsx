@@ -66,12 +66,14 @@ export function RouteLeaderboardTable({
   mode = "delays",
   hideOperatorLogo = false,
   emptyMessage,
+  persistKey,
 }: {
   caption: string;
   rows: RouteLeaderboardRow[];
   mode?: "delays" | "cancellations" | "punctuality" | "delay_repay";
   hideOperatorLogo?: boolean;
   emptyMessage?: string;
+  persistKey?: string;
 }) {
   const columns: SortableColumn<RouteLeaderboardRow>[] = [
     {
@@ -245,6 +247,7 @@ export function RouteLeaderboardTable({
       initialSortKey={initialSortKey}
       initialDirection="descending"
       emptyMessage={emptyMessage}
+      persistKey={persistKey ?? `route-leaderboard-${mode}`}
     />
   );
 }
@@ -254,11 +257,13 @@ export function OperatorLeaderboardTable({
   rows,
   initialSortKey = "ppm",
   emptyMessage,
+  persistKey,
 }: {
   caption: string;
   rows: OperatorLeaderboardRow[];
   initialSortKey?: "ppm" | "onTime3m" | "cancelled" | "avgDelay" | "drEligible";
   emptyMessage?: string;
+  persistKey?: string;
 }) {
   const columns: SortableColumn<OperatorLeaderboardRow>[] = [
     {
@@ -382,6 +387,7 @@ export function OperatorLeaderboardTable({
       initialDirection="descending"
       pinLast={(r) => Boolean(r.isLowSample)}
       emptyMessage={emptyMessage}
+      persistKey={persistKey ?? "operator-leaderboard"}
     />
   );
 }
@@ -390,10 +396,12 @@ export function DelayedServicesTable({
   caption,
   rows,
   emptyMessage,
+  persistKey,
 }: {
   caption: string;
   rows: DelayedServiceRow[];
   emptyMessage?: string;
+  persistKey?: string;
 }) {
   const columns: SortableColumn<DelayedServiceRow>[] = [
     {
@@ -499,6 +507,7 @@ export function DelayedServicesTable({
       initialSortKey="delay"
       initialDirection="descending"
       emptyMessage={emptyMessage}
+      persistKey={persistKey ?? "delayed-services"}
     />
   );
 }
@@ -508,11 +517,13 @@ export function JourneyDurationTable({
   rows,
   initialDirection = "descending",
   emptyMessage,
+  persistKey,
 }: {
   caption: string;
   rows: JourneyDurationRow[];
   initialDirection?: "ascending" | "descending";
   emptyMessage?: string;
+  persistKey?: string;
 }) {
   const columns: SortableColumn<JourneyDurationRow>[] = [
     {
@@ -613,6 +624,7 @@ export function JourneyDurationTable({
       initialSortKey="avgDuration"
       initialDirection={initialDirection}
       emptyMessage={emptyMessage}
+      persistKey={persistKey ?? `journey-duration-${initialDirection}`}
     />
   );
 }
@@ -622,11 +634,13 @@ export function TrainSizeTable({
   rows,
   initialDirection = "descending",
   emptyMessage,
+  persistKey,
 }: {
   caption: string;
   rows: TrainSizeRow[];
   initialDirection?: "ascending" | "descending";
   emptyMessage?: string;
+  persistKey?: string;
 }) {
   const columns: SortableColumn<TrainSizeRow>[] = [
     {
@@ -744,6 +758,7 @@ export function TrainSizeTable({
       initialSortKey="carriages"
       initialDirection={initialDirection}
       emptyMessage={emptyMessage}
+      persistKey={persistKey ?? `train-size-${initialDirection}`}
     />
   );
 }
@@ -752,10 +767,12 @@ export function FleetReliabilityTable({
   caption,
   rows,
   emptyMessage,
+  persistKey,
 }: {
   caption: string;
   rows: FleetReliabilityRow[];
   emptyMessage?: string;
+  persistKey?: string;
 }) {
   const columns: SortableColumn<FleetReliabilityRow>[] = [
     {
@@ -970,6 +987,7 @@ export function FleetReliabilityTable({
       initialDirection="descending"
       pinLast={(r) => Boolean(r.isLowSample)}
       emptyMessage={emptyMessage}
+      persistKey={persistKey ?? "fleet-reliability"}
     />
   );
 }
@@ -979,11 +997,13 @@ export function StationFrequencyTable({
   rows,
   initialDirection = "descending",
   emptyMessage,
+  persistKey,
 }: {
   caption: string;
   rows: StationFrequencyRow[];
   initialDirection?: "ascending" | "descending";
   emptyMessage?: string;
+  persistKey?: string;
 }) {
   const columns: SortableColumn<StationFrequencyRow>[] = [
     {
@@ -1076,6 +1096,7 @@ export function StationFrequencyTable({
       initialSortKey="perDay"
       initialDirection={initialDirection}
       emptyMessage={emptyMessage}
+      persistKey={persistKey ?? "station-frequency"}
     />
   );
 }

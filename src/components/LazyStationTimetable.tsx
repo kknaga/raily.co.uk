@@ -156,11 +156,8 @@ export function LazyStationTimetable({
           if (!board || !profile) {
             void loadBoard(activeBoardType, activeDate, !profile);
           }
-        } else if (
-          activeBoardType === "departures" &&
-          activeDate === todayUk
-        ) {
-          replaceUrlParams({ type: null, date: null });
+        } else {
+          replaceUrlParams({ type: null, date: null, bf: null, bq: null });
         }
       }}
       className="border-t border-[var(--border-subtle)] pt-5"

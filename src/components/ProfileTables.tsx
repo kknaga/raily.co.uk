@@ -194,6 +194,7 @@ export function RouteRunsTable({
       initialDirection={initialDirection}
       emptyMessage={emptyMessage}
       mobileDetailsLabel="Train & duration"
+      persistKey="route-runs"
     />
   );
 }
@@ -453,6 +454,7 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
       initialSortKey="time"
       initialDirection="descending"
       emptyMessage="No recent calling services recorded at this station yet."
+      persistKey="station-calls"
     />
   );
 }
@@ -564,6 +566,7 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
       rowKey={(r) => r.rid}
       initialSortKey="date"
       initialDirection="descending"
+      persistKey="train-class-runs"
     />
   );
 }

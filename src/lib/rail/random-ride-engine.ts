@@ -209,6 +209,7 @@ export function generateRideRollPlan(
   pool: RandomRideCandidate[],
   seed: string,
   maxContenders = 12,
+  pinnedWinnerId?: string | null,
 ): RideRollPlan | null {
   if (pool.length === 0) return null;
 
@@ -223,7 +224,19 @@ export function generateRideRollPlan(
 
   const prng = createPRNG(seed);
   const winnerIdx = Math.floor(prng() * unique.length);
-  const winner = unique[winnerIdx];
+  let winner = unique[winnerIdx];
+  const trimmedPin = pinnedWinnerId?.trim();
+  if (trimmedPin) {
+    const normalizedPin = trimmedPin.toUpperCase();
+    const pinnedMatch =
+      unique.find((c) => c.id === trimmedPin) ??
+      unique.find(
+        (c) => `${c.originCode}:${c.destCode}`.toUpperCase() === normalizedPin,
+      );
+    if (pinnedMatch) {
+      winner = pinnedMatch;
+    }
+  }
 
   if (unique.length === 1) {
     return {
@@ -456,6 +469,7 @@ export interface RandomRideShareState {
   connections: ConnectionFilter;
   liveOnly: boolean;
   seed?: string | null;
+  pick?: string | null;
   speed?: string | null;
 }
 
@@ -490,6 +504,9 @@ export function encodeRandomRideShareUrl(
   if (state.seed?.trim()) {
     url.searchParams.set("seed", state.seed.trim());
   }
+  if (state.pick?.trim()) {
+    url.searchParams.set("pick", state.pick.trim());
+  }
   if (state.speed && state.speed !== DEFAULT_SPEED_ID) {
     url.searchParams.set("speed", state.speed);
   }
@@ -505,6 +522,7 @@ export function parseRandomRideParams(params: {
   conn?: string | string[];
   live?: string | string[];
   seed?: string | string[];
+  pick?: string | string[];
   speed?: string | string[];
 }): RandomRideShareState {
   const first = (v: string | string[] | undefined): string | undefined =>
@@ -540,10 +558,21 @@ export function parseRandomRideParams(params: {
   const liveOnly = rawLive === "1" || rawLive === "true";
 
   const seed = first(params.seed)?.trim() || null;
+  const pick = first(params.pick)?.trim() || null;
   const rawSpeed = first(params.speed);
   const speed = SPEED_OPTIONS.some((s) => s.id === rawSpeed)
     ? rawSpeed
     : DEFAULT_SPEED_ID;
 
-  return { mode, from: rawFrom, duration, sector, connections, liveOnly, seed, speed };
+  return {
+    mode,
+    from: rawFrom,
+    duration,
+    sector,
+    connections,
+    liveOnly,
+    seed,
+    pick,
+    speed,
+  };
 }

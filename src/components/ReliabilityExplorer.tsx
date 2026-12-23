@@ -11,6 +11,7 @@ import type {
   RouteLeaderboardRow,
   StationFrequencyRow,
 } from "@/lib/queries/leaderboards";
+import { replaceUrlParams } from "@/lib/url-state";
 import { FormationBadge, StatusBadge } from "./Badges";
 import { StationQuickJumpForm } from "./HomeFinderHero";
 import {
@@ -49,6 +50,8 @@ export function ReliabilityExplorer({
   initialTab,
   initialRouteSort,
   initialQuery = "",
+  initialToc = "ALL",
+  initialSector = "all",
   routesDelayed,
   routesCancelled,
   routesPunctual,
@@ -62,6 +65,8 @@ export function ReliabilityExplorer({
   initialTab: ReliabilityTab;
   initialRouteSort: RouteSortMode;
   initialQuery?: string;
+  initialToc?: string;
+  initialSector?: "all" | "10" | "5";
   routesDelayed: RouteLeaderboardRow[];
   routesCancelled: RouteLeaderboardRow[];
   routesPunctual: RouteLeaderboardRow[];
@@ -81,15 +86,71 @@ export function ReliabilityExplorer({
   });
 
   const [activeTab, setActiveTab] = useState<ReliabilityTab>(initialTab);
+  const [visitedTabs, setVisitedTabs] = useState<Record<ReliabilityTab, boolean>>(() => ({
+    routes: initialTab === "routes",
+    operators: initialTab === "operators",
+    stations: initialTab === "stations",
+    disruptions: initialTab === "disruptions",
+  }));
   const [routeSort, setRouteSort] = useState<RouteSortMode>(initialRouteSort);
-  const [routeQuery, setRouteQuery] = useState("");
-  const [routeToc, setRouteToc] = useState("ALL");
+  const [routeQuery, setRouteQuery] = useState(
+    initialTab === "routes" ? initialQuery : "",
+  );
+  const [routeToc, setRouteToc] = useState(initialToc);
 
-  const [opQuery, setOpQuery] = useState("");
-  const [opSector, setOpSector] = useState<"all" | "10" | "5">("all");
+  const [opQuery, setOpQuery] = useState(
+    initialTab === "operators" ? initialQuery : "",
+  );
+  const [opSector, setOpSector] = useState<"all" | "10" | "5">(initialSector);
 
-  const [stationQuery, setStationQuery] = useState(initialQuery);
-  const [disruptionQuery, setDisruptionQuery] = useState("");
+  const [stationQuery, setStationQuery] = useState(
+    initialTab === "stations" ? initialQuery : "",
+  );
+  const [disruptionQuery, setDisruptionQuery] = useState(
+    initialTab === "disruptions" ? initialQuery : "",
+  );
+
+  function queryForTab(
+    tab: ReliabilityTab,
+    overrides?: {
+      routeQuery?: string;
+      opQuery?: string;
+      stationQuery?: string;
+      disruptionQuery?: string;
+    },
+  ): string {
+    if (tab === "routes") return overrides?.routeQuery ?? routeQuery;
+    if (tab === "operators") return overrides?.opQuery ?? opQuery;
+    if (tab === "stations") return overrides?.stationQuery ?? stationQuery;
+    return overrides?.disruptionQuery ?? disruptionQuery;
+  }
+
+  function syncUrl(next: {
+    tab?: ReliabilityTab;
+    sort?: RouteSortMode;
+    q?: string;
+    toc?: string;
+    sector?: "all" | "10" | "5";
+  }) {
+    const tab = next.tab ?? activeTab;
+    const sort = next.sort ?? routeSort;
+    const toc = next.toc ?? routeToc;
+    const sector = next.sector ?? opSector;
+    const q = next.q !== undefined ? next.q : queryForTab(tab);
+    replaceUrlParams({
+      tab: tab !== "routes" ? tab : null,
+      sort: tab === "routes" && sort !== "delays" ? sort : null,
+      q: q.trim() || null,
+      toc: tab === "routes" && toc !== "ALL" ? toc : null,
+      sector: tab === "operators" && sector !== "all" ? sector : null,
+    });
+  }
+
+  function selectTab(nextTab: ReliabilityTab) {
+    setActiveTab(nextTab);
+    setVisitedTabs((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
+    syncUrl({ tab: nextTab, q: queryForTab(nextTab) });
+  }
 
   function handleTabKeyDown(
     e: KeyboardEvent<HTMLButtonElement>,
@@ -106,7 +167,7 @@ export function ReliabilityExplorer({
     if (nextIdx >= 0) {
       e.preventDefault();
       const nextTab = TABS[nextIdx].id;
-      setActiveTab(nextTab);
+      selectTab(nextTab);
       tabRefs.current[nextTab]?.focus();
     }
   }
@@ -354,7 +415,7 @@ export function ReliabilityExplorer({
               role="tab"
               aria-selected={selected}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => selectTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
               className={`relative -mb-px shrink-0 whitespace-nowrap border-b-2 py-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
                 selected
@@ -368,27 +429,39 @@ export function ReliabilityExplorer({
         })}
       </div>
 
-      {/* Active Tab Panel Only (keeps DOM lean) */}
-      {activeTab === "routes" ? (
+      {/* Lazily mount each tab panel once visited and preserve it across tab switches */}
+      {visitedTabs.routes ? (
         <div
           role="tabpanel"
           aria-labelledby={`${baseId}-tab-routes`}
+          hidden={activeTab !== "routes"}
+          className={activeTab === "routes" ? undefined : "hidden"}
         >
           <div className="space-y-6">
             <TableFilterBar
               searchLabel="Filter routes"
               searchPlaceholder="Station, CRS, or operator..."
               searchValue={routeQuery}
-              onSearchChange={setRouteQuery}
+              onSearchChange={(next) => {
+                setRouteQuery(next);
+                syncUrl({ tab: "routes", q: next });
+              }}
               selectLabel="Operator"
               selectValue={routeToc}
-              onSelectChange={setRouteToc}
+              onSelectChange={(next) => {
+                setRouteToc(next);
+                syncUrl({ tab: "routes", toc: next });
+              }}
               selectOptions={operatorOptions}
               pillGroups={[
                 {
                   label: "Ranking",
                   value: routeSort,
-                  onChange: (v) => setRouteSort(v as RouteSortMode),
+                  onChange: (v) => {
+                    const next = v as RouteSortMode;
+                    setRouteSort(next);
+                    syncUrl({ tab: "routes", sort: next });
+                  },
                   options: [
                     { id: "delays", label: "Most delayed" },
                     { id: "cancellations", label: "Cancel rate" },
@@ -407,6 +480,7 @@ export function ReliabilityExplorer({
               onReset={() => {
                 setRouteQuery("");
                 setRouteToc("ALL");
+                syncUrl({ tab: "routes", q: "", toc: "ALL" });
               }}
             />
 
@@ -429,22 +503,31 @@ export function ReliabilityExplorer({
         </div>
       ) : null}
 
-      {activeTab === "operators" ? (
+      {visitedTabs.operators ? (
         <div
           role="tabpanel"
           aria-labelledby={`${baseId}-tab-operators`}
+          hidden={activeTab !== "operators"}
+          className={activeTab === "operators" ? undefined : "hidden"}
         >
           <div className="space-y-6">
             <TableFilterBar
               searchLabel="Filter operators"
               searchPlaceholder="Operator name or TOC code..."
               searchValue={opQuery}
-              onSearchChange={setOpQuery}
+              onSearchChange={(next) => {
+                setOpQuery(next);
+                syncUrl({ tab: "operators", q: next });
+              }}
               pillGroups={[
                 {
                   label: "PPM threshold",
                   value: opSector,
-                  onChange: (v) => setOpSector(v as typeof opSector),
+                  onChange: (v) => {
+                    const next = v as typeof opSector;
+                    setOpSector(next);
+                    syncUrl({ tab: "operators", sector: next });
+                  },
                   options: [
                     { id: "all", label: "All" },
                     { id: "10", label: "Long-distance (<10m)" },
@@ -457,6 +540,7 @@ export function ReliabilityExplorer({
               onReset={() => {
                 setOpQuery("");
                 setOpSector("all");
+                syncUrl({ tab: "operators", q: "", sector: "all" });
               }}
             />
 
@@ -470,10 +554,12 @@ export function ReliabilityExplorer({
         </div>
       ) : null}
 
-      {activeTab === "stations" ? (
+      {visitedTabs.stations ? (
         <div
           role="tabpanel"
           aria-labelledby={`${baseId}-tab-stations`}
+          hidden={activeTab !== "stations"}
+          className={activeTab === "stations" ? undefined : "hidden"}
         >
           <div className="space-y-6">
             <StationQuickJumpForm
@@ -488,10 +574,16 @@ export function ReliabilityExplorer({
               searchLabel="Filter busiest stations"
               searchPlaceholder="Station name or CRS..."
               searchValue={stationQuery}
-              onSearchChange={setStationQuery}
+              onSearchChange={(next) => {
+                setStationQuery(next);
+                syncUrl({ tab: "stations", q: next });
+              }}
               summaryText={`${filteredStations.length} stations`}
               hasActiveFilters={Boolean(sq)}
-              onReset={() => setStationQuery("")}
+              onReset={() => {
+                setStationQuery("");
+                syncUrl({ tab: "stations", q: "" });
+              }}
             />
 
             <StationFrequencyTable
@@ -503,20 +595,28 @@ export function ReliabilityExplorer({
         </div>
       ) : null}
 
-      {activeTab === "disruptions" ? (
+      {visitedTabs.disruptions ? (
         <div
           role="tabpanel"
           aria-labelledby={`${baseId}-tab-disruptions`}
+          hidden={activeTab !== "disruptions"}
+          className={activeTab === "disruptions" ? undefined : "hidden"}
         >
           <div className="space-y-8">
             <TableFilterBar
               searchLabel="Filter disrupted or short-formed services"
               searchPlaceholder="Station, headcode, operator, or cause..."
               searchValue={disruptionQuery}
-              onSearchChange={setDisruptionQuery}
+              onSearchChange={(next) => {
+                setDisruptionQuery(next);
+                syncUrl({ tab: "disruptions", q: next });
+              }}
               summaryText={`${filteredDisruptions.length} delayed · ${filteredShortFormed.length} short-formed`}
               hasActiveFilters={Boolean(dq)}
-              onReset={() => setDisruptionQuery("")}
+              onReset={() => {
+                setDisruptionQuery("");
+                syncUrl({ tab: "disruptions", q: "" });
+              }}
             />
 
             <section className="space-y-4">
@@ -529,6 +629,7 @@ export function ReliabilityExplorer({
                 columns={shortColumns}
                 rowKey={(r) => r.rid}
                 emptyMessage="No short-formed services matched this filter."
+                persistKey="short-formed"
               />
             </section>
 

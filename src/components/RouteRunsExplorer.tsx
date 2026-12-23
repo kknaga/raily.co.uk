@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { TimeWindow } from "@/lib/queries/leaderboards";
 import type { RouteProfileData } from "@/lib/queries/profiles";
 import { partitionTripsByNow, type DayCadenceSummary } from "@/lib/rail/cadence";
+import { replaceUrlParams } from "@/lib/url-state";
 import { CadenceStrip } from "./CadenceStrip";
 import { RouteRunsTable } from "./ProfileTables";
 
@@ -31,6 +32,7 @@ export function RouteRunsExplorer({
   isCircular,
   window,
   latestActiveDate,
+  initialFilter,
 }: {
   runs: RouteRun[];
   selectedDate: string;
@@ -45,15 +47,29 @@ export function RouteRunsExplorer({
   isCircular: boolean;
   window: TimeWindow;
   latestActiveDate: string | null;
+  initialFilter?: string;
 }) {
   const partition = useMemo(
     () => partitionTripsByNow(runs, selectedDate, new Date(nowIso)),
     [runs, selectedDate, nowIso],
   );
 
-  const [filter, setFilter] = useState<RunFilter>(() =>
-    partition.isToday && partition.upcoming.length > 0 ? "upcoming" : "all",
-  );
+  const defaultFilter: RunFilter =
+    partition.isToday && partition.upcoming.length > 0 ? "upcoming" : "all";
+
+  const [filter, setFilter] = useState<RunFilter>(() => {
+    if (
+      initialFilter === "upcoming" ||
+      initialFilter === "previous" ||
+      initialFilter === "all" ||
+      initialFilter === "claimable" ||
+      initialFilter === "delayed15" ||
+      initialFilter === "cancelled"
+    ) {
+      return initialFilter;
+    }
+    return defaultFilter;
+  });
 
   const activeFilter: RunFilter =
     !partition.isToday && (filter === "upcoming" || filter === "previous")
@@ -175,7 +191,12 @@ export function RouteRunsExplorer({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setFilter(tab.id)}
+                  onClick={() => {
+                    setFilter(tab.id);
+                    replaceUrlParams({
+                      filter: tab.id !== defaultFilter ? tab.id : null,
+                    });
+                  }}
                   aria-pressed={active}
                   className={
                     active

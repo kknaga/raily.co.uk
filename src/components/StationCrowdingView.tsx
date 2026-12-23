@@ -18,9 +18,23 @@ import { formatYearMonthLabel } from "./crowdingChartHelpers";
 export function StationCrowdingView({
   stationLive,
   stationDetail,
+  initialView,
+  initialWeekMode,
+  initialDayDow,
+  initialCompareDow,
+  initialDow,
+  initialTimeBand,
+  initialYear,
 }: {
   stationLive: StationLiveCrowdingResult;
   stationDetail: StationCrowdingDetailResult | null;
+  initialView?: "day" | "week" | "year";
+  initialWeekMode?: "bars" | "overlay" | "panels";
+  initialDayDow?: number | null;
+  initialCompareDow?: number | null;
+  initialDow?: string;
+  initialTimeBand?: string;
+  initialYear?: string;
 }) {
   const [refreshed, setRefreshed] = useState<{
     code: string;
@@ -219,6 +233,14 @@ export function StationCrowdingView({
             name={stationLive.station.name}
             focusMinuteOfDay={stationCrowding.atTrainMinuteOfDay}
             compact={false}
+            syncToUrl
+            initialView={initialView}
+            initialWeekMode={initialWeekMode}
+            initialDayDow={initialDayDow}
+            initialCompareDow={initialCompareDow}
+            initialDow={initialDow}
+            initialTimeBand={initialTimeBand}
+            initialYear={initialYear}
           />
         </section>
       ) : null}

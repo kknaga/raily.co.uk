@@ -7,7 +7,7 @@ import {
   CollapsibleJourneyFinder,
   JourneyFinderForm,
 } from "@/components/HomeFinderHero";
-import { JourneyServicesExplorer } from "@/components/JourneyServicesExplorer";
+import { JourneyServicesExplorer, type JourneyFilter } from "@/components/JourneyServicesExplorer";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { JourneyResultsSkeleton } from "@/components/PageSkeletons";
@@ -64,12 +64,28 @@ export async function generateMetadata({
   };
 }
 
+function parseJourneyFilter(raw?: string): JourneyFilter | undefined {
+  if (
+    raw === "upcoming" ||
+    raw === "previous" ||
+    raw === "all" ||
+    raw === "claimable" ||
+    raw === "delayed15" ||
+    raw === "cancelled"
+  ) {
+    return raw;
+  }
+  return undefined;
+}
+
 function buildJourneyHref(params: {
   from: string;
   to: string;
   date?: string | null;
   window?: TimeWindow;
   dr?: boolean;
+  filter?: JourneyFilter;
+  toc?: string;
 }) {
   const sp = new URLSearchParams();
   sp.set("from", params.from);
@@ -77,6 +93,8 @@ function buildJourneyHref(params: {
   if (params.date) sp.set("date", params.date);
   if (params.window) sp.set("window", params.window);
   if (params.dr) sp.set("dr", "1");
+  if (params.filter) sp.set("filter", params.filter);
+  if (params.toc && params.toc !== "ALL") sp.set("toc", params.toc);
   return `/journey?${sp.toString()}`;
 }
 
@@ -94,6 +112,8 @@ async function JourneyResultsSection({
   isWindowMode,
   window,
   drOnly,
+  initialFilter,
+  initialOperator,
 }: {
   rawFrom: string;
   rawTo: string;
@@ -101,6 +121,8 @@ async function JourneyResultsSection({
   isWindowMode: boolean;
   window: TimeWindow;
   drOnly: boolean;
+  initialFilter?: JourneyFilter;
+  initialOperator?: string;
 }) {
   const lookup = await getJourneyLookup({
     fromQuery: rawFrom,
@@ -179,7 +201,9 @@ async function JourneyResultsSection({
             fromName={lookup.from.name}
             toCode={lookup.to.code}
             toName={lookup.to.name}
-            initialFilter={drOnly ? "claimable" : "all"}
+            initialFilter={initialFilter ?? (drOnly ? "claimable" : undefined)}
+            initialOperator={initialOperator}
+            syncToUrl
             mode={lookup.mode}
             selectedDate={lookup.date}
             todayUk={lookup.todayUk}
@@ -252,6 +276,8 @@ export default async function JourneyPage({
     date?: string;
     window?: string;
     dr?: string;
+    filter?: string;
+    toc?: string;
   }>;
 }) {
   const [
@@ -261,6 +287,8 @@ export default async function JourneyPage({
       date: rawDate = "",
       window: rawWindow,
       dr: rawDr,
+      filter: rawFilter,
+      toc: rawToc,
     },
     cityId,
   ] = await Promise.all([searchParams, getServerSiteCityId()]);
@@ -270,6 +298,8 @@ export default async function JourneyPage({
   const isWindowMode = Boolean(rawWindow) && !validDate;
   const window = parseTimeWindow(rawWindow);
   const drOnly = rawDr === "1" || rawDr === "true";
+  const initialFilter = parseJourneyFilter(rawFilter);
+  const initialOperator = rawToc?.trim().toUpperCase() || "ALL";
   const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
   const toPre = rawTo.trim() ? resolveStationFromQuery(rawTo) : null;
 
@@ -399,6 +429,8 @@ export default async function JourneyPage({
                   date: !isWindowMode ? effectiveDate : undefined,
                   window: isWindowMode ? window : undefined,
                   dr: drOnly,
+                  filter: initialFilter,
+                  toc: initialOperator !== "ALL" ? initialOperator : undefined,
                 })}
                 aria-label="Reverse direction"
                 title="Reverse direction"
@@ -428,6 +460,8 @@ export default async function JourneyPage({
                 from: fromCode,
                 to: toCode,
                 dr: drOnly ? "1" : undefined,
+                filter: initialFilter,
+                toc: initialOperator !== "ALL" ? initialOperator : undefined,
               }}
             />
           ) : null}
@@ -443,6 +477,8 @@ export default async function JourneyPage({
               isWindowMode={isWindowMode}
               window={window}
               drOnly={drOnly}
+              initialFilter={initialFilter}
+              initialOperator={initialOperator}
             />
           </Suspense>
         </>
@@ -458,6 +494,8 @@ export default async function JourneyPage({
             isWindowMode={isWindowMode}
             window={window}
             drOnly={drOnly}
+            initialFilter={initialFilter}
+            initialOperator={initialOperator}
           />
         </Suspense>
       )}

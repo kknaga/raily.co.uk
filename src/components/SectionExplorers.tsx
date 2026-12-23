@@ -6,6 +6,7 @@ import type {
   TrainSizeRow,
 } from "@/lib/queries/leaderboards";
 import { resolveOperator } from "@/lib/rail/operators";
+import { replaceUrlParams } from "@/lib/url-state";
 import { FleetReliabilityTable, TrainSizeTable } from "./LeaderboardTables";
 import { TableFilterBar } from "./TableFilterBar";
 
@@ -36,17 +37,43 @@ export function TrainsExplorer({
   fleet,
   biggest,
   smallest,
+  initialQuery = "",
+  initialToc = "ALL",
+  initialSizeBand = "all",
+  initialDefectsOnly = false,
 }: {
   fleet: FleetReliabilityRow[];
   biggest: TrainSizeRow[];
   smallest: TrainSizeRow[];
+  initialQuery?: string;
+  initialToc?: string;
+  initialSizeBand?: "all" | "1to4" | "5to8" | "9plus";
+  initialDefectsOnly?: boolean;
 }) {
-  const [query, setQuery] = useState("");
-  const [toc, setToc] = useState("ALL");
+  const [query, setQuery] = useState(initialQuery);
+  const [toc, setToc] = useState(initialToc);
   const [sizeBand, setSizeBand] = useState<"all" | "1to4" | "5to8" | "9plus">(
-    "all",
+    initialSizeBand,
   );
-  const [defectsOnly, setDefectsOnly] = useState(false);
+  const [defectsOnly, setDefectsOnly] = useState(initialDefectsOnly);
+
+  function syncUrl(next: {
+    q?: string;
+    toc?: string;
+    size?: "all" | "1to4" | "5to8" | "9plus";
+    faults?: boolean;
+  }) {
+    const qVal = next.q !== undefined ? next.q : query;
+    const tocVal = next.toc !== undefined ? next.toc : toc;
+    const sizeVal = next.size !== undefined ? next.size : sizeBand;
+    const faultsVal = next.faults !== undefined ? next.faults : defectsOnly;
+    replaceUrlParams({
+      q: qVal.trim() || null,
+      toc: tocVal !== "ALL" ? tocVal : null,
+      size: sizeVal !== "all" ? sizeVal : null,
+      faults: faultsVal ? "1" : null,
+    });
+  }
 
   const q = query.trim().toLowerCase();
   const operatorOptions = useMemo(() => {
@@ -127,16 +154,26 @@ export function TrainsExplorer({
         searchLabel="Search train classes, unit numbers, routes, or operators"
         searchPlaceholder="e.g. Class 800, 390, Azuma, Euston, or 800001..."
         searchValue={query}
-        onSearchChange={setQuery}
+        onSearchChange={(next) => {
+          setQuery(next);
+          syncUrl({ q: next });
+        }}
         selectLabel="Operator"
         selectValue={toc}
-        onSelectChange={setToc}
+        onSelectChange={(next) => {
+          setToc(next);
+          syncUrl({ toc: next });
+        }}
         selectOptions={operatorOptions}
         pillGroups={[
           {
             label: "Formation",
             value: sizeBand,
-            onChange: (v) => setSizeBand(v as typeof sizeBand),
+            onChange: (v) => {
+              const next = v as typeof sizeBand;
+              setSizeBand(next);
+              syncUrl({ size: next });
+            },
             options: [
               { id: "all", label: "All sizes" },
               { id: "1to4", label: "1–4 carriages" },
@@ -149,7 +186,10 @@ export function TrainsExplorer({
           {
             label: "Classes with logged faults only",
             checked: defectsOnly,
-            onChange: setDefectsOnly,
+            onChange: (next) => {
+              setDefectsOnly(next);
+              syncUrl({ faults: next });
+            },
           },
         ]}
         summaryText={`Showing ${filteredFleet.length} classes · ${filteredBiggest.length} large · ${filteredSmallest.length} short services`}
@@ -159,6 +199,7 @@ export function TrainsExplorer({
           setToc("ALL");
           setSizeBand("all");
           setDefectsOnly(false);
+          syncUrl({ q: "", toc: "ALL", size: "all", faults: false });
         }}
       />
 
@@ -181,6 +222,7 @@ export function TrainsExplorer({
           caption="UK rolling stock classes ranked by runs and reliability"
           rows={filteredFleet}
           emptyMessage="No rolling stock classes matched your filters."
+          persistKey="trains-fleet"
         />
       </section>
 
@@ -193,6 +235,7 @@ export function TrainsExplorer({
           rows={filteredBiggest}
           initialDirection="descending"
           emptyMessage="No services matched your train size filters."
+          persistKey="trains-biggest"
         />
       </section>
 
@@ -205,6 +248,7 @@ export function TrainsExplorer({
           rows={filteredSmallest}
           initialDirection="ascending"
           emptyMessage="No services matched your train size filters."
+          persistKey="trains-smallest"
         />
       </section>
     </div>

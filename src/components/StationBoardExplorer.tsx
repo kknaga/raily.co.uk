@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { formatTimeHm, trainClassToSlug } from "@/lib/format";
 import type { StationBoardData, StationBoardRow } from "@/lib/queries/board";
+import { replaceUrlParams } from "@/lib/url-state";
 import { FormationBadge, PlatformTag, StatusBadge } from "./Badges";
 import { OperatorLogo } from "./OperatorLogo";
 import { SortableTable, type SortableColumn } from "./SortableTable";
@@ -42,6 +43,9 @@ export function StationBoardExplorer({
     return { upcoming, earlier };
   }, [board.rows, isToday, cutoffMs]);
 
+  const defaultFilter: BoardFilter =
+    isToday && partition.upcoming.length > 0 ? "upcoming" : "all";
+
   const [filter, setFilter] = useState<BoardFilter>(() => {
     if (
       initialFilter === "upcoming" ||
@@ -52,9 +56,16 @@ export function StationBoardExplorer({
     ) {
       return initialFilter;
     }
-    return isToday && partition.upcoming.length > 0 ? "upcoming" : "all";
+    return defaultFilter;
   });
   const [query, setQuery] = useState(initialQuery);
+
+  function syncUrl(nextFilter: BoardFilter, nextQuery: string) {
+    replaceUrlParams({
+      bf: nextFilter !== defaultFilter ? nextFilter : null,
+      bq: nextQuery.trim() || null,
+    });
+  }
 
   const activeFilter: BoardFilter =
     !isToday && (filter === "upcoming" || filter === "earlier")
@@ -296,7 +307,10 @@ export function StationBoardExplorer({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setFilter(tab.id)}
+                onClick={() => {
+                  setFilter(tab.id);
+                  syncUrl(tab.id, query);
+                }}
                 aria-pressed={active}
                 className={
                   active
@@ -319,7 +333,11 @@ export function StationBoardExplorer({
           <input
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setQuery(next);
+              syncUrl(filter, next);
+            }}
             placeholder={`Filter ${counterpartLabel.toLowerCase()}, TOC, plat...`}
             aria-label={`Filter ${board.boardType}`}
             className="min-h-10 w-full rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] pl-8 pr-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:min-h-8 sm:text-xs"
@@ -332,6 +350,7 @@ export function StationBoardExplorer({
         rows={filtered}
         columns={columns}
         rowKey={(r) => r.rid}
+        persistKey={`station-board-${board.boardType}`}
         emptyMessage={
           activeFilter === "upcoming"
             ? "No more scheduled services remaining today."

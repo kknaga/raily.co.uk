@@ -33,10 +33,17 @@ const RELIABILITY_DESCRIPTION =
 export async function generateMetadata({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; sort?: string; window?: string; q?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    sort?: string;
+    window?: string;
+    q?: string;
+    toc?: string;
+    sector?: string;
+  }>;
 }): Promise<Metadata> {
-  const { window: rawWindow, q } = await searchParams;
-  const shouldNoindex = Boolean(rawWindow || q?.trim());
+  const { window: rawWindow, q, toc, sector } = await searchParams;
+  const shouldNoindex = Boolean(rawWindow || q?.trim() || toc || sector);
   return {
     title: RELIABILITY_TITLE,
     description: RELIABILITY_DESCRIPTION,
@@ -138,12 +145,16 @@ async function ReliabilityExplorerSection({
   initialTab,
   initialRouteSort,
   initialQuery,
+  initialToc,
+  initialSector,
   window,
   cityId,
 }: {
   initialTab: ReliabilityTab;
   initialRouteSort: RouteSortMode;
   initialQuery: string;
+  initialToc: string;
+  initialSector: "all" | "10" | "5";
   window: TimeWindow;
   cityId: string;
 }) {
@@ -171,10 +182,12 @@ async function ReliabilityExplorerSection({
 
   return (
     <ReliabilityExplorer
-      key={`${initialTab}-${initialRouteSort}-${window}-${cityId}`}
+      key={`${window}-${cityId}`}
       initialTab={initialTab}
       initialRouteSort={initialRouteSort}
       initialQuery={initialQuery}
+      initialToc={initialToc}
+      initialSector={initialSector}
       routesDelayed={routesDelayed}
       routesCancelled={routesCancelled}
       routesPunctual={routesPunctual}
@@ -191,13 +204,32 @@ async function ReliabilityExplorerSection({
 export default async function ReliabilityPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; sort?: string; window?: string; q?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    sort?: string;
+    window?: string;
+    q?: string;
+    toc?: string;
+    sector?: string;
+  }>;
 }) {
-  const [{ tab: rawTab, sort: rawSort, window: rawWindow, q = "" }, cityId] =
-    await Promise.all([searchParams, getServerSiteCityId()]);
+  const [
+    {
+      tab: rawTab,
+      sort: rawSort,
+      window: rawWindow,
+      q = "",
+      toc: rawToc,
+      sector: rawSector,
+    },
+    cityId,
+  ] = await Promise.all([searchParams, getServerSiteCityId()]);
   const window = parseTimeWindow(rawWindow);
   const initialTab = parseTab(rawTab);
   const initialRouteSort = parseRouteSort(rawSort);
+  const initialToc = rawToc?.trim().toUpperCase() || "ALL";
+  const initialSector: "all" | "10" | "5" =
+    rawSector === "10" || rawSector === "5" ? rawSector : "all";
   const activeCity = getSiteCityById(cityId);
 
   return (
@@ -206,7 +238,17 @@ export default async function ReliabilityPage({
         <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
           {activeCity ? `${activeCity.label} Rail Reliability` : "Rail Reliability"}
         </h1>
-        <WindowTabs basePath="/reliability" current={window} />
+        <WindowTabs
+          basePath="/reliability"
+          current={window}
+          preservedParams={{
+            tab: rawTab,
+            sort: rawSort,
+            q: q.trim() || undefined,
+            toc: rawToc,
+            sector: rawSector,
+          }}
+        />
       </div>
 
       <Suspense
@@ -222,13 +264,15 @@ export default async function ReliabilityPage({
       </Suspense>
 
       <Suspense
-        key={`rel-explorer:${initialTab}:${initialRouteSort}:${window}:${cityId}`}
+        key={`rel-explorer:${window}:${cityId}`}
         fallback={<TableBodySkeleton rows={8} />}
       >
         <ReliabilityExplorerSection
           initialTab={initialTab}
           initialRouteSort={initialRouteSort}
           initialQuery={q.trim()}
+          initialToc={initialToc}
+          initialSector={initialSector}
           window={window}
           cityId={cityId}
         />

@@ -49,11 +49,13 @@ async function CorridorLiveContent({
   toCode,
   date,
   at,
+  selectAt,
 }: {
   fromCode: string;
   toCode: string;
   date: string | null;
   at: string | null;
+  selectAt: string | null;
 }) {
   const cookieStore = await cookies();
   const routeSpecs = filterTripsForCorridor(
@@ -83,6 +85,7 @@ async function CorridorLiveContent({
       initialPinnedTrips={initialPinnedTrips}
       initialDate={date}
       initialAtTime={at}
+      initialSelectAt={selectAt}
     />
   );
 }
@@ -92,9 +95,12 @@ export default async function CorridorCrowdingPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ date?: string; at?: string }>;
+  searchParams: Promise<{ date?: string; at?: string; sel?: string }>;
 }) {
-  const [{ slug }, { date, at }] = await Promise.all([params, searchParams]);
+  const [{ slug }, { date, at, sel }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const resolved = resolveCorridorFromSlug(slug);
   if (!resolved) notFound();
 
@@ -142,6 +148,7 @@ export default async function CorridorCrowdingPage({
           toCode={toCode}
           date={date ?? null}
           at={at ?? null}
+          selectAt={sel === "1" ? (at ?? null) : null}
         />
       </Suspense>
       <AdSlot id="corridor-crowding-mid" placement="mid" />
