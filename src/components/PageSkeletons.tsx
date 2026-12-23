@@ -283,7 +283,7 @@ export function NetworkStatsSkeleton() {
 export function TablePageSkeleton() {
   return (
     <div
-      className="raily-skeleton mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-10"
+      className="raily-skeleton mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10"
       aria-busy="true"
       aria-hidden="true"
       inert
@@ -321,7 +321,7 @@ export function TablePageSkeleton() {
 export function TrainDetailSkeleton() {
   return (
     <div
-      className="raily-skeleton mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12"
+      className="raily-skeleton mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-10"
       aria-busy="true"
       aria-hidden="true"
       inert

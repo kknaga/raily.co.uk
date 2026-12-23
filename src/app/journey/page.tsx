@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import Link from "next/link";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
@@ -7,7 +6,6 @@ import {
   CollapsibleJourneyFinder,
   JourneyFinderForm,
 } from "@/components/HomeFinderHero";
-import { CorridorLivePicker } from "@/components/CorridorLivePicker";
 import { JourneyServicesExplorer } from "@/components/JourneyServicesExplorer";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
@@ -15,19 +13,13 @@ import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { formatDuration } from "@/lib/format";
-import {
-  getCorridorLiveOnlyTrips,
-  resolveLiveTripsBatch,
-} from "@/lib/queries/live-trips";
 import { getJourneyLookup } from "@/lib/queries/journey";
 import { parseTimeWindow, type TimeWindow } from "@/lib/queries/leaderboards";
 import { parseDateParam } from "@/lib/rail/cadence";
+import { getSiteCityById } from "@/lib/rail/cities";
+import { getServerSiteCityId } from "@/lib/rail/city-cookie";
 import { resolveStationFromQuery } from "@/lib/rail/stations";
-import {
-  filterTripsForCorridor,
-  parseTripsCookie,
-  TRIPS_COOKIE_NAME,
-} from "@/lib/saved-rail";
+import { buildCorridorSlug } from "@/lib/saved-rail";
 import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -38,19 +30,15 @@ export async function generateMetadata({
   searchParams: Promise<{
     from?: string;
     to?: string;
-    date?: string;
-    window?: string;
-    dr?: string;
   }>;
 }): Promise<Metadata> {
-  const { from, to, date, window, dr } = await searchParams;
+  const { from, to } = await searchParams;
   const fromSt = from ? resolveStationFromQuery(from) : null;
   const toSt = to ? resolveStationFromQuery(to) : null;
-  const hasQueryParams = Boolean(from || to || date || window || dr);
 
   if (fromSt && toSt) {
-    const title = `${fromSt.name} to ${toSt.name} Train Crowding & Departures`;
-    const description = `Live per-carriage crowding, coach fill percentages, historical crowding, and departures from ${fromSt.name} to ${toSt.name}.`;
+    const title = `${fromSt.name} to ${toSt.name} Timetable & Delay Repay`;
+    const description = `Direct and through-train timetable, arrival delays, punctuality, and Delay Repay eligibility from ${fromSt.name} to ${toSt.name}.`;
     const url = `/journey?from=${encodeURIComponent(fromSt.crs ?? fromSt.tiploc)}&to=${encodeURIComponent(toSt.crs ?? toSt.tiploc)}`;
     return {
       title,
@@ -67,7 +55,7 @@ export async function generateMetadata({
   return {
     title,
     description,
-    ...(hasQueryParams ? { robots: { index: false, follow: true } } : {}),
+    robots: { index: false, follow: true },
     alternates: { canonical: "/journey" },
     ...buildSocialMetadata({ title, description, url: "/journey" }),
   };
@@ -89,6 +77,13 @@ function buildJourneyHref(params: {
   return `/journey?${sp.toString()}`;
 }
 
+const DEFAULT_EXAMPLES = [
+  { href: "/crowding/london-paddington-to-reading", label: "London Paddington → Reading" },
+  { href: "/crowding/london-euston-to-manchester-piccadilly", label: "London Euston → Manchester Piccadilly" },
+  { href: "/crowding/london-kings-cross-to-york", label: "London King's Cross → York" },
+  { href: "/crowding/edinburgh-to-glasgow-queen-street", label: "Edinburgh Waverley → Glasgow Queen Street" },
+];
+
 export default async function JourneyPage({
   searchParams,
 }: {
@@ -96,7 +91,6 @@ export default async function JourneyPage({
     from?: string;
     to?: string;
     date?: string;
-    at?: string;
     window?: string;
     dr?: string;
   }>;
@@ -106,59 +100,37 @@ export default async function JourneyPage({
       from: rawFrom = "",
       to: rawTo = "",
       date: rawDate = "",
-      at: rawAt = "",
       window: rawWindow,
       dr: rawDr,
     },
-    cookieStore,
-  ] = await Promise.all([searchParams, cookies()]);
+    cityId,
+  ] = await Promise.all([searchParams, getServerSiteCityId()]);
 
+  const activeCity = getSiteCityById(cityId);
   const validDate = parseDateParam(rawDate);
   const isWindowMode = Boolean(rawWindow) && !validDate;
   const window = parseTimeWindow(rawWindow);
   const drOnly = rawDr === "1" || rawDr === "true";
   const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
   const toPre = rawTo.trim() ? resolveStationFromQuery(rawTo) : null;
-  const preFromCode = fromPre ? (fromPre.crs ?? fromPre.tiploc) : rawFrom.trim();
-  const preToCode = toPre ? (toPre.crs ?? toPre.tiploc) : rawTo.trim();
-  const routeSpecs =
-    preFromCode && preToCode
-      ? filterTripsForCorridor(
-          parseTripsCookie(cookieStore.get(TRIPS_COOKIE_NAME)?.value),
-          preFromCode,
-          preToCode,
-        )
-      : [];
 
-  const [lookup, liveCrowding, initialPinnedTrips] =
+  const lookup =
     rawFrom.trim() && rawTo.trim()
-      ? await Promise.all([
-          getJourneyLookup({
-            fromQuery: rawFrom,
-            toQuery: rawTo,
-            date: validDate ?? undefined,
-            window: isWindowMode ? window : undefined,
-            mode: isWindowMode ? "window" : "day",
-          }),
-          getCorridorLiveOnlyTrips({
-            fromQuery: rawFrom,
-            toQuery: rawTo,
-            date: validDate ?? undefined,
-            atTime: rawAt.trim() || null,
-            windowMode: "block",
-          }),
-          routeSpecs.length > 0
-            ? resolveLiveTripsBatch(routeSpecs)
-            : Promise.resolve([]),
-        ])
-      : [null, null, []];
+      ? await getJourneyLookup({
+          fromQuery: rawFrom,
+          toQuery: rawTo,
+          date: validDate ?? undefined,
+          window: isWindowMode ? window : undefined,
+          mode: isWindowMode ? "window" : "day",
+        })
+      : null;
 
   const isSameStation =
     lookup != null &&
     lookup.from.code.toUpperCase() === lookup.to.code.toUpperCase();
 
   const finderProps = {
-    heading: "Journey Lookup",
+    heading: "Timetable & Delay Repay Lookup",
     subtitle: "",
     initialFrom: fromPre
       ? {
@@ -184,8 +156,20 @@ export default async function JourneyPage({
     lookup.date != null &&
     lookup.date > lookup.todayUk;
 
+  const corridorExamples = activeCity?.quickCorridors?.length
+    ? activeCity.quickCorridors.map((c) => ({
+        href: `/crowding/${c.slug}`,
+        label: c.label,
+      }))
+    : DEFAULT_EXAMPLES;
+
+  const corridorSlug =
+    lookup && !isSameStation
+      ? buildCorridorSlug(lookup.from.name, lookup.to.name)
+      : null;
+
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-10">
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
       {lookup && !isSameStation ? (
         <CollapsibleJourneyFinder {...finderProps} />
       ) : (
@@ -193,24 +177,21 @@ export default async function JourneyPage({
       )}
 
       {!lookup || isSameStation ? (
-        <section className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+        <section className="space-y-4 border-t border-[var(--border-subtle)] pt-6">
           <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
             {isSameStation
               ? "Select two different stations"
               : "Direct journey lookup"}
           </h1>
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-[var(--text-muted)]">Examples:</span>
-            {[
-              { from: "PAD", to: "RDG", label: "London Paddington → Reading" },
-              { from: "EUS", to: "MAN", label: "London Euston → Manchester Piccadilly" },
-              { from: "KGX", to: "YRK", label: "London King's Cross → York" },
-              { from: "EDB", to: "GLQ", label: "Edinburgh Waverley → Glasgow Queen Street" },
-            ].map((ex) => (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-[var(--text-muted)]">
+              {activeCity ? `${activeCity.label} corridors:` : "Live corridors:"}
+            </span>
+            {corridorExamples.map((ex) => (
               <Link
-                key={`${ex.from}-${ex.to}`}
-                href={`/journey?from=${ex.from}&to=${ex.to}`}
-                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)]"
+                key={ex.href}
+                href={ex.href}
+                className="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
               >
                 {ex.label}
               </Link>
@@ -229,7 +210,6 @@ export default async function JourneyPage({
             }}
           />
 
-          {/* Clean Header & Controls */}
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
             <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
               <Link
@@ -247,7 +227,16 @@ export default async function JourneyPage({
               </Link>
             </h1>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              {corridorSlug ? (
+                <Link
+                  href={`/crowding/${corridorSlug}`}
+                  className="inline-flex min-h-10 items-center rounded-[3px] bg-[var(--train-ink)] px-3 py-1.5 text-xs font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 sm:min-h-8"
+                >
+                  Live crowding →
+                </Link>
+              ) : null}
+
               <Link
                 href={buildJourneyHref({
                   from: lookup.to.code,
@@ -275,154 +264,127 @@ export default async function JourneyPage({
             </div>
           </div>
 
-          {/* Live Trips & Carriage View */}
-          {liveCrowding ? (
-            <CorridorLivePicker
-              key={`${liveCrowding.from.code}:${liveCrowding.to.code}`}
-              initialCorridor={liveCrowding}
-              initialPinnedTrips={initialPinnedTrips}
-              initialDate={validDate ?? null}
-              initialAtTime={rawAt.trim() || null}
+          {lookup.mode === "day" && lookup.date ? (
+            <TimetableDateBar
+              basePath="/journey"
+              selectedDate={lookup.date}
+              todayUk={lookup.todayUk}
+              preservedParams={{
+                from: lookup.from.code,
+                to: lookup.to.code,
+                dr: drOnly ? "1" : undefined,
+              }}
             />
           ) : null}
 
+          <section
+            aria-label="Journey summary"
+            className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+          >
+            <MetricCard
+              label="On time (PPM)"
+              value={`${lookup.summary.ppmPct.toFixed(1)}%`}
+              tone={lookup.summary.ppmPct >= 85 ? "good" : "default"}
+              barPct={lookup.summary.ppmPct}
+              subtext={`${lookup.summary.onTime3mPct.toFixed(1)}% within 3m · ${lookup.summary.evaluatedRuns.toLocaleString("en-GB")} runs`}
+            />
+            <MetricCard
+              label="Mean arrival delay"
+              value={`${lookup.summary.avgDelayMin.toFixed(1)} min`}
+              tone={lookup.summary.avgDelayMin >= 5 ? "warn" : "default"}
+              subtext={`Max +${lookup.summary.maxDelayMin}m · Cancelled ${lookup.summary.cancelRatePct.toFixed(1)}%`}
+            />
+            <MetricCard
+              label="Delay Repay eligible"
+              value={`${lookup.summary.drEligiblePct.toFixed(1)}%`}
+              tone={lookup.summary.drEligiblePct >= 10 ? "warn" : "default"}
+              barPct={lookup.summary.drEligiblePct}
+              subtext={`${lookup.summary.drEligibleRuns} qualifying · 15+:${lookup.summary.dr15Runs} · 30+:${lookup.summary.dr30Runs} · 60+:${lookup.summary.dr60Runs}`}
+            />
+            <MetricCard
+              label="Duration"
+              value={formatDuration(lookup.summary.avgDurationMin)}
+              subtext={
+                lookup.summary.avgScheduledDurationMin != null
+                  ? `Sched. ${formatDuration(lookup.summary.avgScheduledDurationMin)} · ${lookup.summary.totalRuns} trains`
+                  : `${lookup.summary.totalRuns} trains`
+              }
+            />
+          </section>
+
           <AdSlot id="journey-mid" placement="mid" />
 
-          {/* Progressive Disclosure: Full Timetable, Punctuality & Delay Repay */}
-          <details className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-sm font-semibold text-[var(--text-primary)] select-none hover:bg-[var(--bg-subtle)]/40 sm:px-6 [&::-webkit-details-marker]:hidden">
-              <span>
-                Full Timetable, Punctuality &amp; Delay Repay ({lookup.services.length} trains · {lookup.summary.ppmPct.toFixed(1)}% PPM)
-              </span>
-              <span className="text-xs font-medium text-[var(--rail-blue)]">
-                Show ▾
-              </span>
-            </summary>
+          {lookup.services.length > 0 ? (
+            <section className="space-y-4">
+              <h2 className="font-serif text-lg font-semibold tracking-tight">
+                Direct Services ({lookup.services.length})
+              </h2>
+              <JourneyServicesExplorer
+                key={`${lookup.mode}-${lookup.date ?? lookup.window}`}
+                services={lookup.services}
+                fromCode={lookup.from.code}
+                fromName={lookup.from.name}
+                toCode={lookup.to.code}
+                toName={lookup.to.name}
+                initialFilter={drOnly ? "claimable" : "all"}
+                mode={lookup.mode}
+                selectedDate={lookup.date}
+                todayUk={lookup.todayUk}
+                nowIso={lookup.nowIso}
+                cadence={lookup.cadence}
+              />
+            </section>
+          ) : isFutureDayLookup ? (
+            <section className="border-t border-[var(--border-subtle)] py-6 text-sm">
+              <p className="font-medium text-[var(--text-primary)]">
+                No advance timetable published for {lookup.date}.
+              </p>
+            </section>
+          ) : (
+            <section className="border-t border-[var(--border-subtle)] py-6 text-sm">
+              <p className="font-medium text-[var(--text-primary)]">
+                No direct services recorded for this selection.
+              </p>
+            </section>
+          )}
 
-            <div className="space-y-6 border-t border-[var(--border-subtle)] p-4 sm:p-6">
-              {lookup.mode === "day" && lookup.date ? (
-                <TimetableDateBar
-                  basePath="/journey"
-                  selectedDate={lookup.date}
-                  todayUk={lookup.todayUk}
-                  preservedParams={{
-                    from: lookup.from.code,
-                    to: lookup.to.code,
-                    dr: drOnly ? "1" : undefined,
-                  }}
-                />
-              ) : null}
-
-              {/* KPI Strip */}
-              <section
-                aria-label="Journey summary"
-                className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
-              >
-                <MetricCard
-                  label="On time (PPM)"
-                  value={`${lookup.summary.ppmPct.toFixed(1)}%`}
-                  tone={lookup.summary.ppmPct >= 85 ? "good" : "default"}
-                  barPct={lookup.summary.ppmPct}
-                  subtext={`${lookup.summary.onTime3mPct.toFixed(1)}% within 3m · ${lookup.summary.evaluatedRuns.toLocaleString("en-GB")} runs`}
-                />
-                <MetricCard
-                  label="Mean arrival delay"
-                  value={`${lookup.summary.avgDelayMin.toFixed(1)} min`}
-                  tone={lookup.summary.avgDelayMin >= 5 ? "warn" : "default"}
-                  subtext={`Max +${lookup.summary.maxDelayMin}m · Cancelled ${lookup.summary.cancelRatePct.toFixed(1)}%`}
-                />
-                <MetricCard
-                  label="Delay Repay eligible"
-                  value={`${lookup.summary.drEligiblePct.toFixed(1)}%`}
-                  tone={lookup.summary.drEligiblePct >= 10 ? "warn" : "default"}
-                  barPct={lookup.summary.drEligiblePct}
-                  subtext={`${lookup.summary.drEligibleRuns} qualifying · 15+:${lookup.summary.dr15Runs} · 30+:${lookup.summary.dr30Runs} · 60+:${lookup.summary.dr60Runs}`}
-                />
-                <MetricCard
-                  label="Duration"
-                  value={formatDuration(lookup.summary.avgDurationMin)}
-                  subtext={
-                    lookup.summary.avgScheduledDurationMin != null
-                      ? `Sched. ${formatDuration(lookup.summary.avgScheduledDurationMin)} · ${lookup.summary.totalRuns} trains`
-                      : `${lookup.summary.totalRuns} trains`
-                  }
-                />
-              </section>
-
-              {lookup.services.length > 0 ? (
-                <section className="space-y-4">
-                  <h2 className="font-serif text-xl font-semibold tracking-tight">
-                    Direct Services ({lookup.services.length})
-                  </h2>
-                  <JourneyServicesExplorer
-                    key={`${lookup.mode}-${lookup.date ?? lookup.window}`}
-                    services={lookup.services}
-                    fromCode={lookup.from.code}
-                    fromName={lookup.from.name}
-                    toCode={lookup.to.code}
-                    toName={lookup.to.name}
-                    initialFilter={drOnly ? "claimable" : "all"}
-                    mode={lookup.mode}
-                    selectedDate={lookup.date}
-                    todayUk={lookup.todayUk}
-                    nowIso={lookup.nowIso}
-                    cadence={lookup.cadence}
-                  />
-                </section>
-              ) : isFutureDayLookup ? (
-                <section className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-6 text-sm">
-                  <p className="font-medium text-[var(--text-primary)]">
-                    No advance timetable published for {lookup.date}.
-                  </p>
-                </section>
-              ) : (
-                <section className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] p-6 text-sm">
-                  <p className="font-medium text-[var(--text-primary)]">
-                    No direct services recorded for this selection.
-                  </p>
-                </section>
-              )}
-
-              {/* Compact Operator Claim Links */}
-              {lookup.operators.length > 0 ? (
-                <section
-                  aria-label="Operator compensation links"
-                  className="grid gap-3 sm:grid-cols-2"
+          {lookup.operators.length > 0 ? (
+            <section
+              aria-label="Operator compensation links"
+              className="grid gap-3 border-t border-[var(--border-subtle)] pt-6 sm:grid-cols-2"
+            >
+              {lookup.operators.map((opSummary) => (
+                <div
+                  key={opSummary.operator.code}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5"
                 >
-                  {lookup.operators.map((opSummary) => (
-                    <div
-                      key={opSummary.operator.code}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-4 py-3.5"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <OperatorLogo tocCode={opSummary.operator.code} size="sm" />
-                        <div className="min-w-0">
-                          <Link
-                            href={`/operator/${opSummary.operator.code}`}
-                            className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:underline"
-                          >
-                            {opSummary.operator.name}
-                          </Link>
-                          <p className="text-xs text-[var(--text-muted)]">
-                            {opSummary.operator.compensationScheme} ({opSummary.operator.delayRepayMin}m+) ·{" "}
-                            {opSummary.drEligibleRuns}/{opSummary.evaluatedRuns} eligible
-                          </p>
-                        </div>
-                      </div>
-                      <a
-                        href={opSummary.operator.claimUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex shrink-0 items-center rounded-[3px] border border-[var(--border-control)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--rail-blue)] hover:text-[var(--rail-blue)]"
+                  <div className="flex min-w-0 items-center gap-3">
+                    <OperatorLogo tocCode={opSummary.operator.code} size="sm" />
+                    <div className="min-w-0">
+                      <Link
+                        href={`/operator/${opSummary.operator.code}`}
+                        className="block truncate text-sm font-semibold text-[var(--text-primary)] hover:underline"
                       >
-                        Claim →
-                      </a>
+                        {opSummary.operator.name}
+                      </Link>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {opSummary.operator.compensationScheme} ({opSummary.operator.delayRepayMin}m+) ·{" "}
+                        {opSummary.drEligibleRuns}/{opSummary.evaluatedRuns} eligible
+                      </p>
                     </div>
-                  ))}
-                </section>
-              ) : null}
-            </div>
-          </details>
+                  </div>
+                  <a
+                    href={opSummary.operator.claimUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center rounded-[3px] border border-[var(--border-control)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--train-border)] hover:bg-[var(--bg-subtle)]"
+                  >
+                    Claim →
+                  </a>
+                </div>
+              ))}
+            </section>
+          ) : null}
         </>
       )}
     </div>

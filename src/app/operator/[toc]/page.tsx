@@ -69,8 +69,8 @@ export default async function OperatorProfilePage({
   const editorialParagraphs = buildOperatorEditorial(profile, window);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
           <OperatorLogo tocCode={operator.code} size="lg" priority />
           <div className="min-w-0 space-y-2">
@@ -78,7 +78,7 @@ export default async function OperatorProfilePage({
               code={operator.code}
               label={`${operator.compensationScheme} ${operator.delayRepayMin}+ min`}
             />
-            <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+            <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
               {operator.name}
             </h1>
             <p className="text-xs text-[var(--text-muted)]">
@@ -86,7 +86,7 @@ export default async function OperatorProfilePage({
                 href={operator.claimUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-medium text-[var(--rail-blue)] hover:underline"
+                className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
               >
                 {operator.compensationScheme} portal →
               </a>
@@ -102,7 +102,7 @@ export default async function OperatorProfilePage({
       </div>
 
       {operator.code === "XR" ? (
-        <div className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-3 text-xs text-[var(--text-muted)]">
+        <div className="rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-4 py-3 text-xs text-[var(--text-muted)]">
           <strong className="text-[var(--text-primary)]">Coverage note:</strong>{" "}
           Core-only Paddington–Abbey Wood shuttles on TfL CBTC have partial Darwin PushPort publication compared with ORR totals.
         </div>
@@ -148,7 +148,7 @@ export default async function OperatorProfilePage({
 
       <AdSlot id="operator-mid" placement="mid" />
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
         <h2 className="font-serif text-lg font-semibold">
           {operator.name} Performance Summary
         </h2>
@@ -160,7 +160,7 @@ export default async function OperatorProfilePage({
       </section>
 
       <section className="space-y-4">
-        <h2 className="font-serif text-xl font-semibold tracking-tight">
+        <h2 className="font-serif text-lg font-semibold tracking-tight">
           Most Punctual {operator.shortName} Routes
         </h2>
         <RouteLeaderboardTable
@@ -172,7 +172,7 @@ export default async function OperatorProfilePage({
       </section>
 
       {reasons.length > 0 ? (
-        <section className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-6">
+        <section className="border-t border-[var(--border-subtle)] pt-6">
           <h2 className="font-serif text-lg font-semibold">
             Top Delay &amp; Cancellation Causes
           </h2>

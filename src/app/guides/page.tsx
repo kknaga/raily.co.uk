@@ -3,9 +3,9 @@ import Link from "next/link";
 import { RAIL_GUIDES } from "@/lib/rail/guides";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
-const GUIDES_TITLE = "UK Rail Guides: Delay Repay, Punctuality & Train Data";
+const GUIDES_TITLE = "UK Rail Guides: Crowding, Delay Repay & Punctuality";
 const GUIDES_DESCRIPTION =
-  "Plain-English guides to UK rail Delay Repay claims, PPM and On-Time punctuality metrics, delay reason codes, train classes, and checking disruptions.";
+  "Plain-English guides to UK train and carriage crowding, avoiding peak crush hours, Delay Repay claims, PPM punctuality metrics, delay reason codes, and rolling stock.";
 
 export const metadata: Metadata = {
   title: GUIDES_TITLE,
@@ -34,13 +34,13 @@ export default function GuidesIndexPage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
 
-      <header className="space-y-3 border-b-2 border-[var(--border-strong)] pb-5">
+      <header className="space-y-2 border-b border-[var(--border-subtle)] pb-5">
         <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
           <Link href="/" className="hover:text-[var(--text-primary)]">
             Home
@@ -48,50 +48,39 @@ export default function GuidesIndexPage() {
           <span>/</span>
           <span className="text-[var(--text-primary)]">Guides</span>
         </div>
-        <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-          UK Rail Passenger &amp; Data Guides
+        <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
+          UK Rail Guides
         </h1>
-        <p className="max-w-[68ch] text-base leading-relaxed text-[var(--text-muted)]">
-          Practical guides explaining how Great Britain rail compensation,
-          punctuality metrics, delay reason codes, and rolling stock formations
-          work—backed by official National Rail Darwin and Network Rail Consist
-          data.
+        <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
+          Plain-English guides to per-carriage crowding, peak commuter patterns,
+          Delay Repay compensation, punctuality metrics, and rolling stock
+          formations—backed by National Rail Darwin, Network Rail Consist, and
+          TfL Open Data.
         </p>
       </header>
 
-      <section className="grid gap-4 sm:grid-cols-2">
+      <section
+        aria-label="Guides list"
+        className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]"
+      >
         {RAIL_GUIDES.map((guide) => (
-          <article
-            key={guide.slug}
-            className="flex flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 transition-colors hover:border-[var(--border-strong)]"
-          >
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                <span className="font-semibold uppercase tracking-wider text-[var(--rail-blue)]">
-                  {guide.category}
-                </span>
-                <span className="font-mono">{guide.readingTime}</span>
+          <article key={guide.slug} className="py-5">
+            <Link
+              href={`/guides/${guide.slug}`}
+              className="group block space-y-1.5 transition-opacity hover:opacity-80"
+            >
+              <div className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                <span>{guide.category}</span>
+                <span>·</span>
+                <span>{guide.readingTime}</span>
               </div>
-              <h2 className="font-serif text-xl font-semibold leading-snug">
-                <Link
-                  href={`/guides/${guide.slug}`}
-                  className="hover:text-[var(--rail-blue)] hover:underline"
-                >
-                  {guide.title}
-                </Link>
+              <h2 className="font-serif text-lg font-semibold leading-snug text-[var(--text-primary)] group-hover:underline">
+                {guide.title}
               </h2>
-              <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+              <p className="max-w-[68ch] text-sm leading-relaxed text-[var(--text-muted)]">
                 {guide.description}
               </p>
-            </div>
-            <div className="mt-4 pt-3 border-t border-[var(--border-subtle)]">
-              <Link
-                href={`/guides/${guide.slug}`}
-                className="text-xs font-semibold text-[var(--rail-blue)] hover:underline"
-              >
-                Read guide →
-              </Link>
-            </div>
+            </Link>
           </article>
         ))}
       </section>

@@ -3,6 +3,8 @@ import { RandomRideClient } from "@/components/RandomRideClient";
 import type { StationOption } from "@/components/StationCombobox";
 import { getStationFrequencyLeaderboard } from "@/lib/queries/leaderboards";
 import { getRandomRidePool } from "@/lib/queries/random-ride";
+import { getSiteCityById } from "@/lib/rail/cities";
+import { getServerSiteCityId } from "@/lib/rail/city-cookie";
 import {
   DEFAULT_SPEED_ID,
   generateRailSeed,
@@ -61,8 +63,12 @@ export default async function RandomRidePage({
     speed?: string | string[];
   }>;
 }) {
-  const rawParams = await searchParams;
+  const [rawParams, cityId] = await Promise.all([
+    searchParams,
+    getServerSiteCityId(),
+  ]);
   const parsed = parseRandomRideParams(rawParams);
+  const activeCity = getSiteCityById(cityId);
 
   const [initialPool, busiestStations] = await Promise.all([
     getRandomRidePool({
@@ -73,37 +79,48 @@ export default async function RandomRidePage({
       liveOnly: parsed.liveOnly,
       connections: parsed.connections,
     }),
-    getStationFrequencyLeaderboard("7d", "busiest", 8),
+    getStationFrequencyLeaderboard("7d", "busiest", 8, cityId),
   ]);
 
+  const cityStations: StationOption[] = activeCity?.primaryStations.length
+    ? activeCity.primaryStations.slice(0, 8).map((st) => ({
+        code: st.code,
+        name: st.name,
+        crs: st.code.length === 3 ? st.code : null,
+      }))
+    : [];
+
   const popularStations: StationOption[] =
-    busiestStations.length > 0
-      ? busiestStations.map((s) => ({
-          code: s.crs ?? s.tiploc,
-          name: s.stationName,
-          crs: s.crs,
-        }))
-      : [
-          { code: "PAD", name: "London Paddington", crs: "PAD" },
-          { code: "EUS", name: "London Euston", crs: "EUS" },
-          { code: "KGX", name: "London King's Cross", crs: "KGX" },
-          { code: "MAN", name: "Manchester Piccadilly", crs: "MAN" },
-          { code: "BHM", name: "Birmingham New Street", crs: "BHM" },
-          { code: "EDB", name: "Edinburgh Waverley", crs: "EDB" },
-          { code: "YRK", name: "York", crs: "YRK" },
-          { code: "BRI", name: "Bristol Temple Meads", crs: "BRI" },
-        ];
+    cityStations.length > 0
+      ? cityStations
+      : busiestStations.length > 0
+        ? busiestStations.map((s) => ({
+            code: s.crs ?? s.tiploc,
+            name: s.stationName,
+            crs: s.crs,
+          }))
+        : [
+            { code: "PAD", name: "London Paddington", crs: "PAD" },
+            { code: "EUS", name: "London Euston", crs: "EUS" },
+            { code: "KGX", name: "London King's Cross", crs: "KGX" },
+            { code: "MAN", name: "Manchester Piccadilly", crs: "MAN" },
+            { code: "BHM", name: "Birmingham New Street", crs: "BHM" },
+            { code: "EDB", name: "Edinburgh Waverley", crs: "EDB" },
+            { code: "YRK", name: "York", crs: "YRK" },
+            { code: "BRI", name: "Bristol Temple Meads", crs: "BRI" },
+          ];
 
   const initialSeed = parsed.seed ?? generateRailSeed();
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:space-y-8 sm:px-6 sm:py-12">
-      <div className="space-y-2 border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
+      <div className="space-y-1.5 border-b border-[var(--border-subtle)] pb-5">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
           Random Ride
         </h1>
-        <p className="max-w-2xl text-sm text-[var(--text-muted)]">
-          Direct and multi-leg route randomiser across Great Britain National Rail stations.
+        <p className="max-w-2xl text-xs text-[var(--text-muted)]">
+          Direct and multi-leg route randomiser across Great Britain National
+          Rail stations.
         </p>
       </div>
 

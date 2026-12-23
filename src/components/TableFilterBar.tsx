@@ -127,14 +127,14 @@ export function TableFilterBar({
                   autoCorrect="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  className="min-h-11 w-full rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-10 pr-10 text-base text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:text-sm"
+                  className="min-h-11 w-full rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-10 pr-10 text-base text-[var(--text-primary)] transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--train-border)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:text-sm"
                 />
                 {searchValue ? (
                   <button
                     type="button"
                     onClick={() => onSearchChange("")}
                     aria-label={`Clear ${searchLabel}`}
-                    className="absolute right-1 inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--rail-blue)] sm:h-8 sm:w-8"
+                    className="absolute right-1 inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--train-ink)] sm:h-8 sm:w-8"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -147,16 +147,16 @@ export function TableFilterBar({
                   aria-expanded={mobileFiltersOpen}
                   aria-controls={panelId}
                   onClick={() => setMobileFiltersOpen((prev) => !prev)}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[3px] border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] md:hidden ${
+                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[3px] border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] md:hidden ${
                     mobileFiltersOpen || activeSecondaryCount > 0
-                      ? "border-[var(--rail-blue)] bg-[var(--rail-blue-tint)] text-[var(--rail-blue)]"
+                      ? "border-[var(--train-border)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
                       : "border-[var(--border-control)] bg-[var(--bg-page)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                   }`}
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Filters</span>
                   {activeSecondaryCount > 0 ? (
-                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-[2px] bg-[var(--rail-blue)] px-1 font-mono text-[10px] font-bold text-[var(--on-rail-blue)]">
+                    <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-[2px] bg-[var(--train-ink)] px-1 font-mono text-[10px] font-bold text-[var(--bg-page)]">
                       {activeSecondaryCount}
                     </span>
                   ) : null}
@@ -182,7 +182,7 @@ export function TableFilterBar({
                   id={selectId}
                   value={selectValue ?? "ALL"}
                   onChange={(e) => onSelectChange?.(e.target.value)}
-                  className="min-h-11 w-full appearance-none rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-3.5 pr-9 text-base text-[var(--text-primary)] transition-colors focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:text-sm"
+                  className="min-h-11 w-full appearance-none rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-3.5 pr-9 text-base text-[var(--text-primary)] transition-colors focus:border-[var(--train-border)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:text-sm"
                 >
                   {selectOptions?.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -249,8 +249,8 @@ export function TableFilterBar({
                             aria-pressed={active}
                             className={
                               active
-                                ? "inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--rail-blue)] bg-[var(--rail-blue)] px-3 py-1 text-xs font-semibold text-[var(--on-rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8"
-                                : "inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8"
+                                ? "inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--train-ink)] bg-[var(--train-ink)] px-3 py-1 text-xs font-semibold text-[var(--bg-page)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:min-h-8"
+                                : "inline-flex min-h-10 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:min-h-8"
                             }
                           >
                             <span>{opt.label}</span>
@@ -278,7 +278,7 @@ export function TableFilterBar({
                           type="checkbox"
                           checked={toggle.checked}
                           onChange={(e) => toggle.onChange(e.target.checked)}
-                          className="h-4 w-4 rounded-[2px] border-[var(--border-control)] accent-[var(--rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+                          className="h-4 w-4 rounded-[2px] border-[var(--border-control)] accent-[var(--train-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
                         />
                         <span>{toggle.label}</span>
                       </label>
@@ -301,7 +301,7 @@ export function TableFilterBar({
               <button
                 type="button"
                 onClick={onReset}
-                className="inline-flex min-h-9 items-center gap-1 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-7 sm:px-2.5"
+                className="inline-flex min-h-9 items-center gap-1 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:min-h-7 sm:px-2.5"
               >
                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
                 <span>Reset</span>

@@ -47,10 +47,10 @@ export default async function TrainsPage({
   ]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div className="space-y-1.5">
-          <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
             {activeCity
               ? `${activeCity.label} Rolling Stock & Formations`
               : "Rolling Stock & Formations"}
@@ -67,18 +67,18 @@ export default async function TrainsPage({
       </div>
 
       {window === "24h" ? (
-        <p className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-2.5 text-xs text-[var(--text-muted)]">
+        <p className="border-b border-[var(--border-subtle)] pb-4 text-xs text-[var(--text-muted)]">
           24h snapshot uses small single-day samples; compare against{" "}
           <Link
             href="/trains?window=7d"
-            className="font-semibold text-[var(--rail-blue)] hover:underline"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
           >
             7d
           </Link>{" "}
           or{" "}
           <Link
             href="/trains?window=30d"
-            className="font-semibold text-[var(--rail-blue)] hover:underline"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
           >
             30d
           </Link>{" "}

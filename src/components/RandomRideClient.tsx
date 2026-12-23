@@ -26,6 +26,7 @@ import {
 import { RandomRideArena } from "@/components/RandomRideArena";
 import { StationCombobox, type StationOption } from "@/components/StationCombobox";
 import type { RandomRidePoolResponse } from "@/lib/queries/random-ride";
+import { buildCorridorSlug } from "@/lib/saved-rail";
 import { railAudio } from "@/lib/rail/rail-audio";
 import {
   computeStageDelays,
@@ -1335,10 +1336,14 @@ export function RandomRideClient({
                     Replay
                   </button>
                   <Link
-                    href={`/journey?from=${encodeURIComponent(item.originCode)}&to=${encodeURIComponent(item.destCode)}`}
-                    className="rounded-[2px] border border-[var(--border-control)] bg-[var(--bg-page)] px-2.5 py-1 font-semibold text-[var(--rail-blue)] hover:underline"
+                    href={
+                      item.changes && item.changes > 0
+                        ? `/journey?from=${encodeURIComponent(item.originCode)}&to=${encodeURIComponent(item.destCode)}`
+                        : `/crowding/${buildCorridorSlug(item.originName, item.destName)}`
+                    }
+                    className="rounded-[2px] border border-[var(--border-control)] bg-[var(--bg-page)] px-2.5 py-1 font-semibold text-[var(--text-primary)] hover:underline"
                   >
-                    Check trains
+                    {item.changes && item.changes > 0 ? "Check trains" : "Live crowding"}
                   </Link>
                 </div>
               </li>

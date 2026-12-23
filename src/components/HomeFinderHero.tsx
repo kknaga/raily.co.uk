@@ -159,7 +159,7 @@ export function JourneyFinderForm({
   return (
     <section
       aria-labelledby={headingId}
-      className={`flex flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--rail-blue)] bg-[var(--bg-surface)] ${
+      className={`flex flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
         isCompact ? "p-5" : "p-5 sm:p-6"
       }`}
     >
@@ -221,7 +221,7 @@ export function JourneyFinderForm({
                 title="Swap stations"
                 className={`inline-flex ${
                   isCompact ? "min-h-11 sm:w-11" : "min-h-12 sm:w-12"
-                } w-full items-center justify-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]`}
+                } w-full items-center justify-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]`}
               >
                 <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
                 <span className="sm:sr-only">Swap stations</span>
@@ -257,7 +257,7 @@ export function JourneyFinderForm({
               aria-expanded={showOptions}
               aria-controls={optionsPanelId}
               onClick={() => setShowOptions((prev) => !prev)}
-              className="inline-flex min-h-10 w-full items-center justify-between gap-2 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:hidden"
+              className="inline-flex min-h-10 w-full items-center justify-between gap-2 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:hidden"
             >
               <span className="inline-flex items-center gap-2 truncate">
                 <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
@@ -302,7 +302,7 @@ export function JourneyFinderForm({
                       name="date"
                       value={date}
                       onChange={(e) => setDate(e.target.value)}
-                      className="min-h-11 w-full min-w-0 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[var(--rail-blue)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:min-h-10 sm:w-auto sm:text-xs"
+                      className="min-h-11 w-full min-w-0 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[var(--train-border)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:min-h-10 sm:w-auto sm:text-xs"
                     />
                   </div>
                 </div>
@@ -311,21 +311,21 @@ export function JourneyFinderForm({
                   <button
                     type="button"
                     onClick={() => setDate(getLondonDateString(0))}
-                    className="min-h-10 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9"
+                    className="min-h-10 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:min-h-9"
                   >
                     Today
                   </button>
                   <button
                     type="button"
                     onClick={() => setDate(getLondonDateString(-1))}
-                    className="min-h-10 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9"
+                    className="min-h-10 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:min-h-9"
                   >
                     Yesterday
                   </button>
                   <button
                     type="button"
                     onClick={() => setDate(getLondonDateString(1))}
-                    className="min-h-10 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9"
+                    className="min-h-10 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3 text-xs font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:min-h-9"
                   >
                     Tomorrow
                   </button>
@@ -333,7 +333,7 @@ export function JourneyFinderForm({
                     <button
                       type="button"
                       onClick={() => setDate("")}
-                      className="min-h-10 rounded-[2px] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-9"
+                      className="min-h-10 rounded-[2px] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:min-h-9"
                     >
                       Today (live)
                     </button>
@@ -352,7 +352,7 @@ export function JourneyFinderForm({
                   value="1"
                   checked={drOnly}
                   onChange={(e) => setDrOnly(e.target.checked)}
-                  className="h-4 w-4 rounded-[2px] border-[var(--border-control)] accent-[var(--rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+                  className="h-4 w-4 rounded-[2px] border-[var(--border-control)] accent-[var(--train-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
                 />
                 <span>Delay Repay eligible only</span>
               </label>
@@ -362,7 +362,7 @@ export function JourneyFinderForm({
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[3px] bg-[var(--rail-blue)] px-5 text-sm font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] disabled:opacity-60"
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[3px] bg-[var(--train-ink)] px-5 text-sm font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] disabled:opacity-60"
           >
             <span>{submitting ? "Checking journey..." : submitLabel}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -377,7 +377,7 @@ export function JourneyFinderForm({
             <Link
               key={`${j.fromCode}-${j.toCode}`}
               href={`/journey?from=${encodeURIComponent(j.fromCode)}&to=${encodeURIComponent(j.toCode)}`}
-              className="inline-flex min-h-9 max-w-full items-center truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-7"
+              className="inline-flex min-h-9 max-w-full items-center truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:min-h-7"
             >
               {j.fromName} → {j.toName}
             </Link>
@@ -445,7 +445,7 @@ export function StationQuickJumpForm({
         startNavigationProgress(href);
         router.push(href);
       } else {
-        const href = `/stations?q=${encodeURIComponent(raw)}`;
+        const href = `/reliability?tab=stations&q=${encodeURIComponent(raw)}`;
         startNavigationProgress(href);
         router.push(href);
       }
@@ -457,7 +457,7 @@ export function StationQuickJumpForm({
   return (
     <section
       aria-labelledby={headingId}
-      className={`flex flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] ${
+      className={`flex flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
         isCompact ? "p-5" : "p-5 sm:p-6"
       }`}
     >
@@ -481,7 +481,7 @@ export function StationQuickJumpForm({
         ) : null}
 
         <form
-          action="/stations"
+          action="/reliability"
           method="GET"
           aria-labelledby={headingId}
           noValidate
@@ -492,6 +492,7 @@ export function StationQuickJumpForm({
               : "space-y-4"
           }
         >
+          <input type="hidden" name="tab" value="stations" />
           <div className={isCompact ? "flex-1" : ""}>
             <StationCombobox
               name="q"
@@ -521,7 +522,7 @@ export function StationQuickJumpForm({
             disabled={submitting}
             className={`inline-flex ${
               isCompact ? "min-h-11 sm:w-auto" : "min-h-12 w-full"
-            } items-center justify-center gap-2 rounded-[3px] border border-[var(--rail-blue)] bg-[var(--rail-blue-tint)] px-5 text-sm font-semibold text-[var(--rail-blue)] transition-colors hover:bg-[var(--rail-blue)] hover:text-[var(--on-rail-blue)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] disabled:opacity-60`}
+            } items-center justify-center gap-2 rounded-[3px] border border-[var(--train-ink)] bg-[var(--train-ink)] px-5 text-sm font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] disabled:opacity-60`}
           >
             <span>{submitting ? "Opening station..." : submitLabel}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -536,7 +537,7 @@ export function StationQuickJumpForm({
             <Link
               key={st.code}
               href={`/station/${encodeURIComponent(st.code)}`}
-              className="inline-flex min-h-9 max-w-full items-center truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:min-h-7"
+              className="inline-flex min-h-9 max-w-full items-center truncate rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 py-1 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:min-h-7"
             >
               {st.name}
               {st.crs ? ` (${st.crs})` : ""}
@@ -569,7 +570,7 @@ export function CollapsibleJourneyFinder({
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 md:hidden">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--rail-blue)]">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-primary)]">
             <Route className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -638,7 +639,7 @@ export function HomeFinderHero({
           onClick={() => setMobileTab("journey")}
           className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] px-3 text-xs font-semibold transition-colors ${
             mobileTab === "journey"
-              ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
+              ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
               : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -651,7 +652,7 @@ export function HomeFinderHero({
           onClick={() => setMobileTab("station")}
           className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] px-3 text-xs font-semibold transition-colors ${
             mobileTab === "station"
-              ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
+              ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
               : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >

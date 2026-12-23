@@ -117,9 +117,9 @@ export default async function ReliabilityPage({
       : 0;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-10">
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
           {activeCity ? `${activeCity.label} Rail Reliability` : "Rail Reliability"}
         </h1>
         <WindowTabs

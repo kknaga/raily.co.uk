@@ -5,7 +5,6 @@ import type {
   DelayedServiceRow,
   FleetReliabilityRow,
   JourneyDurationRow,
-  LiveLoadingRow,
   OperatorLeaderboardRow,
   RouteLeaderboardRow,
   StationFrequencyRow,
@@ -25,7 +24,6 @@ import {
 import { resolveOperator } from "@/lib/rail/operators";
 import {
   DelayRepayBadge,
-  LoadingBar,
   StatusBadge,
 } from "./Badges";
 import { OperatorLogo } from "./OperatorLogo";
@@ -87,7 +85,7 @@ export function RouteLeaderboardTable({
         <div className="md:min-w-[200px]">
           <Link
             href={`/route/${r.slug}`}
-            className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
+            className="font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
           >
             {r.originName} → {r.destName}
           </Link>
@@ -276,7 +274,7 @@ export function OperatorLeaderboardTable({
           <div className="min-w-0">
             <Link
               href={`/operator/${r.tocCode}`}
-              className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
+              className="font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
             >
               {r.name}
             </Link>
@@ -410,7 +408,7 @@ export function DelayedServicesTable({
         <div>
           <Link
             href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
+            className="font-mono text-xs font-semibold text-[var(--text-primary)] hover:underline underline-offset-2"
           >
             {formatTimeHm(r.scheduledDeparture)} departure
           </Link>
@@ -528,7 +526,7 @@ export function JourneyDurationTable({
         <div>
           <Link
             href={`/route/${r.slug}`}
-            className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
+            className="font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
           >
             {r.originName} → {r.destName}
           </Link>
@@ -660,7 +658,7 @@ export function TrainSizeTable({
             <span>·</span>
             <Link
               href={`/train/${encodeURIComponent(r.rid)}`}
-              className="text-[var(--rail-blue)] hover:underline"
+              className="text-[var(--text-primary)] underline-offset-2 hover:underline"
             >
               {r.serviceDate}
               {r.scheduledDeparture
@@ -684,7 +682,7 @@ export function TrainSizeTable({
           {r.trainClass ? (
             <Link
               href={`/train-class/${trainClassToSlug(r.trainClass)}`}
-              className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
+              className="font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
             >
               {r.trainClass}
             </Link>
@@ -776,7 +774,7 @@ export function FleetReliabilityTable({
           <div>
             <Link
               href={`/train-class/${trainClassToSlug(r.trainClass)}`}
-              className="font-semibold text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
+              className="font-semibold text-[var(--text-primary)] hover:underline underline-offset-2"
             >
               {r.trainClass}
             </Link>
@@ -976,130 +974,6 @@ export function FleetReliabilityTable({
   );
 }
 
-export function LiveLoadingTable({
-  caption,
-  rows,
-  emptyMessage = "No trains are currently reporting live carriage crowding.",
-}: {
-  caption: string;
-  rows: LiveLoadingRow[];
-  emptyMessage?: string;
-}) {
-  const columns: SortableColumn<LiveLoadingRow>[] = [
-    {
-      key: "service",
-      label: "Route & Operator",
-      type: "text",
-      sortable: true,
-      mobileRole: "title",
-      sortValue: (r) => `${r.originName} ${r.destName}`,
-      render: (r) => (
-        <div>
-          <div className="flex items-center gap-2">
-            <Link
-              href={`/operator/${r.tocCode}`}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            >
-              <OperatorLogo tocCode={r.tocCode} size="xs" />
-              <span>{r.operatorShortName}</span>
-            </Link>
-            <span className="text-xs text-[var(--text-muted)]">·</span>
-            <Link
-              href={`/train/${encodeURIComponent(r.rid)}`}
-              className="text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
-            >
-              Service details
-            </Link>
-          </div>
-          {r.routeSlug ? (
-            <Link
-              href={`/route/${r.routeSlug}`}
-              className="mt-1 block font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
-            >
-              {r.originName} → {r.destName}
-            </Link>
-          ) : (
-            <span className="mt-1 block font-medium text-[var(--text-primary)]">
-              {r.originName} → {r.destName}
-            </span>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: "location",
-      label: "Last Reported At",
-      mobileLabel: "Last Reported",
-      type: "text",
-      sortable: true,
-      mobileRole: "summary",
-      sortValue: (r) => r.liveLoadingLocation ?? "",
-      render: (r) => (
-        <div>
-          <span>{r.liveLoadingLocation ?? "En route"}</span>
-          {r.liveLoadingUpdatedAt ? (
-            <p className="text-xs text-[var(--text-muted)]">
-              {formatTimeHm(r.liveLoadingUpdatedAt)}
-            </p>
-          ) : null}
-        </div>
-      ),
-    },
-    {
-      key: "coaches",
-      label: "By Carriage",
-      type: "text",
-      sortable: false,
-      mobileRole: "detail",
-      mobileFullWidth: true,
-      render: (r) =>
-        r.coaches.length > 0 ? (
-          <div className="flex flex-wrap gap-1">
-            {r.coaches.map((c) => (
-              <span
-                key={c.coachNumber}
-                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
-              >
-                {c.coachNumber}:{c.loadingPct}%
-              </span>
-            ))}
-          </div>
-        ) : (
-          <span className="text-xs text-[var(--text-muted)]">
-            Whole-train figure
-          </span>
-        ),
-    },
-    {
-      key: "loading",
-      label: "Crowding",
-      type: "number",
-      align: "right",
-      sortable: true,
-      mobileRole: "summary",
-      sortValue: (r) => r.liveLoadingPct,
-      render: (r) => (
-        <div className="flex justify-end">
-          <LoadingBar pct={r.liveLoadingPct} />
-        </div>
-      ),
-    },
-  ];
-
-  return (
-    <SortableTable
-      caption={caption}
-      rows={rows}
-      columns={columns}
-      rowKey={(r) => r.rid}
-      initialSortKey="loading"
-      initialDirection="descending"
-      emptyMessage={emptyMessage}
-      mobileDetailsLabel="Carriage breakdown"
-    />
-  );
-}
-
 export function StationFrequencyTable({
   caption,
   rows,
@@ -1123,7 +997,7 @@ export function StationFrequencyTable({
         <div>
           <Link
             href={`/station/${encodeURIComponent(r.crs ?? r.tiploc)}`}
-            className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline underline-offset-2"
+            className="font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
           >
             {r.stationName}
           </Link>

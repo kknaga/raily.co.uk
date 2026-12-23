@@ -171,7 +171,7 @@ export default async function TrainProfilePage({
         />
       ) : null}
       {isPastRun ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--signal-amber)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-4 py-3 text-xs">
           <p className="text-[var(--text-primary)]">
             Showing recorded run from{" "}
             <strong>{formatUkDateShort(latestRun.serviceDate, todayUk)}</strong> (

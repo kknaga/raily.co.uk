@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { formatDuration } from "@/lib/format";
+import { buildCorridorSlug } from "@/lib/saved-rail";
 import type {
   RandomRideCandidate,
   RandomRideMode,
@@ -317,18 +318,18 @@ export function RandomRideArena({
               type="button"
               onClick={onStartRoll}
               disabled={!canRoll}
-              className="group flex min-h-[360px] w-full flex-col items-center justify-center gap-5 rounded-[3px] border border-dashed border-[var(--border-control)] bg-[var(--bg-page)]/60 p-6 text-center transition-colors hover:border-[var(--rail-blue)] hover:bg-[var(--bg-subtle)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+              className="group flex min-h-[360px] w-full flex-col items-center justify-center gap-5 rounded-[3px] border border-dashed border-[var(--border-control)] bg-[var(--bg-page)]/60 p-6 text-center transition-colors hover:border-[var(--train-border)] hover:bg-[var(--bg-subtle)]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
             >
               <div className="relative flex h-24 w-24 items-center justify-center">
                 <span
                   aria-hidden="true"
-                  className="rail-radar-ring-outer absolute inset-0 rounded-full border border-dashed border-[var(--rail-blue)]/45"
+                  className="rail-radar-ring-outer absolute inset-0 rounded-full border border-dashed border-[var(--train-border)]/45"
                 />
                 <span
                   aria-hidden="true"
                   className="rail-radar-ring-inner absolute inset-2.5 rounded-full border border-dotted border-[var(--signal-amber)]/60"
                 />
-                <span className="relative flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--rail-blue)] shadow-sm transition-transform group-hover:scale-105">
+                <span className="relative flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm transition-colors group-hover:border-[var(--train-border)] group-hover:bg-[var(--bg-subtle)]">
                   <TrainFront className="h-7 w-7" aria-hidden="true" />
                 </span>
               </div>
@@ -657,17 +658,17 @@ export function RandomRideArena({
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center gap-2 rounded-[3px] bg-[var(--rail-blue)] px-5 text-sm font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-[3px] bg-[var(--train-ink)] px-5 text-sm font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
                       >
                         <span>Plan Full Journey on National Rail</span>
                         <ExternalLink className="h-4 w-4" aria-hidden="true" />
                       </a>
                       {winner.legs[0] ? (
                         <Link
-                          href={`/journey?from=${encodeURIComponent(winner.legs[0].originCode)}&to=${encodeURIComponent(winner.legs[0].destCode)}`}
+                          href={`/crowding/${buildCorridorSlug(winner.legs[0].originName, winner.legs[0].destName)}`}
                           className="inline-flex min-h-11 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                         >
-                          <span>Check Leg 1 on raily</span>
+                          <span>Leg 1 Live Crowding</span>
                           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                         </Link>
                       ) : null}
@@ -681,11 +682,17 @@ export function RandomRideArena({
                   ) : (
                     <>
                       <Link
-                        href={`/journey?from=${encodeURIComponent(winner.originCode)}&to=${encodeURIComponent(winner.destCode)}`}
-                        className="inline-flex min-h-11 items-center gap-2 rounded-[3px] bg-[var(--rail-blue)] px-5 text-sm font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+                        href={`/crowding/${buildCorridorSlug(winner.originName, winner.destName)}`}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-[3px] bg-[var(--train-ink)] px-5 text-sm font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
                       >
-                        <span>Check Live Trains &amp; Delays</span>
+                        <span>Live Crowding &amp; Trains</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                      <Link
+                        href={`/journey?from=${encodeURIComponent(winner.originCode)}&to=${encodeURIComponent(winner.destCode)}`}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      >
+                        <span>Timetable &amp; Delays</span>
                       </Link>
                       <a
                         href={buildNationalRailPlannerUrl(
@@ -750,8 +757,12 @@ export function RandomRideArena({
                   )}
                 </div>
                 <Link
-                  href={`/journey?from=${encodeURIComponent(runnerUp.originCode)}&to=${encodeURIComponent(runnerUp.destCode)}`}
-                  className="font-semibold text-[var(--rail-blue)] hover:underline"
+                  href={
+                    runnerUp.changes > 0
+                      ? `/journey?from=${encodeURIComponent(runnerUp.originCode)}&to=${encodeURIComponent(runnerUp.destCode)}`
+                      : `/crowding/${buildCorridorSlug(runnerUp.originName, runnerUp.destName)}`
+                  }
+                  className="font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
                 >
                   Check runner-up →
                 </Link>

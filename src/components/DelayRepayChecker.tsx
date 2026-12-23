@@ -184,7 +184,7 @@ export function DelayRepayChecker({
         <div>
           <Link
             href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
+            className="font-mono text-xs font-semibold text-[var(--text-primary)] underline-offset-2 hover:underline"
           >
             {formatTimeHm(r.scheduledDeparture)} → {formatTimeHm(r.scheduledArrival)}
           </Link>
@@ -311,7 +311,7 @@ export function DelayRepayChecker({
             <button
               type="button"
               onClick={() => void handleCopy(r)}
-              className="inline-flex min-h-8 items-center gap-1 rounded-[2px] border border-[var(--border-control)] bg-[var(--bg-page)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--rail-blue)]"
+              className="inline-flex min-h-8 items-center gap-1 rounded-[2px] border border-[var(--border-control)] bg-[var(--bg-page)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--train-border)]"
             >
               {copiedRid === r.rid ? (
                 <>
@@ -329,7 +329,7 @@ export function DelayRepayChecker({
               href={r.claimUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-8 items-center rounded-[2px] bg-[var(--rail-blue)] px-2.5 py-1 text-[11px] font-semibold text-[var(--on-rail-blue)] hover:opacity-90"
+              className="inline-flex min-h-8 items-center rounded-[2px] bg-[var(--train-ink)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bg-page)] hover:opacity-85"
             >
               Claim →
             </a>
@@ -347,7 +347,7 @@ export function DelayRepayChecker({
         method="GET"
         noValidate
         onSubmit={handleSubmit}
-        className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--rail-blue)] bg-[var(--bg-surface)] p-4 sm:p-6"
+        className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
       >
         <div className="grid gap-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-start">
           <StationCombobox
@@ -377,7 +377,7 @@ export function DelayRepayChecker({
               type="button"
               onClick={handleSwap}
               aria-label="Swap stations"
-              className="inline-flex min-h-11 w-full items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-[var(--text-muted)] transition-colors hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)] sm:w-11"
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:w-11"
             >
               <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -426,7 +426,7 @@ export function DelayRepayChecker({
                   name="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="min-h-10 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[var(--rail-blue)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:min-h-9 sm:text-xs"
+                  className="min-h-10 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[var(--train-border)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:min-h-9 sm:text-xs"
                 />
               </div>
             </div>
@@ -435,14 +435,14 @@ export function DelayRepayChecker({
               <button
                 type="button"
                 onClick={() => setDate(offsetUkDateStr(0))}
-                className="min-h-9 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)]"
+                className="min-h-9 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
               >
                 Today
               </button>
               <button
                 type="button"
                 onClick={() => setDate(offsetUkDateStr(-1))}
-                className="min-h-9 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--rail-blue)] hover:text-[var(--text-primary)]"
+                className="min-h-9 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
               >
                 Yesterday
               </button>
@@ -465,7 +465,7 @@ export function DelayRepayChecker({
                 value={fareStr}
                 onChange={(e) => setFareStr(e.target.value)}
                 placeholder="e.g. 24.50"
-                className="min-h-10 w-28 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--rail-blue)] focus:outline-none focus:ring-1 focus:ring-[var(--rail-blue)] sm:min-h-9 sm:text-xs"
+                className="min-h-10 w-28 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--train-border)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:min-h-9 sm:text-xs"
               />
             </div>
 
@@ -484,7 +484,7 @@ export function DelayRepayChecker({
                   onClick={() => setTicketType("single")}
                   className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
                     ticketType === "single"
-                      ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
+                      ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -496,7 +496,7 @@ export function DelayRepayChecker({
                   onClick={() => setTicketType("return")}
                   className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
                     ticketType === "return"
-                      ? "bg-[var(--rail-blue)] text-[var(--on-rail-blue)]"
+                      ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -509,7 +509,7 @@ export function DelayRepayChecker({
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[3px] bg-[var(--rail-blue)] px-5 text-sm font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90 disabled:opacity-60"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[3px] bg-[var(--train-ink)] px-5 text-sm font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 disabled:opacity-60"
           >
             <span>{submitting ? "Checking..." : "Check trains"}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -531,7 +531,7 @@ export function DelayRepayChecker({
                 onClick={() => setTab("claimable")}
                 className={
                   tab === "claimable"
-                    ? "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--rail-blue)] bg-[var(--rail-blue)] px-3 text-xs font-semibold text-[var(--on-rail-blue)] sm:min-h-8"
+                    ? "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--train-ink)] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-8"
                     : "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-8"
                 }
               >
@@ -543,7 +543,7 @@ export function DelayRepayChecker({
                 onClick={() => setTab("all")}
                 className={
                   tab === "all"
-                    ? "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--rail-blue)] bg-[var(--rail-blue)] px-3 text-xs font-semibold text-[var(--on-rail-blue)] sm:min-h-8"
+                    ? "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--train-ink)] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-8"
                     : "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-8"
                 }
               >

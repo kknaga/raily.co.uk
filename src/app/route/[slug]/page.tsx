@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
-import { CorridorLivePicker } from "@/components/CorridorLivePicker";
 import { MetricCard } from "@/components/MetricCard";
 import { OperatorLogo } from "@/components/OperatorLogo";
 import { PinButton } from "@/components/PinButton";
@@ -14,34 +12,21 @@ import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TimetableDateBar } from "@/components/TimetableDateBar";
 import { WindowTabs } from "@/components/WindowTabs";
 import { formatDuration, trainClassToSlug } from "@/lib/format";
-import {
-  getCorridorLiveOnlyTrips,
-  resolveLiveTripsBatch,
-} from "@/lib/queries/live-trips";
 import { getArchiveCoverage, parseTimeWindow } from "@/lib/queries/leaderboards";
 import { getRouteProfile } from "@/lib/queries/profiles";
 import { formatUkDateShort } from "@/lib/rail/cadence";
 import { buildRouteEditorial } from "@/lib/rail/editorial";
-import {
-  filterTripsForCorridor,
-  parseTripsCookie,
-  TRIPS_COOKIE_NAME,
-} from "@/lib/saved-rail";
+import { buildCorridorSlug } from "@/lib/saved-rail";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
-  searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ window?: string; date?: string }>;
 }): Promise<Metadata> {
-  const [{ slug }, { window: rawWindow, date: rawDate }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const { slug } = await params;
   const profile = await getRouteProfile(slug, "30d");
   if (!profile) {
     return { title: "Route Not Found" };
@@ -55,13 +40,11 @@ export async function generateMetadata({
   const description = `Punctuality (${profile.summary.ppmPct}% PPM, ${profile.summary.onTime3mPct}% within 3m), average delay (${profile.summary.avgDelayMin}m), cancellation rate (${profile.summary.cancelRatePct}%), Delay Repay eligibility, and live timetable from ${profile.route.originName} to ${profile.route.destName}.${cadenceNote}`;
 
   const canonical = `/route/${profile.route.slug}`;
-  const shouldNoindex =
-    Boolean(rawDate || rawWindow) || profile.summary.totalRuns < 5;
 
   return {
     title,
     description,
-    ...(shouldNoindex ? { robots: { index: false, follow: true } } : {}),
+    robots: { index: false, follow: true },
     alternates: { canonical },
     ...buildSocialMetadata({ title, description, url: canonical, type: "article" }),
   };
@@ -72,10 +55,12 @@ export default async function RouteProfilePage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ window?: string; date?: string; at?: string }>;
+  searchParams: Promise<{ window?: string; date?: string }>;
 }) {
-  const [{ slug }, { window: rawWindow, date: rawDate, at }, cookieStore] =
-    await Promise.all([params, searchParams, cookies()]);
+  const [{ slug }, { window: rawWindow, date: rawDate }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const window = parseTimeWindow(rawWindow);
   const [profile, archiveCoverage] = await Promise.all([
     getRouteProfile(slug, window, rawDate),
@@ -99,27 +84,9 @@ export default async function RouteProfilePage({
   } = profile;
   const originCode = route.originCrs ?? route.originTiploc;
   const destCode = route.destCrs ?? route.destTiploc;
-  const routeSpecs = !route.isCircular
-    ? filterTripsForCorridor(
-        parseTripsCookie(cookieStore.get(TRIPS_COOKIE_NAME)?.value),
-        originCode,
-        destCode,
-      )
-    : [];
-  const [liveCrowding, initialPinnedTrips] = !route.isCircular
-    ? await Promise.all([
-        getCorridorLiveOnlyTrips({
-          fromQuery: originCode,
-          toQuery: destCode,
-          date: rawDate ?? null,
-          atTime: at ?? null,
-          windowMode: "block",
-        }),
-        routeSpecs.length > 0
-          ? resolveLiveTripsBatch(routeSpecs)
-          : Promise.resolve([]),
-      ])
-    : [null, []];
+  const corridorSlug = !route.isCircular
+    ? buildCorridorSlug(route.originName, route.destName)
+    : null;
   const editorialParagraphs = buildRouteEditorial(profile, window);
 
   const jsonLd = {
@@ -142,7 +109,7 @@ export default async function RouteProfilePage({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
@@ -159,7 +126,7 @@ export default async function RouteProfilePage({
         />
       ) : null}
 
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             <Link href="/" className="hover:text-[var(--text-primary)]">
@@ -175,30 +142,30 @@ export default async function RouteProfilePage({
             <span>/</span>
             <Link
               href={`/station/${encodeURIComponent(route.originCrs ?? route.originTiploc)}`}
-              className="crs-plate hover:border-[var(--rail-blue)]"
+              className="crs-plate hover:border-[var(--train-border)]"
             >
               {route.originCrs ?? route.originTiploc}
             </Link>
             <span>→</span>
             <Link
               href={`/station/${encodeURIComponent(route.destCrs ?? route.destTiploc)}`}
-              className="crs-plate hover:border-[var(--rail-blue)]"
+              className="crs-plate hover:border-[var(--train-border)]"
             >
               {route.destCrs ?? route.destTiploc}
             </Link>
           </div>
 
-          <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
             <Link
               href={`/station/${encodeURIComponent(route.originCrs ?? route.originTiploc)}`}
-              className="hover:text-[var(--rail-blue)]"
+              className="hover:opacity-75"
             >
               {route.originName}
             </Link>{" "}
             →{" "}
             <Link
               href={`/station/${encodeURIComponent(route.destCrs ?? route.destTiploc)}`}
-              className="hover:text-[var(--rail-blue)]"
+              className="hover:opacity-75"
             >
               {route.destName}
             </Link>
@@ -232,7 +199,7 @@ export default async function RouteProfilePage({
                     <span key={cls}>
                       <Link
                         href={`/train-class/${trainClassToSlug(cls)}`}
-                        className="font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline"
+                        className="font-medium text-[var(--text-primary)] hover:underline"
                       >
                         {cls}
                       </Link>
@@ -246,6 +213,14 @@ export default async function RouteProfilePage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {corridorSlug ? (
+            <Link
+              href={`/crowding/${corridorSlug}`}
+              className="inline-flex min-h-10 items-center rounded-[3px] bg-[var(--train-ink)] px-3.5 py-1.5 text-xs font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 sm:min-h-8"
+            >
+              Live crowding →
+            </Link>
+          ) : null}
           {!route.isCircular ? (
             <PinButton
               item={{
@@ -273,16 +248,6 @@ export default async function RouteProfilePage({
           />
         </div>
       </div>
-
-      {/* Live trains on non-circular routes */}
-      {liveCrowding ? (
-        <CorridorLivePicker
-          initialCorridor={liveCrowding}
-          initialPinnedTrips={initialPinnedTrips}
-          initialDate={rawDate ?? null}
-          initialAtTime={at ?? null}
-        />
-      ) : null}
 
       {/* KPIs */}
       <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -338,7 +303,7 @@ export default async function RouteProfilePage({
             {!route.isCircular ? (
               <Link
                 href={`/journey?from=${encodeURIComponent(originCode)}&to=${encodeURIComponent(destCode)}&date=${encodeURIComponent(scheduleDate)}`}
-                className="font-semibold text-[var(--rail-blue)] hover:underline"
+                className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
               >
                 Include through-trains →
               </Link>
@@ -375,7 +340,7 @@ export default async function RouteProfilePage({
       </section>
 
       {/* Delay Repay Action Card */}
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] p-5">
+      <section className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border-subtle)] pt-6">
         <div className="flex items-center gap-4">
           <OperatorLogo tocCode={primaryOperator.code} size="md" />
           <div className="space-y-0.5">
@@ -397,7 +362,7 @@ export default async function RouteProfilePage({
           href={primaryOperator.claimUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex shrink-0 items-center rounded-[3px] bg-[var(--rail-blue)] px-4 py-2 text-xs font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
+          className="inline-flex shrink-0 items-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] hover:bg-[var(--bg-subtle)]"
         >
           Claim with {primaryOperator.shortName} →
         </a>
@@ -405,7 +370,7 @@ export default async function RouteProfilePage({
 
       <AdSlot id="route-mid" placement="mid" />
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
         <h2 className="font-serif text-lg font-semibold">
           {route.originName} to {route.destName} Performance Summary
         </h2>
@@ -418,7 +383,7 @@ export default async function RouteProfilePage({
 
       {/* Top delay/cancel reasons */}
       {topReasons.length > 0 ? (
-        <section className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-6">
+        <section className="border-t border-[var(--border-subtle)] pt-6">
           <h2 className="font-serif text-lg font-semibold">
             Common Delay &amp; Cancellation Causes on This Route
           </h2>

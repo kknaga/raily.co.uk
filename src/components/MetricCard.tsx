@@ -20,15 +20,6 @@ export function MetricCard({
           ? "text-[var(--signal-crimson)]"
           : "text-[var(--text-primary)]";
 
-  const topRuleTone =
-    tone === "good"
-      ? "border-t-[var(--signal-green)]"
-      : tone === "warn"
-        ? "border-t-[var(--signal-amber)]"
-        : tone === "bad"
-          ? "border-t-[var(--signal-crimson)]"
-          : "border-t-[var(--border-strong)]";
-
   const barTone =
     tone === "good"
       ? "bg-[var(--signal-green)]"
@@ -36,18 +27,14 @@ export function MetricCard({
         ? "bg-[var(--signal-amber)]"
         : tone === "bad"
           ? "bg-[var(--signal-crimson)]"
-          : "bg-[var(--rail-blue)]";
+          : "bg-[var(--train-ink)]";
 
   return (
-    <div
-      className={`flex min-w-0 flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] border-t-2 bg-[var(--bg-surface)] p-3.5 sm:p-5 ${topRuleTone}`}
-    >
+    <div className="flex min-w-0 flex-col justify-between rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 sm:p-4">
       <div>
-        <p className="text-xs font-medium text-[var(--text-muted)]">
-          {label}
-        </p>
+        <p className="text-xs font-medium text-[var(--text-muted)]">{label}</p>
         <p
-          className={`metric-figure mt-1.5 text-2xl font-semibold leading-tight sm:mt-2 sm:text-[2rem] ${valueTone}`}
+          className={`metric-figure mt-1.5 text-xl font-semibold leading-tight sm:text-2xl ${valueTone}`}
         >
           {value}
         </p>
@@ -58,7 +45,7 @@ export function MetricCard({
         ) : null}
       </div>
       {barPct != null ? (
-        <div className="mt-3 h-[3px] w-full overflow-hidden bg-[var(--bg-subtle)] sm:mt-4">
+        <div className="mt-3 h-[3px] w-full overflow-hidden bg-[var(--bg-subtle)]">
           <div
             className={`h-full ${barTone}`}
             style={{ width: `${Math.max(0, Math.min(100, barPct))}%` }}

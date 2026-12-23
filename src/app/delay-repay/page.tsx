@@ -5,6 +5,8 @@ import { OperatorLogo } from "@/components/OperatorLogo";
 import type { StationOption } from "@/components/StationCombobox";
 import { getJourneyLookup } from "@/lib/queries/journey";
 import { parseDateParam } from "@/lib/rail/cadence";
+import { getSiteCityById } from "@/lib/rail/cities";
+import { getServerSiteCityId } from "@/lib/rail/city-cookie";
 import type { TicketType } from "@/lib/rail/intelligence";
 import { getCanonicalOperators } from "@/lib/rail/operators";
 import { resolveStationFromQuery } from "@/lib/rail/stations";
@@ -27,7 +29,7 @@ export const metadata: Metadata = {
   }),
 };
 
-const POPULAR_STATIONS: StationOption[] = [
+const DEFAULT_POPULAR_STATIONS: StationOption[] = [
   { code: "PAD", name: "London Paddington", crs: "PAD" },
   { code: "EUS", name: "London Euston", crs: "EUS" },
   { code: "WAT", name: "London Waterloo", crs: "WAT" },
@@ -47,14 +49,18 @@ export default async function DelayRepayPage({
     ticket?: string;
   }>;
 }) {
-  const {
-    from: rawFrom = "",
-    to: rawTo = "",
-    date: rawDate = "",
-    fare: rawFare = "",
-    ticket: rawTicket = "",
-  } = await searchParams;
+  const [
+    {
+      from: rawFrom = "",
+      to: rawTo = "",
+      date: rawDate = "",
+      fare: rawFare = "",
+      ticket: rawTicket = "",
+    },
+    cityId,
+  ] = await Promise.all([searchParams, getServerSiteCityId()]);
 
+  const activeCity = getSiteCityById(cityId);
   const validDate = parseDateParam(rawDate);
   const ticketType: TicketType = rawTicket === "return" ? "return" : "single";
   const fromPre = rawFrom.trim() ? resolveStationFromQuery(rawFrom) : null;
@@ -74,16 +80,30 @@ export default async function DelayRepayPage({
     lookup != null &&
     lookup.from.code.toUpperCase() === lookup.to.code.toUpperCase();
 
+  const popularStations: StationOption[] = activeCity?.primaryStations.length
+    ? activeCity.primaryStations.slice(0, 6).map((st) => ({
+        code: st.code,
+        name: st.name,
+        crs: st.code.length === 3 ? st.code : null,
+      }))
+    : DEFAULT_POPULAR_STATIONS;
+
   const operators = getCanonicalOperators();
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-6 sm:px-6 sm:py-10">
-      <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
-        Delay Repay Checker
-      </h1>
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <div className="space-y-1.5 border-b border-[var(--border-subtle)] pb-5">
+        <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
+          Delay Repay Checker
+        </h1>
+        <p className="text-xs text-[var(--text-muted)]">
+          Verify confirmed arrival delays, refund tiers, and operator claim
+          portals.
+        </p>
+      </div>
 
       <DelayRepayChecker
-        key={`${rawFrom}-${rawTo}-${validDate ?? ""}`}
+        key={`${rawFrom}-${rawTo}-${validDate ?? ""}-${cityId}`}
         initialFrom={
           fromPre
             ? {
@@ -105,12 +125,14 @@ export default async function DelayRepayPage({
         initialDate={validDate ?? ""}
         initialFare={rawFare}
         initialTicketType={ticketType}
-        popularStations={POPULAR_STATIONS}
+        popularStations={
+          popularStations.length > 0 ? popularStations : DEFAULT_POPULAR_STATIONS
+        }
         lookup={lookup && !isSameStation ? lookup : null}
       />
 
       <section className="space-y-4">
-        <h2 className="font-serif text-xl font-semibold tracking-tight">
+        <h2 className="font-serif text-lg font-semibold tracking-tight">
           Operator Thresholds
         </h2>
         <div className="overflow-x-auto rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
@@ -129,7 +151,7 @@ export default async function DelayRepayPage({
                   <td className="px-4 py-2.5">
                     <Link
                       href={`/operator/${op.code}`}
-                      className="inline-flex items-center gap-2.5 font-medium text-[var(--text-primary)] hover:text-[var(--rail-blue)] hover:underline"
+                      className="inline-flex items-center gap-2.5 font-medium text-[var(--text-primary)] hover:underline"
                     >
                       <OperatorLogo tocCode={op.code} size="xs" />
                       <span>{op.name}</span>
@@ -146,7 +168,7 @@ export default async function DelayRepayPage({
                       href={op.claimUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs font-medium text-[var(--rail-blue)] hover:underline"
+                      className="text-xs font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
                     >
                       Claim →
                     </a>
@@ -158,14 +180,14 @@ export default async function DelayRepayPage({
         </div>
       </section>
 
-      <section className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:p-7">
+      <section className="space-y-4 border-t border-[var(--border-subtle)] pt-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-serif text-xl font-semibold tracking-tight">
+          <h2 className="font-serif text-lg font-semibold tracking-tight">
             How UK Delay Repay Works
           </h2>
           <Link
             href="/guides/delay-repay-complete-guide"
-            className="text-xs font-semibold text-[var(--rail-blue)] hover:underline"
+            className="text-xs font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
           >
             Read complete Delay Repay guide →
           </Link>

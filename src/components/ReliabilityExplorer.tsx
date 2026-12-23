@@ -238,7 +238,7 @@ export function ReliabilityExplorer({
         <div>
           <Link
             href={`/train/${encodeURIComponent(r.rid)}`}
-            className="font-mono text-xs font-semibold text-[var(--rail-blue)] hover:underline underline-offset-2"
+            className="font-mono text-xs font-semibold text-[var(--text-primary)] underline-offset-2 hover:underline"
           >
             {formatTimeHm(r.scheduledDeparture)}
           </Link>
@@ -356,9 +356,9 @@ export function ReliabilityExplorer({
               tabIndex={selected ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
-              className={`relative -mb-px shrink-0 whitespace-nowrap border-b-2 py-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] ${
+              className={`relative -mb-px shrink-0 whitespace-nowrap border-b-2 py-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
                 selected
-                  ? "border-[var(--rail-blue)] font-semibold text-[var(--text-primary)]"
+                  ? "border-[var(--train-ink)] font-semibold text-[var(--text-primary)]"
                   : "border-transparent font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -368,182 +368,183 @@ export function ReliabilityExplorer({
         })}
       </div>
 
-      {/* Routes Tab */}
-      <div
-        role="tabpanel"
-        aria-labelledby={`${baseId}-tab-routes`}
-        hidden={activeTab !== "routes"}
-      >
-        <div className="space-y-6">
-          <TableFilterBar
-            searchLabel="Filter routes"
-            searchPlaceholder="Station, CRS, or operator..."
-            searchValue={routeQuery}
-            onSearchChange={setRouteQuery}
-            selectLabel="Operator"
-            selectValue={routeToc}
-            onSelectChange={setRouteToc}
-            selectOptions={operatorOptions}
-            pillGroups={[
-              {
-                label: "Ranking",
-                value: routeSort,
-                onChange: (v) => setRouteSort(v as RouteSortMode),
-                options: [
-                  { id: "delays", label: "Most delayed" },
-                  { id: "cancellations", label: "Cancel rate" },
-                  { id: "punctuality", label: "Punctual" },
-                  { id: "delay_repay", label: "Delay Repay" },
-                  { id: "duration", label: "Longest" },
-                ],
-              },
-            ]}
-            summaryText={
-              routeSort === "duration"
-                ? `${filteredDurations.length} routes`
-                : `${filteredRoutes.length} routes`
-            }
-            hasActiveFilters={Boolean(rq || routeToc !== "ALL")}
-            onReset={() => {
-              setRouteQuery("");
-              setRouteToc("ALL");
-            }}
-          />
-
-          {routeSort === "duration" ? (
-            <JourneyDurationTable
-              caption="Direct UK rail journeys by duration"
-              rows={filteredDurations}
-              initialDirection="descending"
-              emptyMessage="No routes matched this filter."
+      {/* Active Tab Panel Only (keeps DOM lean) */}
+      {activeTab === "routes" ? (
+        <div
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-routes`}
+        >
+          <div className="space-y-6">
+            <TableFilterBar
+              searchLabel="Filter routes"
+              searchPlaceholder="Station, CRS, or operator..."
+              searchValue={routeQuery}
+              onSearchChange={setRouteQuery}
+              selectLabel="Operator"
+              selectValue={routeToc}
+              onSelectChange={setRouteToc}
+              selectOptions={operatorOptions}
+              pillGroups={[
+                {
+                  label: "Ranking",
+                  value: routeSort,
+                  onChange: (v) => setRouteSort(v as RouteSortMode),
+                  options: [
+                    { id: "delays", label: "Most delayed" },
+                    { id: "cancellations", label: "Cancel rate" },
+                    { id: "punctuality", label: "Punctual" },
+                    { id: "delay_repay", label: "Delay Repay" },
+                    { id: "duration", label: "Longest" },
+                  ],
+                },
+              ]}
+              summaryText={
+                routeSort === "duration"
+                  ? `${filteredDurations.length} routes`
+                  : `${filteredRoutes.length} routes`
+              }
+              hasActiveFilters={Boolean(rq || routeToc !== "ALL")}
+              onReset={() => {
+                setRouteQuery("");
+                setRouteToc("ALL");
+              }}
             />
-          ) : (
-            <RouteLeaderboardTable
-              caption="UK rail route performance"
-              rows={filteredRoutes}
-              mode={routeSort}
-              emptyMessage="No routes matched this filter."
+
+            {routeSort === "duration" ? (
+              <JourneyDurationTable
+                caption="Direct UK rail journeys by duration"
+                rows={filteredDurations}
+                initialDirection="descending"
+                emptyMessage="No routes matched this filter."
+              />
+            ) : (
+              <RouteLeaderboardTable
+                caption="UK rail route performance"
+                rows={filteredRoutes}
+                mode={routeSort}
+                emptyMessage="No routes matched this filter."
+              />
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {activeTab === "operators" ? (
+        <div
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-operators`}
+        >
+          <div className="space-y-6">
+            <TableFilterBar
+              searchLabel="Filter operators"
+              searchPlaceholder="Operator name or TOC code..."
+              searchValue={opQuery}
+              onSearchChange={setOpQuery}
+              pillGroups={[
+                {
+                  label: "PPM threshold",
+                  value: opSector,
+                  onChange: (v) => setOpSector(v as typeof opSector),
+                  options: [
+                    { id: "all", label: "All" },
+                    { id: "10", label: "Long-distance (<10m)" },
+                    { id: "5", label: "Regional & LSE (<5m)" },
+                  ],
+                },
+              ]}
+              summaryText={`${filteredOperators.length} operators`}
+              hasActiveFilters={Boolean(oq || opSector !== "all")}
+              onReset={() => {
+                setOpQuery("");
+                setOpSector("all");
+              }}
             />
-          )}
-        </div>
-      </div>
 
-      {/* Operators Tab */}
-      <div
-        role="tabpanel"
-        aria-labelledby={`${baseId}-tab-operators`}
-        hidden={activeTab !== "operators"}
-      >
-        <div className="space-y-6">
-          <TableFilterBar
-            searchLabel="Filter operators"
-            searchPlaceholder="Operator name or TOC code..."
-            searchValue={opQuery}
-            onSearchChange={setOpQuery}
-            pillGroups={[
-              {
-                label: "PPM threshold",
-                value: opSector,
-                onChange: (v) => setOpSector(v as typeof opSector),
-                options: [
-                  { id: "all", label: "All" },
-                  { id: "10", label: "Long-distance (<10m)" },
-                  { id: "5", label: "Regional & LSE (<5m)" },
-                ],
-              },
-            ]}
-            summaryText={`${filteredOperators.length} operators`}
-            hasActiveFilters={Boolean(oq || opSector !== "all")}
-            onReset={() => {
-              setOpQuery("");
-              setOpSector("all");
-            }}
-          />
-
-          <OperatorLeaderboardTable
-            caption="UK train operating companies by PPM punctuality"
-            rows={filteredOperators}
-            initialSortKey="ppm"
-            emptyMessage="No operators matched this filter."
-          />
-        </div>
-      </div>
-
-      {/* Stations Tab */}
-      <div
-        role="tabpanel"
-        aria-labelledby={`${baseId}-tab-stations`}
-        hidden={activeTab !== "stations"}
-      >
-        <div className="space-y-6">
-          <StationQuickJumpForm
-            variant="compact"
-            initialQuery={stationQuery}
-            popularStations={popularStations}
-            heading="Open any station board"
-            subtitle=""
-          />
-
-          <TableFilterBar
-            searchLabel="Filter busiest stations"
-            searchPlaceholder="Station name or CRS..."
-            searchValue={stationQuery}
-            onSearchChange={setStationQuery}
-            summaryText={`${filteredStations.length} stations`}
-            hasActiveFilters={Boolean(sq)}
-            onReset={() => setStationQuery("")}
-          />
-
-          <StationFrequencyTable
-            caption="UK railway stations ranked by daily calling trains"
-            rows={filteredStations}
-            emptyMessage="No stations matched this filter."
-          />
-        </div>
-      </div>
-
-      {/* Disruptions Tab */}
-      <div
-        role="tabpanel"
-        aria-labelledby={`${baseId}-tab-disruptions`}
-        hidden={activeTab !== "disruptions"}
-      >
-        <div className="space-y-8">
-          <TableFilterBar
-            searchLabel="Filter disrupted or short-formed services"
-            searchPlaceholder="Station, headcode, operator, or cause..."
-            searchValue={disruptionQuery}
-            onSearchChange={setDisruptionQuery}
-            summaryText={`${filteredDisruptions.length} delayed · ${filteredShortFormed.length} short-formed`}
-            hasActiveFilters={Boolean(dq)}
-            onReset={() => setDisruptionQuery("")}
-          />
-
-          <section className="space-y-4">
-            <h2 className="font-serif text-xl font-semibold tracking-tight">
-              Short-Formed Services
-            </h2>
-            <SortableTable
-              caption="Services running with fewer carriages than their 30-day UID median"
-              rows={filteredShortFormed}
-              columns={shortColumns}
-              rowKey={(r) => r.rid}
-              emptyMessage="No short-formed services matched this filter."
+            <OperatorLeaderboardTable
+              caption="UK train operating companies by PPM punctuality"
+              rows={filteredOperators}
+              initialSortKey="ppm"
+              emptyMessage="No operators matched this filter."
             />
-          </section>
-
-          <section className="space-y-4">
-            <h2 className="font-serif text-xl font-semibold tracking-tight">
-              Severe Delays &amp; Cancellations
-            </h2>
-            <DelayedServicesTable
-              caption="Recent services delayed 15+ minutes or cancelled"
-              rows={filteredDisruptions}
-              emptyMessage="No delayed services matched this filter."
-            />
-          </section>
+          </div>
         </div>
-      </div>
+      ) : null}
+
+      {activeTab === "stations" ? (
+        <div
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-stations`}
+        >
+          <div className="space-y-6">
+            <StationQuickJumpForm
+              variant="compact"
+              initialQuery={stationQuery}
+              popularStations={popularStations}
+              heading="Open any station board"
+              subtitle=""
+            />
+
+            <TableFilterBar
+              searchLabel="Filter busiest stations"
+              searchPlaceholder="Station name or CRS..."
+              searchValue={stationQuery}
+              onSearchChange={setStationQuery}
+              summaryText={`${filteredStations.length} stations`}
+              hasActiveFilters={Boolean(sq)}
+              onReset={() => setStationQuery("")}
+            />
+
+            <StationFrequencyTable
+              caption="UK railway stations ranked by daily calling trains"
+              rows={filteredStations}
+              emptyMessage="No stations matched this filter."
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {activeTab === "disruptions" ? (
+        <div
+          role="tabpanel"
+          aria-labelledby={`${baseId}-tab-disruptions`}
+        >
+          <div className="space-y-8">
+            <TableFilterBar
+              searchLabel="Filter disrupted or short-formed services"
+              searchPlaceholder="Station, headcode, operator, or cause..."
+              searchValue={disruptionQuery}
+              onSearchChange={setDisruptionQuery}
+              summaryText={`${filteredDisruptions.length} delayed · ${filteredShortFormed.length} short-formed`}
+              hasActiveFilters={Boolean(dq)}
+              onReset={() => setDisruptionQuery("")}
+            />
+
+            <section className="space-y-4">
+              <h2 className="font-serif text-lg font-semibold tracking-tight">
+                Short-Formed Services
+              </h2>
+              <SortableTable
+                caption="Services running with fewer carriages than their 30-day UID median"
+                rows={filteredShortFormed}
+                columns={shortColumns}
+                rowKey={(r) => r.rid}
+                emptyMessage="No short-formed services matched this filter."
+              />
+            </section>
+
+            <section className="space-y-4">
+              <h2 className="font-serif text-lg font-semibold tracking-tight">
+                Severe Delays &amp; Cancellations
+              </h2>
+              <DelayedServicesTable
+                caption="Recent services delayed 15+ minutes or cancelled"
+                rows={filteredDisruptions}
+                emptyMessage="No delayed services matched this filter."
+              />
+            </section>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

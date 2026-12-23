@@ -72,22 +72,22 @@ export default async function TrainClassPage({
   const editorialParagraphs = buildTrainClassEditorial(profile, window);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 sm:space-y-10 sm:px-6 sm:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
+    <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             {uniqueOperators.map((op) => (
               <Link
                 key={op.code}
                 href={`/operator/${op.code}`}
-                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--rail-blue)]"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
               >
                 <OperatorLogo tocCode={op.code} size="xs" priority />
                 <span>{op.shortName}</span>
               </Link>
             ))}
           </div>
-          <h1 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
             {trainClass}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
@@ -104,18 +104,18 @@ export default async function TrainClassPage({
       </div>
 
       {window === "24h" ? (
-        <p className="rounded-[3px] border border-[var(--signal-amber)]/35 border-l-4 border-l-[var(--signal-amber)] bg-[var(--signal-amber-tint)] px-4 py-2.5 text-xs text-[var(--text-muted)]">
+        <p className="border-b border-[var(--border-subtle)] pb-4 text-xs text-[var(--text-muted)]">
           24h snapshot uses small single-day samples; compare against{" "}
           <Link
             href={`/train-class/${profile.slug}?window=7d`}
-            className="font-semibold text-[var(--rail-blue)] hover:underline"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
           >
             7d
           </Link>{" "}
           or{" "}
           <Link
             href={`/train-class/${profile.slug}?window=30d`}
-            className="font-semibold text-[var(--rail-blue)] hover:underline"
+            className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-75"
           >
             30d
           </Link>{" "}
@@ -169,7 +169,7 @@ export default async function TrainClassPage({
         />
       </section>
 
-      <section className="space-y-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
+      <section className="space-y-3 border-t border-[var(--border-subtle)] pt-6">
         <h2 className="font-serif text-lg font-semibold">
           {trainClass} Performance &amp; Fleet Overview
         </h2>
