@@ -1,8 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
-import { Pin } from "lucide-react";
+import { ChevronDown, Pin } from "lucide-react";
 import { addCalendarDays } from "@/lib/rail/operators";
 import type {
   CorridorLiveTripsResult,
@@ -20,6 +27,8 @@ import {
 } from "@/lib/saved-rail";
 import {
   buildCorridorTimeBars,
+  formatCorridorDayPrefix,
+  mergeCorridorTrips,
   mergeSelectedBarIfMissing,
   selectVisibleBlockTrips,
   type CorridorTimeBar,
@@ -103,6 +112,8 @@ export function CorridorLivePicker({
   const containerRef = useRef<HTMLDivElement>(null);
   const reqSeqRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const laterFetchAbortRef = useRef<AbortController | null>(null);
+  const earlierListId = useId();
   const [corridor, setCorridor] =
     useState<CorridorLiveTripsResult>(initialCorridor);
   const [loading, setLoading] = useState(false);
@@ -114,6 +125,17 @@ export function CorridorLivePicker({
   } | null>(null);
   const [scrollResetSeq, setScrollResetSeq] = useState(0);
   const [visibleCount, setVisibleCount] = useState(12);
+  const [showEarlier, setShowEarlier] = useState(false);
+  const [extraLaterTrips, setExtraLaterTrips] = useState<LiveTripSnapshot[]>(
+    [],
+  );
+  const [laterCursor, setLaterCursor] = useState<{
+    date: string;
+    hm: string;
+    iso?: string;
+  } | null>(null);
+  const [loadingLater, setLoadingLater] = useState(false);
+  const [laterEmptyNote, setLaterEmptyNote] = useState<string | null>(null);
   const [mountTimeMs] = useState(() => Date.now());
   const [fetchedPinnedBundle, setFetchedPinnedBundle] = useState<{
     key: string;
@@ -125,6 +147,8 @@ export function CorridorLivePicker({
     return () => {
       fetchAbortRef.current?.abort();
       fetchAbortRef.current = null;
+      laterFetchAbortRef.current?.abort();
+      laterFetchAbortRef.current = null;
     };
   }, []);
 
@@ -173,6 +197,44 @@ export function CorridorLivePicker({
 
   const isViewingToday = activeCorridor.date === activeCorridor.todayUk;
 
+  const activeWindowStartMs = useMemo(() => {
+    if (!activeCorridor.windowStartIso) return null;
+    const parsed = Date.parse(activeCorridor.windowStartIso);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [activeCorridor.windowStartIso]);
+
+  const mergedTrips = useMemo(
+    () =>
+      mergeCorridorTrips(
+        activeCorridor.trips,
+        extraLaterTrips,
+        activeWindowStartMs,
+      ),
+    [activeCorridor.trips, activeWindowStartMs, extraLaterTrips],
+  );
+
+  const useLaterCursor = useMemo(() => {
+    if (!laterCursor) return false;
+    if (!activeCorridor.windowEndIso) return true;
+    if (!laterCursor.iso) return false;
+    const baseEndMs = Date.parse(activeCorridor.windowEndIso);
+    const cursorEndMs = Date.parse(laterCursor.iso);
+    return (
+      Number.isFinite(cursorEndMs) &&
+      (!Number.isFinite(baseEndMs) || cursorEndMs > baseEndMs)
+    );
+  }, [activeCorridor.windowEndIso, laterCursor]);
+
+  const effectiveWindowEndDate = useLaterCursor
+    ? laterCursor!.date
+    : activeCorridor.windowEndDate;
+  const effectiveWindowEndHm = useLaterCursor
+    ? laterCursor!.hm
+    : activeCorridor.windowEndHm;
+  const effectiveWindowEndIso = useLaterCursor
+    ? (laterCursor!.iso ?? activeCorridor.windowEndIso)
+    : activeCorridor.windowEndIso;
+
   const routePinnedSpecs = useMemo<SavedTripSpec[]>(() => {
     if (store.mounted) {
       return filterTripsForCorridor(
@@ -207,13 +269,13 @@ export function CorridorLivePicker({
   const inWindowMatches = useMemo(() => {
     const matched = new Map<string, LiveTripSnapshot>();
     for (const spec of routePinnedSpecs) {
-      const hit = matchTripInList(spec, activeCorridor.trips);
+      const hit = matchTripInList(spec, mergedTrips);
       if (hit) {
         matched.set(savedTripKey(spec), hit);
       }
     }
     return matched;
-  }, [activeCorridor.trips, routePinnedSpecs]);
+  }, [mergedTrips, routePinnedSpecs]);
 
   const missingSpecs = useMemo(
     () =>
@@ -372,30 +434,44 @@ export function CorridorLivePicker({
   ]);
 
   const regularTrips = useMemo(() => {
-    if (pinnedRouteTrips.length === 0) return activeCorridor.trips;
-    const pinnedKeys = new Set(pinnedRouteTrips.map((t) => t.tripKey));
+    if (pinnedRouteTrips.length === 0) return mergedTrips;
+    const pinnedKeys = new Set(
+      pinnedRouteTrips.map((t) => `${t.serviceDate}|${t.tripKey}`),
+    );
     const pinnedRids = new Set(
       pinnedRouteTrips
         .map((t) => t.rid)
         .filter((r): r is string => Boolean(r)),
     );
     const pinnedUidHm = new Set(
-      pinnedRouteTrips.map((t) => `${t.uid.trim().toUpperCase()}|${t.depTimeHm.trim()}`),
+      pinnedRouteTrips.map(
+        (t) =>
+          `${t.serviceDate}|${t.uid.trim().toUpperCase()}|${t.depTimeHm.trim()}`,
+      ),
     );
-    return activeCorridor.trips.filter(
+    return mergedTrips.filter(
       (t) =>
-        !pinnedKeys.has(t.tripKey) &&
+        !pinnedKeys.has(`${t.serviceDate}|${t.tripKey}`) &&
         !(t.rid && pinnedRids.has(t.rid)) &&
-        !pinnedUidHm.has(`${t.uid.trim().toUpperCase()}|${t.depTimeHm.trim()}`),
+        !pinnedUidHm.has(
+          `${t.serviceDate}|${t.uid.trim().toUpperCase()}|${t.depTimeHm.trim()}`,
+        ),
     );
-  }, [activeCorridor.trips, pinnedRouteTrips]);
+  }, [mergedTrips, pinnedRouteTrips]);
 
   async function handleBlockChange(next: CorridorBlockSelection) {
     const seq = ++reqSeqRef.current;
     fetchAbortRef.current?.abort();
+    laterFetchAbortRef.current?.abort();
+    laterFetchAbortRef.current = null;
     const ac = new AbortController();
     fetchAbortRef.current = ac;
 
+    setExtraLaterTrips([]);
+    setLaterCursor(null);
+    setLoadingLater(false);
+    setLaterEmptyNote(null);
+    setShowEarlier(false);
     setVisibleCount(12);
     setLoading(true);
     try {
@@ -515,8 +591,8 @@ export function CorridorLivePicker({
   }
 
   const rawBars = useMemo(
-    () => buildCorridorTimeBars(activeCorridor.trips),
-    [activeCorridor.trips],
+    () => buildCorridorTimeBars(mergedTrips),
+    [mergedTrips],
   );
   const bars = useMemo(
     () =>
@@ -549,6 +625,12 @@ export function CorridorLivePicker({
           ? serverNow
           : null;
     }
+    if (activeCorridor.targetIso) {
+      const parsedTarget = Date.parse(activeCorridor.targetIso);
+      if (Number.isFinite(parsedTarget)) {
+        return parsedTarget;
+      }
+    }
     if (activeCorridor.windowStartIso && activeCorridor.windowEndIso) {
       const ws = Date.parse(activeCorridor.windowStartIso);
       const we = Date.parse(activeCorridor.windowEndIso);
@@ -560,6 +642,7 @@ export function CorridorLivePicker({
     return Number.isFinite(serverNow) ? serverNow : null;
   }, [
     activeCorridor.nowIso,
+    activeCorridor.targetIso,
     activeCorridor.windowEndIso,
     activeCorridor.windowStartIso,
     isNowMode,
@@ -570,24 +653,132 @@ export function CorridorLivePicker({
     useMemo(
       () =>
         selectVisibleBlockTrips({
-          allTrips: activeCorridor.trips,
+          allTrips: mergedTrips,
           regularTrips,
           selectedBar,
           blockAnchor,
           targetMs,
         }),
-      [activeCorridor.trips, blockAnchor, regularTrips, selectedBar, targetMs],
+      [mergedTrips, blockAnchor, regularTrips, selectedBar, targetMs],
     );
+
+  async function handleLoadLater() {
+    if (
+      loading ||
+      loadingLater ||
+      !effectiveWindowEndDate ||
+      !effectiveWindowEndHm
+    ) {
+      return;
+    }
+    const baseSeq = reqSeqRef.current;
+    const currentPrimaryCount = primaryTrips.length;
+    laterFetchAbortRef.current?.abort();
+    const ac = new AbortController();
+    laterFetchAbortRef.current = ac;
+    setLoadingLater(true);
+    setLaterEmptyNote(null);
+
+    const fetchAfter = async (cursorDate: string, cursorHm: string) => {
+      const sp = new URLSearchParams({
+        from: corridor.from.code,
+        to: corridor.to.code,
+        date: cursorDate,
+        at: cursorHm,
+        mode: "block",
+        anchor: "after",
+      });
+      const res = await fetch(`/api/live/corridor?${sp.toString()}`, {
+        signal: ac.signal,
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as CorridorLiveTripsResult;
+    };
+
+    try {
+      const curMs = effectiveWindowEndIso
+        ? Date.parse(effectiveWindowEndIso)
+        : Number.NaN;
+      let result = await fetchAfter(
+        effectiveWindowEndDate,
+        effectiveWindowEndHm,
+      );
+      if (!result || ac.signal.aborted || baseSeq !== reqSeqRef.current) return;
+
+      if (
+        result.trips.length === 0 &&
+        result.windowEndDate &&
+        result.windowEndHm
+      ) {
+        const nextEndMs = result.windowEndIso
+          ? Date.parse(result.windowEndIso)
+          : Number.NaN;
+        if (
+          Number.isFinite(nextEndMs) &&
+          (!Number.isFinite(curMs) || nextEndMs > curMs)
+        ) {
+          const followUp = await fetchAfter(
+            result.windowEndDate,
+            result.windowEndHm,
+          );
+          if (followUp && !ac.signal.aborted && baseSeq === reqSeqRef.current) {
+            result = followUp;
+          }
+        }
+      }
+
+      if (ac.signal.aborted || baseSeq !== reqSeqRef.current) return;
+
+      const finalEndDate = result.windowEndDate;
+      const finalEndHm = result.windowEndHm;
+      if (finalEndDate && finalEndHm) {
+        setLaterCursor({
+          date: finalEndDate,
+          hm: finalEndHm,
+          iso: result.windowEndIso,
+        });
+      }
+
+      if (result.trips.length > 0) {
+        setExtraLaterTrips((prev) =>
+          mergeCorridorTrips(result.trips, prev, activeWindowStartMs),
+        );
+        setVisibleCount((c) => Math.max(c, currentPrimaryCount + 12));
+        setLaterEmptyNote(null);
+      } else if (finalEndDate && finalEndHm) {
+        setLaterEmptyNote(
+          `No departures found up to ${formatCorridorDayPrefix(finalEndDate, activeCorridor.todayUk)}${finalEndHm}.`,
+        );
+      } else {
+        setLaterEmptyNote("No later departures found.");
+      }
+    } catch {
+      // Ignore aborted/transient network errors
+    } finally {
+      if (laterFetchAbortRef.current === ac) {
+        laterFetchAbortRef.current = null;
+        setLoadingLater(false);
+      }
+    }
+  }
 
   const visiblePrimaryTrips = isBarFiltered
     ? primaryTrips
     : primaryTrips.slice(0, visibleCount);
-  const remainingSlots = Math.max(0, visibleCount - visiblePrimaryTrips.length);
-  const visibleEarlierTrips = isBarFiltered
-    ? []
-    : earlierTrips.slice(0, remainingSlots);
-  const totalRegularCount = primaryTrips.length + earlierTrips.length;
-  const hasMore = !isBarFiltered && totalRegularCount > visibleCount;
+  const hasMorePrimary = !isBarFiltered && primaryTrips.length > visibleCount;
+  const canLoadLater =
+    !isBarFiltered &&
+    !hasMorePrimary &&
+    (visiblePrimaryTrips.length > 0 || earlierTrips.length > 0) &&
+    Boolean(effectiveWindowEndDate && effectiveWindowEndHm);
+  const earlierLabel =
+    earlierTrips.length === 0
+      ? ""
+      : showEarlier
+        ? `Hide earlier (${earlierTrips.length})`
+        : earlierTrips.length === 1
+          ? `Earlier in this block (${earlierTrips[0].depTimeHm})`
+          : `Earlier in this block (${earlierTrips.length} · ${earlierTrips[0].depTimeHm}–${earlierTrips[earlierTrips.length - 1].depTimeHm})`;
   const tomorrowUk = addCalendarDays(activeCorridor.todayUk, 1);
   const corridorSlug = buildCorridorSlug(
     activeCorridor.from.name,
@@ -635,10 +826,10 @@ export function CorridorLivePicker({
           isNowMode={isNowMode}
           windowStartDate={activeCorridor.windowStartDate}
           windowStartHm={activeCorridor.windowStartHm}
-          windowEndDate={activeCorridor.windowEndDate}
-          windowEndHm={activeCorridor.windowEndHm}
+          windowEndDate={effectiveWindowEndDate}
+          windowEndHm={effectiveWindowEndHm}
           windowStartIso={activeCorridor.windowStartIso}
-          windowEndIso={activeCorridor.windowEndIso}
+          windowEndIso={effectiveWindowEndIso}
           bars={bars}
           selectedBarKey={selectedBar?.key ?? null}
           onSelectBar={handleSelectBar}
@@ -713,49 +904,84 @@ export function CorridorLivePicker({
             ))}
           </div>
         </div>
-      ) : visiblePrimaryTrips.length > 0 || visibleEarlierTrips.length > 0 ? (
+      ) : visiblePrimaryTrips.length > 0 ? (
         <div className="space-y-5">
-          {visiblePrimaryTrips.length > 0 ? (
+          {earlierTrips.length > 0 ? (
             <div className="space-y-2">
-              {pinnedRouteTrips.length > 0 ? (
-                <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                  {blockAnchor === "before"
-                    ? "Departures in block"
-                    : "Upcoming departures"}
-                </p>
+              <button
+                type="button"
+                aria-expanded={showEarlier}
+                aria-controls={earlierListId}
+                onClick={() => setShowEarlier((prev) => !prev)}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                <ChevronDown
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                    showEarlier ? "rotate-180" : ""
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{earlierLabel}</span>
+              </button>
+              {showEarlier ? (
+                <div
+                  id={earlierListId}
+                  className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]"
+                >
+                  {earlierTrips.map((trip) => (
+                    <LiveTripCard
+                      key={trip.rid ?? `${trip.serviceDate}|${trip.tripKey}`}
+                      trip={trip}
+                      nowMs={nowMs}
+                      showRouteTitle={false}
+                      showSaveButton
+                    />
+                  ))}
+                </div>
               ) : null}
-              <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                {visiblePrimaryTrips.map((trip) => (
-                  <LiveTripCard
-                    key={trip.rid ?? trip.tripKey}
-                    trip={trip}
-                    nowMs={nowMs}
-                    showRouteTitle={false}
-                    showSaveButton
-                  />
-                ))}
-              </div>
             </div>
           ) : null}
 
-          {visibleEarlierTrips.length > 0 ? (
-            <div className="space-y-2">
+          <div className="space-y-2">
+            {pinnedRouteTrips.length > 0 ||
+            (showEarlier && earlierTrips.length > 0) ? (
               <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                Earlier in this block
+                {blockAnchor === "before"
+                  ? "Departures in block"
+                  : !isNowMode && blockAnchor === "center"
+                    ? `Departures from ${activeCorridor.atTime}`
+                    : "Upcoming departures"}
               </p>
-              <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
-                {visibleEarlierTrips.map((trip) => (
-                  <LiveTripCard
-                    key={trip.rid ?? trip.tripKey}
-                    trip={trip}
-                    nowMs={nowMs}
-                    showRouteTitle={false}
-                    showSaveButton
-                  />
-                ))}
-              </div>
+            ) : null}
+            <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+              {visiblePrimaryTrips.map((trip) => (
+                <LiveTripCard
+                  key={trip.rid ?? `${trip.serviceDate}|${trip.tripKey}`}
+                  trip={trip}
+                  nowMs={nowMs}
+                  showRouteTitle={false}
+                  showSaveButton
+                />
+              ))}
             </div>
-          ) : null}
+          </div>
+        </div>
+      ) : earlierTrips.length > 0 ? (
+        <div className="space-y-2">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+            Earlier in this block
+          </p>
+          <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+            {earlierTrips.map((trip) => (
+              <LiveTripCard
+                key={trip.rid ?? `${trip.serviceDate}|${trip.tripKey}`}
+                trip={trip}
+                nowMs={nowMs}
+                showRouteTitle={false}
+                showSaveButton
+              />
+            ))}
+          </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-6 text-xs text-[var(--text-muted)]">
@@ -783,14 +1009,32 @@ export function CorridorLivePicker({
         </div>
       )}
 
-      {hasMore ? (
+      {hasMorePrimary ? (
         <button
           type="button"
           onClick={() => setVisibleCount((c) => c + 12)}
           className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
         >
-          Show more ({totalRegularCount - visibleCount})
+          Show more ({primaryTrips.length - visibleCount})
         </button>
+      ) : canLoadLater && effectiveWindowEndDate && effectiveWindowEndHm ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <button
+            type="button"
+            disabled={loadingLater || loading}
+            onClick={() => void handleLoadLater()}
+            className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-55"
+          >
+            {loadingLater
+              ? "Loading later departures…"
+              : `Later departures (from ${formatCorridorDayPrefix(effectiveWindowEndDate, activeCorridor.todayUk)}${effectiveWindowEndHm})`}
+          </button>
+          {laterEmptyNote ? (
+            <span className="text-xs text-[var(--text-muted)]">
+              {laterEmptyNote}
+            </span>
+          ) : null}
+        </div>
       ) : null}
 
       {showHistoryLink ? (

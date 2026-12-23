@@ -7,6 +7,7 @@ import {
   computeAnchoredScrollLeft,
   computeTimeSlotTicks,
   findNowSlotRatio,
+  formatCorridorDayPrefix,
   resolveCorridorStep,
   type CorridorBlockAnchor,
   type CorridorTimeBar,
@@ -39,13 +40,6 @@ function getUkNowParts(): { date: string; hm: string } {
     date,
     hm: rawHm.startsWith("24:") ? `00:${rawHm.slice(3)}` : rawHm,
   };
-}
-
-function formatDayPrefix(date: string, todayUk: string): string {
-  if (!date || date === todayUk) return "";
-  const tomorrowUk = addCalendarDays(todayUk, 1);
-  if (date === tomorrowUk) return "Tmrw ";
-  return `${date.slice(5)} `;
 }
 
 export function CorridorTimeBarChart({
@@ -158,6 +152,14 @@ export function CorridorTimeBarChart({
     [slots, nowMs, windowStartMs, windowEndMs],
   );
 
+  const referenceSlotRatio = useMemo(
+    () =>
+      referenceMs != null
+        ? findNowSlotRatio(slots, referenceMs, windowStartMs, windowEndMs)
+        : null,
+    [slots, referenceMs, windowStartMs, windowEndMs],
+  );
+
   const barIndexByKey = useMemo(() => {
     const map = new Map<string, number>();
     bars.forEach((bar, idx) => {
@@ -214,6 +216,11 @@ export function CorridorTimeBarChart({
           const trackWidth = trackRef.current?.offsetWidth ?? scroller.scrollWidth;
           const targetLeft =
             nowSlotRatio * trackWidth - scroller.clientWidth / 2;
+          scroller.scrollLeft = Math.max(0, targetLeft);
+        } else if (referenceSlotRatio != null) {
+          const trackWidth = trackRef.current?.offsetWidth ?? scroller.scrollWidth;
+          const targetLeft =
+            referenceSlotRatio * trackWidth - scroller.clientWidth / 2;
           scroller.scrollLeft = Math.max(0, targetLeft);
         } else {
           const targetLeft = scroller.scrollWidth / 2 - scroller.clientWidth / 2;
@@ -274,22 +281,22 @@ export function CorridorTimeBarChart({
       scrollLeft: scroller.scrollLeft,
       offsets: currentOffsets,
     };
-  }, [barKeysSig, bars, nowSlotRatio, scrollResetSeq, selectedBarKey, windowRangeSig]);
+  }, [barKeysSig, bars, nowSlotRatio, referenceSlotRatio, scrollResetSeq, selectedBarKey, windowRangeSig]);
 
   const topDate = selectedBar ? selectedBar.depDate : selectedDate;
   const topTime = selectedBar ? selectedBar.depTimeHm : selectedTime;
-  const dayPrefix = formatDayPrefix(topDate, todayUk);
+  const dayPrefix = formatCorridorDayPrefix(topDate, todayUk);
   const tomorrowUk = addCalendarDays(todayUk, 1);
 
   const windowRangeText = useMemo(() => {
     if (!windowStartHm || !windowEndHm) return `${selectedTime}`;
     const startPrefix =
       windowStartDate && windowStartDate !== todayUk
-        ? formatDayPrefix(windowStartDate, todayUk)
+        ? formatCorridorDayPrefix(windowStartDate, todayUk)
         : "";
     const endPrefix =
       windowEndDate && windowEndDate !== (windowStartDate ?? todayUk)
-        ? formatDayPrefix(windowEndDate, todayUk)
+        ? formatCorridorDayPrefix(windowEndDate, todayUk)
         : "";
     return `${startPrefix}${windowStartHm}–${endPrefix}${windowEndHm}`;
   }, [selectedTime, todayUk, windowEndDate, windowEndHm, windowStartDate, windowStartHm]);

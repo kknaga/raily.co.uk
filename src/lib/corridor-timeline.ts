@@ -62,6 +62,83 @@ function normalizeHm(hm: string): string {
   return hm.startsWith("24:") ? `00:${hm.slice(3)}` : hm;
 }
 
+export function formatCorridorDayPrefix(date: string, todayUk: string): string {
+  if (!date || date === todayUk) return "";
+  const tomorrowUk = addCalendarDays(todayUk, 1);
+  if (date === tomorrowUk) return "Tmrw ";
+  return `${date.slice(5)} `;
+}
+
+function getTripDepMs(trip: LiveTripSnapshot): number {
+  const iso = trip.scheduledDeparture ?? trip.actualDeparture;
+  return iso ? Date.parse(iso) : Number.NaN;
+}
+
+/**
+ * Merges extra departure snapshots (e.g. from loading later blocks) onto `baseTrips`,
+ * keeping `baseTrips` entries on conflicts, preserving cross-midnight services with the
+ * same UID/time on different dates, dropping aged-out extra trips before `minDepMs`, and
+ * sorting strictly chronologically.
+ */
+export function mergeCorridorTrips(
+  baseTrips: ReadonlyArray<LiveTripSnapshot>,
+  extraTrips: ReadonlyArray<LiveTripSnapshot>,
+  minDepMs?: number | null,
+): LiveTripSnapshot[] {
+  if (extraTrips.length === 0) return [...baseTrips];
+
+  const seenRids = new Set<string>();
+  const seenKeys = new Set<string>();
+  const seenUidHms = new Set<string>();
+  const merged: LiveTripSnapshot[] = [];
+
+  const record = (trip: LiveTripSnapshot) => {
+    const rid = trip.rid?.trim();
+    const key = `${trip.serviceDate}|${trip.tripKey}`;
+    const uidHm = `${trip.serviceDate}|${trip.uid.trim().toUpperCase()}|${trip.depTimeHm.trim()}`;
+    if (rid) seenRids.add(rid);
+    seenKeys.add(key);
+    seenUidHms.add(uidHm);
+    merged.push(trip);
+  };
+
+  for (const trip of baseTrips) {
+    record(trip);
+  }
+
+  const enforceMin = minDepMs != null && Number.isFinite(minDepMs);
+  for (const trip of extraTrips) {
+    const depMs = getTripDepMs(trip);
+    if (enforceMin && Number.isFinite(depMs) && depMs < minDepMs!) {
+      continue;
+    }
+    const rid = trip.rid?.trim();
+    const key = `${trip.serviceDate}|${trip.tripKey}`;
+    const uidHm = `${trip.serviceDate}|${trip.uid.trim().toUpperCase()}|${trip.depTimeHm.trim()}`;
+    if (
+      (rid && seenRids.has(rid)) ||
+      seenKeys.has(key) ||
+      seenUidHms.has(uidHm)
+    ) {
+      continue;
+    }
+    record(trip);
+  }
+
+  return merged.sort((a, b) => {
+    const aMs = getTripDepMs(a);
+    const bMs = getTripDepMs(b);
+    const aOk = Number.isFinite(aMs);
+    const bOk = Number.isFinite(bMs);
+    if (aOk && bOk && aMs !== bMs) return aMs - bMs;
+    if (aOk && !bOk) return -1;
+    if (!aOk && bOk) return 1;
+    const aFallback = `${a.serviceDate}|${a.depTimeHm}|${a.uid}`;
+    const bFallback = `${b.serviceDate}|${b.depTimeHm}|${b.uid}`;
+    return aFallback.localeCompare(bFallback);
+  });
+}
+
 function formatUkDateAndHm(
   iso: string | null | undefined,
   fallbackDate: string,

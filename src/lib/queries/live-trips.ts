@@ -1347,6 +1347,7 @@ export interface CorridorLiveTripsResult {
   todayUk: string;
   atTime: string;
   nowIso: string;
+  targetIso?: string;
   isNowMode: boolean;
   trips: LiveTripSnapshot[];
   hash: string;
@@ -1392,8 +1393,9 @@ export function selectCorridorBlockWindow<
     if (anchor === "after") {
       return [targetMs, targetMs + spanMs];
     }
-    const half = Math.round(spanMs / 2);
-    return [targetMs - half, targetMs + half];
+    const pastMin = Math.round(spanMin * 0.25);
+    const pastMs = pastMin * 60_000;
+    return [targetMs - pastMs, targetMs + (spanMs - pastMs)];
   };
 
   if (items.length === 0) {
@@ -1522,25 +1524,28 @@ export async function getCorridorLiveOnlyTrips({
         durationMin: number;
         resultDate: string;
         resultAtTime: string;
+        targetIso: string;
         isNowMode: boolean;
       }
     | null = null;
 
   if (isBlockMode) {
     const targetMs = targetInstant.getTime();
-    const maxSpanMs = 360 * 60_000;
+    const maxSpanMin = 360;
+    const maxSpanMs = maxSpanMin * 60_000;
+    const centerPastMs = Math.round(maxSpanMin * 0.25) * 60_000;
     const searchStart =
       blockAnchor === "before"
         ? new Date(targetMs - maxSpanMs)
         : blockAnchor === "after"
           ? new Date(targetMs)
-          : new Date(targetMs - Math.round(maxSpanMs / 2));
+          : new Date(targetMs - centerPastMs);
     const searchEnd =
       blockAnchor === "before"
         ? new Date(targetMs)
         : blockAnchor === "after"
           ? new Date(targetMs + maxSpanMs)
-          : new Date(targetMs + Math.round(maxSpanMs / 2));
+          : new Date(targetMs + (maxSpanMs - centerPastMs));
 
     const startDateCandidate = addCalendarDays(formatUkDate(searchStart), -1);
     const endDateCandidate = addCalendarDays(formatUkDate(searchEnd), 1);
@@ -1632,6 +1637,7 @@ export async function getCorridorLiveOnlyTrips({
       durationMin: picked.durationMin,
       resultDate,
       resultAtTime,
+      targetIso: new Date(resultTargetMs).toISOString(),
       isNowMode:
         resultDate === todayUk &&
         Math.abs(resultTargetMs - now.getTime()) < 20 * 60_000,
@@ -1817,6 +1823,7 @@ export async function getCorridorLiveOnlyTrips({
       todayUk,
       atTime: blockMeta.resultAtTime,
       nowIso: now.toISOString(),
+      targetIso: blockMeta.targetIso,
       isNowMode: blockMeta.isNowMode,
       trips,
       hash: computeBatchHash(trips),

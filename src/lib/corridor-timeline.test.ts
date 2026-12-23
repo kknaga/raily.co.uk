@@ -8,7 +8,9 @@ import {
   computeTimeSlotTicks,
   findNowDividerIndex,
   findNowSlotRatio,
+  formatCorridorDayPrefix,
   getTripMaxCapacityPct,
+  mergeCorridorTrips,
   mergeSelectedBarIfMissing,
   resolveCorridorStep,
   selectVisibleBlockTrips,
@@ -820,4 +822,107 @@ test("computeTimeSlotTicks picks clock-aligned intervals and keeps selected slot
       { label: "10:45", isSelected: false },
     ],
   );
+});
+
+test("formatCorridorDayPrefix formats today, tomorrow, and other dates cleanly", () => {
+  assert.equal(formatCorridorDayPrefix("", "2026-12-23"), "");
+  assert.equal(formatCorridorDayPrefix("2026-12-23", "2026-12-23"), "");
+  assert.equal(formatCorridorDayPrefix("2026-12-24", "2026-12-23"), "Tmrw ");
+  assert.equal(formatCorridorDayPrefix("2026-12-25", "2026-12-23"), "12-25 ");
+});
+
+test("mergeCorridorTrips prefers baseTrips, preserves cross-midnight same-UID trips, filters by minDepMs, and sorts chronologically", () => {
+  const baseEarlier = makeTrip({
+    uid: "U1",
+    rid: "R-23-U1",
+    serviceDate: "2026-12-23",
+    depTimeHm: "23:40",
+    scheduledDeparture: "2026-12-23T23:40:00.000Z",
+    status: "live",
+    liveWholeTrainPct: 62,
+  });
+  const baseOverlapFresh = makeTrip({
+    uid: "U2",
+    rid: "R-23-U2",
+    serviceDate: "2026-12-23",
+    depTimeHm: "23:55",
+    scheduledDeparture: "2026-12-23T23:55:00.000Z",
+    status: "live",
+    liveWholeTrainPct: 71,
+  });
+  const extraAgedOut = makeTrip({
+    uid: "U0",
+    rid: "R-23-U0",
+    serviceDate: "2026-12-23",
+    depTimeHm: "22:30",
+    scheduledDeparture: "2026-12-23T22:30:00.000Z",
+  });
+  const extraOverlapStale = makeTrip({
+    uid: "U2",
+    rid: "R-23-U2",
+    serviceDate: "2026-12-23",
+    depTimeHm: "23:55",
+    scheduledDeparture: "2026-12-23T23:55:00.000Z",
+    status: "scheduled",
+    historicalWholeTrainPct: 30,
+  });
+  const extraCrossMidnightSameUid = makeTrip({
+    uid: "U1",
+    rid: "R-24-U1",
+    serviceDate: "2026-12-24",
+    depTimeHm: "23:40",
+    scheduledDeparture: "2026-12-24T23:40:00.000Z",
+    status: "scheduled",
+  });
+  const extraNextDayNoRidSameKey = makeTrip({
+    uid: "U3",
+    rid: null,
+    tripKey: "t:PAD:RDG:00:15:U3",
+    serviceDate: "2026-12-24",
+    depTimeHm: "00:15",
+    scheduledDeparture: "2026-12-24T00:15:00.000Z",
+  });
+  const baseNoRid = makeTrip({
+    uid: "U3",
+    rid: null,
+    tripKey: "t:PAD:RDG:00:15:U3",
+    serviceDate: "2026-12-23",
+    depTimeHm: "00:15",
+    scheduledDeparture: "2026-12-23T00:15:00.000Z",
+  });
+
+  // Empty extraTrips returns shallow copy as-is
+  assert.deepEqual(
+    mergeCorridorTrips([baseOverlapFresh, baseEarlier], []).map((t) => t.uid),
+    ["U2", "U1"],
+  );
+
+  const merged = mergeCorridorTrips(
+    [baseOverlapFresh, baseEarlier, baseNoRid],
+    [
+      extraCrossMidnightSameUid,
+      extraOverlapStale,
+      extraAgedOut,
+      extraNextDayNoRidSameKey,
+    ],
+    Date.parse("2026-12-23T23:00:00.000Z"),
+  );
+
+  assert.deepEqual(
+    merged.map((t) => `${t.serviceDate}|${t.depTimeHm}|${t.uid}`),
+    [
+      "2026-12-23|00:15|U3",
+      "2026-12-23|23:40|U1",
+      "2026-12-23|23:55|U2",
+      "2026-12-24|00:15|U3",
+      "2026-12-24|23:40|U1",
+    ],
+  );
+  // Base live reading wins over stale extra snapshot
+  const overlap = merged.find((t) => t.rid === "R-23-U2");
+  assert.equal(overlap?.liveWholeTrainPct, 71);
+  assert.equal(overlap?.historicalWholeTrainPct, undefined);
+
+  // Aged-out extra trip before minDepMs is excluded
+  assert.equal(merged.some((t) => t.rid === "R-23-U0"), false);
 });

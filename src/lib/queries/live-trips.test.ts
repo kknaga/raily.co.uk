@@ -894,4 +894,30 @@ test("selectCorridorBlockWindow selects adaptive span lengths and preserves gap-
     ids.size,
     stepPrev.selected.length + step0.selected.length + stepNext.selected.length,
   );
+
+  // Center anchor biases 25% past / 75% future across span lengths
+  assert.equal(quietRes.windowStartMs, baseMs - 90 * 60_000);
+  assert.equal(quietRes.windowEndMs, baseMs + 270 * 60_000);
+  assert.equal(medRes.windowStartMs, baseMs - 45 * 60_000);
+  assert.equal(medRes.windowEndMs, baseMs + 135 * 60_000);
+  assert.equal(busyRes.windowStartMs, baseMs - 15 * 60_000);
+  assert.equal(busyRes.windowEndMs, baseMs + 45 * 60_000);
+
+  // 120m center block (1 train / 6 min -> 20 bars) covers -30m to +90m, keeping +84m upcoming departure
+  const commuterItems = makeSeries(-180, 180, 6);
+  const commuterRes = selectCorridorBlockWindow({
+    items: commuterItems,
+    targetMs: baseMs,
+    anchor: "center",
+  });
+  assert.equal(commuterRes.durationMin, 120);
+  assert.equal(commuterRes.windowStartMs, baseMs - 30 * 60_000);
+  assert.equal(commuterRes.windowEndMs, baseMs + 90 * 60_000);
+  assert.ok(
+    commuterRes.selected.some((item) => item.depMs === baseMs + 84 * 60_000),
+  );
+  assert.equal(
+    commuterRes.selected.some((item) => item.depMs === baseMs - 60 * 60_000),
+    false,
+  );
 });
