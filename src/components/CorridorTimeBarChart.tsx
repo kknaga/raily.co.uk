@@ -14,7 +14,7 @@ import {
   type CorridorTimeBar,
 } from "@/lib/corridor-timeline";
 import { addCalendarDays } from "@/lib/rail/operators";
-import { getCapacityTone, getMonochromeCapacityTone } from "./TrainSilhouette";
+import { getCapacityTone, getMutedCapacityStyle } from "./TrainSilhouette";
 
 export interface CorridorBlockSelection {
   date: string;
@@ -60,12 +60,7 @@ function getBlockVisualStyle(pct: number, isLive: boolean) {
       forcedColorAdjust: "none" as const,
     };
   }
-  const mono = getMonochromeCapacityTone(pct);
-  return {
-    backgroundColor: mono.bgVar,
-    ...(mono.borderVar ? { border: `1px solid ${mono.borderVar}` } : {}),
-    forcedColorAdjust: "none" as const,
-  };
+  return getMutedCapacityStyle(pct, 3);
 }
 
 export function CorridorTimeBarChart({

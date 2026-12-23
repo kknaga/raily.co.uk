@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { HelpCircle } from "lucide-react";
+import { getMutedCapacityStyle } from "./TrainSilhouette";
 
 /**
  * Compact help popover explaining live indicators, capacity bands, and train direction.
@@ -58,34 +59,37 @@ export function CrowdingLegendPopover() {
                 <strong className="font-medium text-[var(--live-ink)]">
                   Live
                 </strong>{" "}
-                — real-time carriage or whole-train sensors and live train
-                location, updated automatically while you watch.
+                — solid colour bars show real-time carriage or whole-train
+                sensors and live train location, updated automatically while you
+                watch.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span
-                className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--text-muted)]"
+                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
+                style={getMutedCapacityStyle(40, 2)}
                 aria-hidden="true"
               />
               <span>
                 <strong className="font-medium text-[var(--text-primary)]">
                   Historical
                 </strong>{" "}
-                — muted gray bars show typical crowding for this day and time of
-                year.
+                — muted striped bars show typical crowding for this day and time
+                of year.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span
-                className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--text-muted)]"
+                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
+                style={getMutedCapacityStyle(60, 2)}
                 aria-hidden="true"
               />
               <span>
                 <strong className="font-medium text-[var(--text-primary)]">
                   Completed
                 </strong>{" "}
-                — muted gray bars show the maximum capacity reached during the
-                journey.
+                — muted striped bars show the maximum capacity reached during
+                the journey.
               </span>
             </li>
             <li className="flex items-start gap-2">

@@ -45,36 +45,45 @@ export function getCapacityTone(pct: number): {
   };
 }
 
-export function getMonochromeCapacityTone(pct: number): {
-  bgVar: string;
-  borderVar: string | null;
+export function getMutedCapacityTone(pct: number): {
+  aVar: string;
+  bVar: string;
   label: string;
 } {
   if (pct < 50) {
     return {
-      bgVar: "var(--crowd-mono-quiet)",
-      borderVar: "var(--crowd-mono-quiet-border)",
+      aVar: "var(--crowd-muted-quiet-a)",
+      bVar: "var(--crowd-muted-quiet-b)",
       label: "Seats free",
     };
   }
   if (pct < 75) {
     return {
-      bgVar: "var(--crowd-mono-moderate)",
-      borderVar: null,
+      aVar: "var(--crowd-muted-moderate-a)",
+      bVar: "var(--crowd-muted-moderate-b)",
       label: "Moderate",
     };
   }
   if (pct < 90) {
     return {
-      bgVar: "var(--crowd-mono-busy)",
-      borderVar: null,
+      aVar: "var(--crowd-muted-busy-a)",
+      bVar: "var(--crowd-muted-busy-b)",
       label: "Busy",
     };
   }
   return {
-    bgVar: "var(--crowd-mono-very-busy)",
-    borderVar: null,
+    aVar: "var(--crowd-muted-very-busy-a)",
+    bVar: "var(--crowd-muted-very-busy-b)",
     label: "Very crowded",
+  };
+}
+
+export function getMutedCapacityStyle(pct: number, stripePx = 4) {
+  const tone = getMutedCapacityTone(pct);
+  return {
+    backgroundColor: tone.aVar,
+    backgroundImage: `repeating-linear-gradient(-45deg, ${tone.aVar} 0 ${stripePx}px, ${tone.bVar} ${stripePx}px ${stripePx * 2}px)`,
+    forcedColorAdjust: "none" as const,
   };
 }
 
@@ -178,11 +187,9 @@ export function TrainSilhouette({
   const isWide = !isXs && coaches.length > 10;
 
   const fillBgClass =
-    palette === "muted"
-      ? "bg-[var(--train-muted-fill)] forced-colors:bg-[GrayText]"
-      : palette === "monochrome"
-        ? "bg-[var(--train-fill)] forced-colors:bg-[Highlight]"
-        : "";
+    palette === "monochrome"
+      ? "bg-[var(--train-fill)] forced-colors:bg-[Highlight]"
+      : "";
 
   const defaultTopLabel =
     topLabel ??
@@ -289,8 +296,13 @@ export function TrainSilhouette({
                 height:
                   clamped === 0 ? "0%" : `${Math.max(minFillPct, clamped)}%`,
                 ...(palette === "capacity"
-                  ? { backgroundColor: tone.barVar }
-                  : {}),
+                  ? {
+                      backgroundColor: tone.barVar,
+                      forcedColorAdjust: "none" as const,
+                    }
+                  : palette === "muted"
+                    ? getMutedCapacityStyle(clamped, 4)
+                    : {}),
               }}
             />
             {palette !== "muted" &&
@@ -451,8 +463,8 @@ export function TrainSilhouette({
               ? `Coach ${c.coachNumber}: no reading${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
               : palette === "capacity" && tone
                 ? `Coach ${c.coachNumber}: ${clamped}% (${tone.label})${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
-                : palette === "muted"
-                  ? `Coach ${c.coachNumber}: ${clamped}%${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
+                : palette === "muted" && tone
+                  ? `Coach ${c.coachNumber}: ${clamped}% (${tone.label})${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
                   : `Coach ${c.coachNumber}: ${c.loadingPct}%${
                       isTypical
                         ? " usual"
@@ -481,8 +493,13 @@ export function TrainSilhouette({
                             ? "0%"
                             : `${Math.max(minFillPct, clamped)}%`,
                         ...(palette === "capacity" && tone
-                          ? { backgroundColor: tone.barVar }
-                          : {}),
+                          ? {
+                              backgroundColor: tone.barVar,
+                              forcedColorAdjust: "none" as const,
+                            }
+                          : palette === "muted"
+                            ? getMutedCapacityStyle(clamped, 4)
+                            : {}),
                       }}
                     />
                   ) : null}
