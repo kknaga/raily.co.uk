@@ -259,7 +259,7 @@ export default function AboutPage() {
             <dd>
               Displayed verbatim when operators supply live carriage loading
               figures (such as Elizabeth line, Thameslink, Southern, Great
-              Northern, Gatwick Express, GWR, SWR, Southeastern, WMR/LNR,
+              Northern, Gatwick Express, GWR, Southeastern, WMR/LNR,
               Chiltern Railways, and London Overground).
               Historic typical-loading averages are ignored, and operators that
               do not publish live loading data are never estimated.

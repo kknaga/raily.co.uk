@@ -10,10 +10,10 @@ import { crowdingStopRollups } from "@/db/schema";
 import { addCalendarDays, canonicalizeTocCode } from "@/lib/rail/operators";
 import { resolveStation, resolveStationFromQuery } from "@/lib/rail/stations";
 
-type SourceKind = "nt" | "se-ga" | "xc" | "gtr";
+type SourceKind = "nt" | "se-ga" | "xc" | "gtr" | "sw";
 
 const BLOCKED_FILE_RE =
-  /(SWR Passenger Loadings|TFCP|Train Formation and Capacity|formation_and_loading_data|PPTimetable|CIF_ALL)/i;
+  /(TFCP|Train Formation and Capacity|formation_and_loading_data|PPTimetable|CIF_ALL)/i;
 
 const DOW_MAP: Record<string, number> = {
   mon: 0,
@@ -329,7 +329,7 @@ async function loadRouteAndStopLookups(): Promise<RouteAndStopLookups> {
       SELECT sr.toc_code, sr.origin_tiploc, sr.dest_tiploc, sr.route_id, COUNT(*)::int AS cnt
       FROM service_runs sr
       WHERE sr.route_id IS NOT NULL
-        AND sr.toc_code IN ('NT', 'SE', 'LE', 'XC', 'TL', 'SN', 'GN', 'GX')
+        AND sr.toc_code IN ('NT', 'SE', 'LE', 'XC', 'TL', 'SN', 'GN', 'GX', 'SW')
       GROUP BY sr.toc_code, sr.origin_tiploc, sr.dest_tiploc, sr.route_id
       ORDER BY cnt DESC
     `),
@@ -338,7 +338,7 @@ async function loadRouteAndStopLookups(): Promise<RouteAndStopLookups> {
       FROM service_runs sr
       WHERE sr.route_id IS NOT NULL
         AND sr.headcode IS NOT NULL
-        AND sr.toc_code IN ('NT', 'SE', 'LE', 'XC', 'TL', 'SN', 'GN', 'GX')
+        AND sr.toc_code IN ('NT', 'SE', 'LE', 'XC', 'TL', 'SN', 'GN', 'GX', 'SW')
       GROUP BY sr.toc_code, UPPER(sr.headcode), sr.route_id
       ORDER BY cnt DESC
     `),
@@ -998,6 +998,137 @@ async function ingestGtr(files: File[], lookups: RouteAndStopLookups) {
   );
 }
 
+async function runPythonSwrParser(
+  xlsxPath: string,
+  lookups: RouteAndStopLookups,
+  rollups: Map<string, RollupAccum>,
+): Promise<{ fileMinYm: string | null; parsedRows: number; matchedRows: number }> {
+  const scriptPath = path.join(process.cwd(), "scripts", "parse-swr-xlsx.py");
+  const child = spawn("python3", [scriptPath, xlsxPath], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  child.stderr.on("data", (chunk: Buffer) => {
+    process.stderr.write(chunk);
+  });
+
+  let fileMinYm: string | null = null;
+  let parsedRows = 0;
+  let matchedRows = 0;
+
+  const rl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+  for await (const line of rl) {
+    if (!line) continue;
+    const parts = line.split("\t");
+    if (parts.length < 12) continue;
+    parsedRows++;
+
+    const ym = parts[0];
+    const dow = Number(parts[1]);
+    const slot30m = Number(parts[2]);
+    const toc = parts[3];
+    const origTpl = parts[4];
+    const destTpl = parts[5];
+    const locTpl = parts[6];
+    const cars = Number(parts[7]);
+    const samples = Number(parts[8]);
+    const sumPct = Number(parts[9]);
+    const highCnt = Number(parts[10]);
+    const veryHighCnt = Number(parts[11]);
+    const hc = parts[12] ? parts[12].trim().toUpperCase() : null;
+
+    if (!fileMinYm || ym < fileMinYm) fileMinYm = ym;
+
+    const origCrs = resolveStation(origTpl).crs;
+    const destCrs = resolveStation(destTpl).crs;
+    const routeId = resolveRouteId(
+      lookups,
+      toc,
+      origTpl,
+      destTpl,
+      origCrs,
+      destCrs,
+      hc,
+    );
+    if (!routeId) continue;
+
+    const tiploc = resolveStopTiploc(lookups, locTpl, null, routeId);
+    if (!tiploc) continue;
+    matchedRows++;
+
+    const key = `${ym}|${dow}|${slot30m}|${routeId}|${tiploc}|${toc}|${cars}`;
+    let b = rollups.get(key);
+    if (!b) {
+      b = {
+        yearMonth: ym,
+        dow,
+        slot30m,
+        routeId,
+        tiploc,
+        tocCode: toc,
+        coachCount: cars,
+        sampleCount: 0,
+        sumPct: 0,
+        highCount: 0,
+        veryHighCount: 0,
+      };
+      rollups.set(key, b);
+    }
+    b.sampleCount += samples;
+    b.sumPct += sumPct;
+    b.highCount += highCnt;
+    b.veryHighCount += veryHighCnt;
+  }
+
+  const exitCode = await new Promise<number>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code) => resolve(code ?? 1));
+  });
+  if (exitCode !== 0) {
+    throw new Error(`parse-swr-xlsx.py exited with code ${exitCode} on ${xlsxPath}`);
+  }
+
+  return { fileMinYm, parsedRows, matchedRows };
+}
+
+async function ingestSwr(files: File[], lookups: RouteAndStopLookups) {
+  const rollups = new Map<string, RollupAccum>();
+  const tmpPath = "/tmp/rdm-swr-current.xlsx";
+  let totalBucketsIn = 0;
+  let totalMatched = 0;
+  let totalUpserted = 0;
+
+  for (const file of files) {
+    if (BLOCKED_FILE_RE.test(file.name)) continue;
+    try {
+      await file.download({ destination: tmpPath });
+      const { fileMinYm, parsedRows, matchedRows } = await runPythonSwrParser(
+        tmpPath,
+        lookups,
+        rollups,
+      );
+      totalBucketsIn += parsedRows;
+      totalMatched += matchedRows;
+      const flushed = await flushCompletedMonths(rollups, fileMinYm);
+      totalUpserted += flushed;
+      const pct = parsedRows > 0 ? ((matchedRows / parsedRows) * 100).toFixed(1) : "0.0";
+      console.log(
+        `[swr] ${file.name}: preAgg=${parsedRows.toLocaleString()}, matched=${matchedRows.toLocaleString()} (${pct}%), flushed=${flushed.toLocaleString()}, pending=${rollups.size.toLocaleString()}`,
+      );
+    } finally {
+      fs.rmSync(tmpPath, { force: true });
+    }
+  }
+
+  const remaining = await flushCompletedMonths(rollups, null);
+  totalUpserted += remaining;
+  const overallPct =
+    totalBucketsIn > 0 ? ((totalMatched / totalBucketsIn) * 100).toFixed(1) : "0.0";
+  console.log(
+    `[swr] Complete: files=${files.length}, preAggBuckets=${totalBucketsIn.toLocaleString()}, matched=${totalMatched.toLocaleString()} (${overallPct}%), upserted=${totalUpserted.toLocaleString()}`,
+  );
+}
+
 async function main() {
   const bucketName = process.env.GCS_TIMETABLE_BUCKET?.trim();
   if (!bucketName) {
@@ -1011,11 +1142,11 @@ async function main() {
 
   const validSources: SourceKind[] =
     srcArg === "all"
-      ? ["nt", "se-ga", "xc", "gtr"]
+      ? ["nt", "se-ga", "xc", "gtr", "sw"]
       : ([srcArg] as SourceKind[]);
   for (const s of validSources) {
-    if (!["nt", "se-ga", "xc", "gtr"].includes(s)) {
-      throw new Error(`Invalid --source=${srcArg}. Expected nt|se-ga|xc|gtr|all`);
+    if (!["nt", "se-ga", "xc", "gtr", "sw"].includes(s)) {
+      throw new Error(`Invalid --source=${srcArg}. Expected nt|se-ga|xc|gtr|sw|all`);
     }
   }
 
@@ -1050,6 +1181,10 @@ async function main() {
       const files = safeSorted(/GTR Passenger Loading.*\.xlsx$/i);
       console.log(`[rdm] Starting GTR (gtr): ${files.length} files`);
       await ingestGtr(files, lookups);
+    } else if (source === "sw") {
+      const files = safeSorted(/SWR Passenger Loadings.*\.xlsx$/i);
+      console.log(`[rdm] Starting South Western Railway (sw): ${files.length} files`);
+      await ingestSwr(files, lookups);
     }
   }
 
