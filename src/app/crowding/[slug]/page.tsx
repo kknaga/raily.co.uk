@@ -24,10 +24,19 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    date?: string;
+    at?: string;
+    sel?: string;
+    window?: string;
+  }>;
 }): Promise<Metadata> {
-  const { slug } = await params;
+  const [{ slug }, { tab, date, at, sel, window: rawWindow }] =
+    await Promise.all([params, searchParams]);
   const resolved = resolveCorridorFromSlug(slug);
   if (!resolved) return { title: "Corridor Crowding Not Found" };
 
@@ -35,10 +44,12 @@ export async function generateMetadata({
   const description = `Live per-carriage crowding, real-time train locations, and upcoming departures from ${resolved.from.name} to ${resolved.to.name}.`;
   const canonicalSlug = buildCorridorSlug(resolved.from.name, resolved.to.name);
   const url = `/crowding/${canonicalSlug}`;
+  const shouldNoindex = Boolean(tab || date || at || sel || rawWindow);
 
   return {
     title,
     description,
+    ...(shouldNoindex ? { robots: { index: false, follow: true } } : {}),
     alternates: { canonical: url },
     ...buildSocialMetadata({ title, description, url }),
   };
@@ -95,14 +106,24 @@ export default async function CorridorCrowdingPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ date?: string; at?: string; sel?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    date?: string;
+    at?: string;
+    sel?: string;
+  }>;
 }) {
-  const [{ slug }, { date, at, sel }] = await Promise.all([
+  const [{ slug }, { tab, date, at, sel }] = await Promise.all([
     params,
     searchParams,
   ]);
   const resolved = resolveCorridorFromSlug(slug);
   if (!resolved) notFound();
+
+  const isReliabilityTab = tab === "reliability";
+  const liveDate = isReliabilityTab ? null : (date ?? null);
+  const liveAt = isReliabilityTab ? null : (at ?? null);
+  const liveSelectAt = !isReliabilityTab && sel === "1" ? (at ?? null) : null;
 
   const fromCode = resolved.from.crs ?? resolved.from.tiploc;
   const toCode = resolved.to.crs ?? resolved.to.tiploc;
@@ -140,15 +161,15 @@ export default async function CorridorCrowdingPage({
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbLd) }}
       />
       <Suspense
-        key={`${corridorSlug}:${date ?? ""}:${at ?? ""}`}
+        key={`${corridorSlug}:${liveDate ?? ""}:${liveAt ?? ""}`}
         fallback={<CorridorLiveBodySkeleton />}
       >
         <CorridorLiveContent
           fromCode={fromCode}
           toCode={toCode}
-          date={date ?? null}
-          at={at ?? null}
-          selectAt={sel === "1" ? (at ?? null) : null}
+          date={liveDate}
+          at={liveAt}
+          selectAt={liveSelectAt}
         />
       </Suspense>
       <AdSlot id="corridor-crowding-mid" placement="mid" />

@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import { formatUkDateShort } from "@/lib/rail/cadence";
 import { addCalendarDays } from "@/lib/rail/operators";
@@ -12,12 +12,18 @@ function buildDateHref(
   basePath: string,
   targetDate: string,
   preservedParams?: Record<string, string | undefined>,
+  liveSearch?: string | null,
 ): string {
-  const sp = new URLSearchParams();
-  if (preservedParams) {
-    for (const [k, v] of Object.entries(preservedParams)) {
-      if (v !== undefined && v !== "") {
-        sp.set(k, v);
+  const sp =
+    liveSearch !== undefined && liveSearch !== null
+      ? new URLSearchParams(liveSearch)
+      : new URLSearchParams();
+  if (liveSearch === undefined || liveSearch === null) {
+    if (preservedParams) {
+      for (const [k, v] of Object.entries(preservedParams)) {
+        if (v !== undefined && v !== "") {
+          sp.set(k, v);
+        }
       }
     }
   }
@@ -32,21 +38,24 @@ function isPlausibleRailDate(value: string): boolean {
   return year >= 2020 && year <= 2099;
 }
 
-export function TimetableDateBar({
-  basePath,
-  selectedDate,
-  todayUk,
-  preservedParams,
-  modeLabel,
-  onSelectDate,
-}: {
+interface TimetableDateBarProps {
   basePath: string;
   selectedDate: string;
   todayUk: string;
   preservedParams?: Record<string, string | undefined>;
   modeLabel?: string;
   onSelectDate?: (nextDate: string) => void;
-}) {
+}
+
+function TimetableDateBarBody({
+  basePath,
+  selectedDate,
+  todayUk,
+  preservedParams,
+  modeLabel,
+  onSelectDate,
+  liveSearch,
+}: TimetableDateBarProps & { liveSearch?: string | null }) {
   const router = useRouter();
   const dateInputId = useId();
   const [dateDraft, setDateDraft] = useState<string | null>(null);
@@ -68,7 +77,7 @@ export function TimetableDateBar({
       onSelectDate(targetDate);
       return;
     }
-    const href = buildDateHref(basePath, targetDate, preservedParams);
+    const href = buildDateHref(basePath, targetDate, preservedParams, liveSearch);
     startNavigationProgress(href);
     router.push(href, { scroll: false });
   }
@@ -91,7 +100,7 @@ export function TimetableDateBar({
             <Link
               rel="nofollow"
               scroll={false}
-              href={buildDateHref(basePath, prevDay, preservedParams)}
+              href={buildDateHref(basePath, prevDay, preservedParams, liveSearch)}
               aria-label={`Previous day (${prevDay})`}
               title={`Previous day (${prevDay})`}
               className="inline-flex min-h-10 w-10 items-center justify-center rounded-l-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8 sm:w-8"
@@ -119,7 +128,7 @@ export function TimetableDateBar({
             <Link
               rel="nofollow"
               scroll={false}
-              href={buildDateHref(basePath, nextDay, preservedParams)}
+              href={buildDateHref(basePath, nextDay, preservedParams, liveSearch)}
               aria-label={`Next day (${nextDay})`}
               title={`Next day (${nextDay})`}
               className="inline-flex min-h-10 w-10 items-center justify-center rounded-r-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)] sm:min-h-8 sm:w-8"
@@ -150,7 +159,7 @@ export function TimetableDateBar({
                 key={p.label}
                 rel="nofollow"
                 scroll={false}
-                href={buildDateHref(basePath, p.date, preservedParams)}
+                href={buildDateHref(basePath, p.date, preservedParams, liveSearch)}
                 aria-current={active ? "page" : undefined}
                 className={cls}
               >
@@ -200,5 +209,21 @@ export function TimetableDateBar({
         </div>
       </div>
     </div>
+  );
+}
+
+function TimetableDateBarWithSearchParams(props: TimetableDateBarProps) {
+  const searchParams = useSearchParams();
+  return <TimetableDateBarBody {...props} liveSearch={searchParams.toString()} />;
+}
+
+export function TimetableDateBar(props: TimetableDateBarProps) {
+  if (props.onSelectDate) {
+    return <TimetableDateBarBody {...props} />;
+  }
+  return (
+    <Suspense fallback={<TimetableDateBarBody {...props} />}>
+      <TimetableDateBarWithSearchParams {...props} />
+    </Suspense>
   );
 }

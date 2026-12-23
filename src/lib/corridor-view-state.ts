@@ -57,11 +57,19 @@ export interface CorridorSnapshotQuery {
   nowMs?: number;
 }
 
+export interface CorridorLatestSnapshotQuery {
+  corridorPair: string;
+  urlDate?: string | null;
+  urlAt?: string | null;
+  nowMs?: number;
+  maxAgeMs?: number;
+}
+
 export interface CorridorSnapshotStore {
   save: (snapshot: CorridorViewSnapshot) => void;
   load: (query: CorridorSnapshotQuery) => CorridorViewSnapshot | null;
   loadLatestForCorridor: (
-    query: Omit<CorridorSnapshotQuery, "key"> & { maxAgeMs?: number },
+    query: CorridorLatestSnapshotQuery,
   ) => CorridorViewSnapshot | null;
   clearMemory: () => void;
 }
@@ -324,8 +332,8 @@ export function createCorridorSnapshotStore(
         isSnapshotFresh(entry, nowMs) &&
         nowMs - entry.savedAtMs <= maxAgeMs &&
         entry.corridorPair === corridorPair &&
-        entry.urlDate === urlDate &&
-        entry.urlAt === urlAt;
+        (urlDate === undefined || entry.urlDate === urlDate) &&
+        (urlAt === undefined || entry.urlAt === urlAt);
 
       let best: CorridorViewSnapshot | null = null;
       for (const entry of memory.values()) {
@@ -415,7 +423,7 @@ export function clearCorridorReturnHandoff(): void {
 }
 
 export function loadLatestCorridorViewSnapshot(
-  query: Omit<CorridorSnapshotQuery, "key"> & { maxAgeMs?: number },
+  query: CorridorLatestSnapshotQuery,
 ): CorridorViewSnapshot | null {
   return defaultCorridorSnapshotStore.loadLatestForCorridor(query);
 }

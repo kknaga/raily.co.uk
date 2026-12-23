@@ -1,13 +1,13 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { CrowdingLegendPopover } from "./CrowdingLegendPopover";
 import { markCorridorReturnHandoff } from "@/lib/corridor-view-state";
-import { parseTimeWindow, type TimeWindow } from "@/lib/queries/leaderboards";
+import type { TimeWindow } from "@/lib/queries/leaderboards";
 import { buildPathWithParams, replaceUrlParams } from "@/lib/url-state";
 import { CorridorReliabilityBodySkeleton } from "./PageSkeletons";
 import { PinButton } from "./PinButton";
@@ -88,6 +88,15 @@ export function CorridorShell({
 
   const [localTab, setLocalTab] = useState<"live" | "reliability">("live");
   const [reliabilityMounted, setReliabilityMounted] = useState(false);
+  const savedLiveQueryRef = useRef<{
+    date: string | null;
+    at: string | null;
+    sel: string | null;
+  } | null>(null);
+  const savedReliabilityQueryRef = useRef<{
+    date: string | null;
+    window: string | null;
+  } | null>(null);
   const [urlState, setUrlState] = useState<CorridorQuerySyncState>({
     tab: null,
     date: null,
@@ -114,14 +123,13 @@ export function CorridorShell({
   const activeLive = !isHistory && localTab === "live";
 
   const parsedInitialWindow = useMemo<TimeWindow | null>(() => {
-    if (!urlState.window) return null;
     if (
       urlState.window === "24h" ||
       urlState.window === "7d" ||
       urlState.window === "30d" ||
       urlState.window === "90d"
     ) {
-      return parseTimeWindow(urlState.window);
+      return urlState.window;
     }
     return null;
   }, [urlState.window]);
@@ -232,8 +240,21 @@ export function CorridorShell({
             <button
               type="button"
               onClick={() => {
+                if (activeReliability && typeof window !== "undefined") {
+                  const sp = new URLSearchParams(window.location.search);
+                  savedReliabilityQueryRef.current = {
+                    date: sp.get("date"),
+                    window: sp.get("window"),
+                  };
+                }
                 setLocalTab("live");
-                replaceUrlParams({ tab: null, window: null });
+                replaceUrlParams({
+                  tab: null,
+                  window: null,
+                  date: savedLiveQueryRef.current?.date ?? null,
+                  at: savedLiveQueryRef.current?.at ?? null,
+                  sel: savedLiveQueryRef.current?.sel ?? null,
+                });
               }}
               aria-current={activeLive ? "true" : undefined}
               className={`cursor-pointer ${tabClass(activeLive)}`}
@@ -266,9 +287,23 @@ export function CorridorShell({
             <button
               type="button"
               onClick={() => {
+                if (activeLive && typeof window !== "undefined") {
+                  const sp = new URLSearchParams(window.location.search);
+                  savedLiveQueryRef.current = {
+                    date: sp.get("date"),
+                    at: sp.get("at"),
+                    sel: sp.get("sel"),
+                  };
+                }
                 setLocalTab("reliability");
                 setReliabilityMounted(true);
-                replaceUrlParams({ tab: "reliability" });
+                replaceUrlParams({
+                  tab: "reliability",
+                  at: null,
+                  sel: null,
+                  date: savedReliabilityQueryRef.current?.date ?? null,
+                  window: savedReliabilityQueryRef.current?.window ?? null,
+                });
               }}
               aria-current={activeReliability ? "true" : undefined}
               className={`cursor-pointer ${tabClass(activeReliability)}`}

@@ -20,16 +20,34 @@ const DELAY_REPAY_TITLE = "Delay Repay Checker & Operator Thresholds";
 const DELAY_REPAY_DESCRIPTION =
   "Check direct UK trains for Delay Repay eligibility, arrival delay minutes, refund percentages, and operator claim portals.";
 
-export const metadata: Metadata = {
-  title: DELAY_REPAY_TITLE,
-  description: DELAY_REPAY_DESCRIPTION,
-  alternates: { canonical: "/delay-repay" },
-  ...buildSocialMetadata({
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    from?: string;
+    to?: string;
+    date?: string;
+    fare?: string;
+    ticket?: string;
+    view?: string;
+  }>;
+}): Promise<Metadata> {
+  const sp = await searchParams;
+  const hasParams = Boolean(
+    sp.from || sp.to || sp.date || sp.fare || sp.ticket || sp.view,
+  );
+  return {
     title: DELAY_REPAY_TITLE,
     description: DELAY_REPAY_DESCRIPTION,
-    url: "/delay-repay",
-  }),
-};
+    ...(hasParams ? { robots: { index: false, follow: true } } : {}),
+    alternates: { canonical: "/delay-repay" },
+    ...buildSocialMetadata({
+      title: DELAY_REPAY_TITLE,
+      description: DELAY_REPAY_DESCRIPTION,
+      url: "/delay-repay",
+    }),
+  };
+}
 
 const DEFAULT_POPULAR_STATIONS: StationOption[] = [
   { code: "PAD", name: "London Paddington", crs: "PAD" },

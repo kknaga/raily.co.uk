@@ -14,7 +14,6 @@ const WINDOWS: Array<{ id: TimeWindow; label: string }> = [
 export function WindowTabsNav({
   basePath,
   current,
-  preservedParams,
 }: {
   basePath: string;
   current: TimeWindow;
@@ -24,14 +23,6 @@ export function WindowTabsNav({
 
   const buildHref = (nextWindow: TimeWindow) => {
     const sp = new URLSearchParams(searchParams.toString());
-    if (preservedParams) {
-      for (const [k, v] of Object.entries(preservedParams)) {
-        if (k === "window") continue;
-        if (!sp.has(k) && v !== undefined && v !== "") {
-          sp.set(k, v);
-        }
-      }
-    }
     sp.set("window", nextWindow);
     return `${basePath}?${sp.toString()}`;
   };

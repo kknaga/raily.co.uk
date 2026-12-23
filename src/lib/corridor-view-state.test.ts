@@ -382,4 +382,31 @@ test("snapshot store loadLatestForCorridor returns newest matching in-session sn
     })?.key,
     "c_2",
   );
+
+  // Omitting urlDate/urlAt restores a custom-time snapshot on sibling-tab return handoff
+  const customTime = makeSnapshot({
+    key: "c_custom",
+    corridorPair: "PAD:RDG",
+    urlDate: "2026-12-24",
+    urlAt: "08:15",
+    savedAtMs: 260_000,
+  });
+  store.save(customTime);
+  assert.equal(
+    store.loadLatestForCorridor({
+      corridorPair: "PAD:RDG",
+      nowMs: 270_000,
+    })?.key,
+    "c_custom",
+  );
+  // Explicitly requesting null urlDate/urlAt still respects exact match
+  assert.equal(
+    store.loadLatestForCorridor({
+      corridorPair: "PAD:RDG",
+      urlDate: null,
+      urlAt: null,
+      nowMs: 270_000,
+    })?.key,
+    "c_2",
+  );
 });

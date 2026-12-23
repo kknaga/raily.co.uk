@@ -271,11 +271,11 @@ export function CorridorLivePicker({
       });
     }
     if (peekCorridorReturnHandoff(corridorPair)) {
-      return loadLatestCorridorViewSnapshot({
-        corridorPair,
-        urlDate,
-        urlAt,
-      });
+      return loadLatestCorridorViewSnapshot(
+        urlDate === null && urlAt === null
+          ? { corridorPair }
+          : { corridorPair, urlDate, urlAt },
+      );
     }
     return null;
   }, [isClient, corridorPair]);
@@ -404,9 +404,29 @@ export function CorridorLivePicker({
     if (restoredSnapshot) {
       historyKeyRef.current = restoredSnapshot.key;
       if (readCurrentHistoryCorridorKey() !== restoredSnapshot.key) {
-        replaceHistoryStatePreservingCustom({
-          [CORRIDOR_HISTORY_KEY_FIELD]: restoredSnapshot.key,
-        });
+        let nextUrl: string | undefined;
+        if (
+          typeof window !== "undefined" &&
+          (restoredSnapshot.urlDate || restoredSnapshot.urlAt)
+        ) {
+          const url = new URL(window.location.href);
+          if (restoredSnapshot.urlDate) {
+            url.searchParams.set("date", restoredSnapshot.urlDate);
+          }
+          if (restoredSnapshot.urlAt) {
+            url.searchParams.set("at", restoredSnapshot.urlAt);
+          }
+          if (restoredSnapshot.view.selectedBarKey) {
+            url.searchParams.set("sel", "1");
+          } else {
+            url.searchParams.delete("sel");
+          }
+          nextUrl = url.pathname + url.search + url.hash;
+        }
+        replaceHistoryStatePreservingCustom(
+          { [CORRIDOR_HISTORY_KEY_FIELD]: restoredSnapshot.key },
+          nextUrl,
+        );
       }
     } else {
       historyKeyRef.current = ensureCurrentHistoryCorridorKey();
