@@ -1763,7 +1763,9 @@ export async function getCorridorLiveOnlyTrips({
   for (const { snapshot, row, boardTiploc } of builtEntries) {
     if (
       !boardTiploc ||
-      (snapshot.status !== "scheduled" && snapshot.status !== "running")
+      (snapshot.status !== "scheduled" &&
+        snapshot.status !== "running" &&
+        snapshot.status !== "live")
     ) {
       continue;
     }

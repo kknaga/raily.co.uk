@@ -9,7 +9,9 @@ import {
   findNowDividerIndex,
   findNowSlotRatio,
   formatCorridorDayPrefix,
+  getTripLiveMaxCapacityPct,
   getTripMaxCapacityPct,
+  getTripTypicalMaxCapacityPct,
   mergeCorridorTrips,
   mergeSelectedBarIfMissing,
   resolveCorridorStep,
@@ -925,4 +927,204 @@ test("mergeCorridorTrips prefers baseTrips, preserves cross-midnight same-UID tr
 
   // Aged-out extra trip before minDepMs is excluded
   assert.equal(merged.some((t) => t.rid === "R-23-U0"), false);
+});
+
+test("getTripLiveMaxCapacityPct and getTripTypicalMaxCapacityPct compute live and baseline capacities independently", () => {
+  // Live with both live and historical coaches (and out-of-range clamping)
+  const liveWithHist = makeTrip({
+    status: "live",
+    liveCoaches: [
+      { coachNumber: "1", loadingPct: 24 },
+      { coachNumber: "2", loadingPct: 108 },
+    ],
+    liveWholeTrainPct: 50,
+    historicalCoaches: [
+      { coachNumber: "1", loadingPct: 31 },
+      { coachNumber: "2", loadingPct: 74 },
+    ],
+    historicalWholeTrainPct: 40,
+  });
+  assert.equal(getTripLiveMaxCapacityPct(liveWithHist), 100);
+  assert.equal(getTripTypicalMaxCapacityPct(liveWithHist), 74);
+
+  // Live with empty coaches falls back to whole-train pct for both live and typical
+  const liveWhole = makeTrip({
+    status: "live",
+    liveCoaches: [],
+    liveWholeTrainPct: 37,
+    historicalCoaches: [],
+    historicalWholeTrainPct: 62,
+  });
+  assert.equal(getTripLiveMaxCapacityPct(liveWhole), 37);
+  assert.equal(getTripTypicalMaxCapacityPct(liveWhole), 62);
+
+  // Live without historical data
+  const liveNoHist = makeTrip({
+    status: "live",
+    liveCoaches: [{ coachNumber: "1", loadingPct: 53 }],
+  });
+  assert.equal(getTripLiveMaxCapacityPct(liveNoHist), 53);
+  assert.equal(getTripTypicalMaxCapacityPct(liveNoHist), null);
+
+  // Scheduled and running have no live max capacity, only typical
+  const scheduled = makeTrip({
+    status: "scheduled",
+    liveCoaches: [{ coachNumber: "1", loadingPct: 90 }],
+    historicalCoaches: [
+      { coachNumber: "1", loadingPct: 12 },
+      { coachNumber: "2", loadingPct: 66 },
+    ],
+  });
+  assert.equal(getTripLiveMaxCapacityPct(scheduled), null);
+  assert.equal(getTripTypicalMaxCapacityPct(scheduled), 66);
+
+  const running = makeTrip({
+    status: "running",
+    historicalWholeTrainPct: 48,
+  });
+  assert.equal(getTripLiveMaxCapacityPct(running), null);
+  assert.equal(getTripTypicalMaxCapacityPct(running), 48);
+
+  // Completed returns null for live; returns typical only if historical present
+  const completed = makeTrip({
+    status: "completed",
+    completedCoaches: [{ coachNumber: "1", loadingPct: 70 }],
+    historicalWholeTrainPct: 55,
+  });
+  assert.equal(getTripLiveMaxCapacityPct(completed), null);
+  assert.equal(getTripTypicalMaxCapacityPct(completed), 55);
+  assert.equal(getTripMaxCapacityPct(completed), 70);
+
+  // Cancelled and not_running return null for both
+  const cancelled = makeTrip({
+    status: "cancelled",
+    liveCoaches: [{ coachNumber: "1", loadingPct: 99 }],
+    historicalCoaches: [{ coachNumber: "1", loadingPct: 80 }],
+  });
+  assert.equal(getTripLiveMaxCapacityPct(cancelled), null);
+  assert.equal(getTripTypicalMaxCapacityPct(cancelled), null);
+
+  const notRunning = makeTrip({
+    status: "not_running",
+    liveWholeTrainPct: 40,
+    historicalWholeTrainPct: 60,
+  });
+  assert.equal(getTripLiveMaxCapacityPct(notRunning), null);
+  assert.equal(getTripTypicalMaxCapacityPct(notRunning), null);
+});
+
+test("buildCorridorTimeBars aggregates liveMaxCapacityPct and typicalMaxCapacityPct separately", () => {
+  const liveBelowTypical = makeTrip({
+    uid: "L1",
+    depTimeHm: "09:00",
+    scheduledDeparture: "2026-12-21T09:00:00.000Z",
+    status: "live",
+    liveCoaches: [{ coachNumber: "1", loadingPct: 42 }],
+    historicalCoaches: [{ coachNumber: "1", loadingPct: 78 }],
+  });
+
+  const liveAboveTypical = makeTrip({
+    uid: "L2",
+    depTimeHm: "09:05",
+    scheduledDeparture: "2026-12-21T09:05:00.000Z",
+    status: "live",
+    liveCoaches: [{ coachNumber: "1", loadingPct: 88 }],
+    historicalCoaches: [{ coachNumber: "1", loadingPct: 64 }],
+  });
+
+  const liveNoTypical = makeTrip({
+    uid: "L3",
+    depTimeHm: "09:10",
+    scheduledDeparture: "2026-12-21T09:10:00.000Z",
+    status: "live",
+    liveWholeTrainPct: 51,
+  });
+
+  const mixedLive = makeTrip({
+    uid: "M1",
+    depTimeHm: "09:15",
+    scheduledDeparture: "2026-12-21T09:15:00.000Z",
+    status: "live",
+    liveCoaches: [{ coachNumber: "1", loadingPct: 58 }],
+    historicalCoaches: [{ coachNumber: "1", loadingPct: 60 }],
+  });
+  const mixedScheduled = makeTrip({
+    uid: "M2",
+    depTimeHm: "09:15",
+    scheduledDeparture: "2026-12-21T09:15:00.000Z",
+    status: "scheduled",
+    historicalCoaches: [{ coachNumber: "1", loadingPct: 84 }],
+  });
+
+  const scheduledOnly = makeTrip({
+    uid: "S1",
+    depTimeHm: "09:20",
+    scheduledDeparture: "2026-12-21T09:20:00.000Z",
+    status: "scheduled",
+    historicalWholeTrainPct: 49,
+  });
+
+  const completedOnly = makeTrip({
+    uid: "C1",
+    depTimeHm: "09:25",
+    scheduledDeparture: "2026-12-21T09:25:00.000Z",
+    status: "completed",
+    completedWholeTrainPct: 67,
+  });
+
+  const cancelledOnly = makeTrip({
+    uid: "X1",
+    depTimeHm: "09:30",
+    scheduledDeparture: "2026-12-21T09:30:00.000Z",
+    status: "cancelled",
+    historicalWholeTrainPct: 90,
+  });
+
+  const bars = buildCorridorTimeBars([
+    liveBelowTypical,
+    liveAboveTypical,
+    liveNoTypical,
+    mixedLive,
+    mixedScheduled,
+    scheduledOnly,
+    completedOnly,
+    cancelledOnly,
+  ]);
+
+  assert.equal(bars.length, 7);
+
+  // Live < typical
+  assert.equal(bars[0].liveMaxCapacityPct, 42);
+  assert.equal(bars[0].typicalMaxCapacityPct, 78);
+  assert.equal(bars[0].maxCapacityPct, 42);
+  assert.equal(bars[0].hasLive, true);
+
+  // Live > typical
+  assert.equal(bars[1].liveMaxCapacityPct, 88);
+  assert.equal(bars[1].typicalMaxCapacityPct, 64);
+  assert.equal(bars[1].maxCapacityPct, 88);
+
+  // Live without historical baseline
+  assert.equal(bars[2].liveMaxCapacityPct, 51);
+  assert.equal(bars[2].typicalMaxCapacityPct, null);
+  assert.equal(bars[2].maxCapacityPct, 51);
+
+  // Mixed same-minute live + scheduled takes max live and max typical separately
+  assert.equal(bars[3].liveMaxCapacityPct, 58);
+  assert.equal(bars[3].typicalMaxCapacityPct, 84);
+  assert.equal(bars[3].maxCapacityPct, 84);
+  assert.equal(bars[3].hasLive, true);
+
+  // Non-live bars leave liveMaxCapacityPct null
+  assert.equal(bars[4].liveMaxCapacityPct, null);
+  assert.equal(bars[4].typicalMaxCapacityPct, 49);
+  assert.equal(bars[4].maxCapacityPct, 49);
+
+  assert.equal(bars[5].liveMaxCapacityPct, null);
+  assert.equal(bars[5].typicalMaxCapacityPct, null);
+  assert.equal(bars[5].maxCapacityPct, 67);
+
+  assert.equal(bars[6].liveMaxCapacityPct, null);
+  assert.equal(bars[6].typicalMaxCapacityPct, null);
+  assert.equal(bars[6].maxCapacityPct, null);
 });

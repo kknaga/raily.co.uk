@@ -19,6 +19,8 @@ export interface CorridorTimeBar {
   depTimeHm: string;
   depMs: number | null;
   maxCapacityPct: number | null;
+  liveMaxCapacityPct: number | null;
+  typicalMaxCapacityPct: number | null;
   trips: LiveTripSnapshot[];
   hasLive: boolean;
   allCancelled: boolean;
@@ -163,6 +165,49 @@ function formatUkDateAndHm(
   };
 }
 
+function getMaxLoadingPct(
+  coaches: ReadonlyArray<{ loadingPct: number }> | undefined,
+  wholeTrainPct: number | null | undefined,
+): number | null {
+  if (coaches && coaches.length > 0) {
+    let max = -1;
+    for (const c of coaches) {
+      if (Number.isFinite(c.loadingPct)) {
+        const val = clampPct(c.loadingPct);
+        if (val > max) max = val;
+      }
+    }
+    return max >= 0 ? max : null;
+  }
+  if (wholeTrainPct != null && Number.isFinite(wholeTrainPct)) {
+    return clampPct(wholeTrainPct);
+  }
+  return null;
+}
+
+/**
+ * Returns the maximum live capacity percentage across carriages (or whole-train reading)
+ * for a live service, or null otherwise.
+ */
+export function getTripLiveMaxCapacityPct(trip: LiveTripSnapshot): number | null {
+  return trip.status === "live"
+    ? getMaxLoadingPct(trip.liveCoaches, trip.liveWholeTrainPct)
+    : null;
+}
+
+/**
+ * Returns the maximum typical/historical capacity percentage across carriages
+ * (or whole-train reading), or null when cancelled, not running, or unavailable.
+ */
+export function getTripTypicalMaxCapacityPct(
+  trip: LiveTripSnapshot,
+): number | null {
+  if (trip.status === "cancelled" || trip.status === "not_running") {
+    return null;
+  }
+  return getMaxLoadingPct(trip.historicalCoaches, trip.historicalWholeTrainPct);
+}
+
 /**
  * Returns the maximum capacity percentage reached across all carriages (never the average),
  * or null when the service is cancelled, not running, or has no capacity readings.
@@ -173,63 +218,15 @@ export function getTripMaxCapacityPct(trip: LiveTripSnapshot): number | null {
   }
 
   if (trip.status === "live") {
-    if (trip.liveCoaches.length > 0) {
-      let max = -1;
-      for (const c of trip.liveCoaches) {
-        if (Number.isFinite(c.loadingPct)) {
-          const val = clampPct(c.loadingPct);
-          if (val > max) max = val;
-        }
-      }
-      return max >= 0 ? max : null;
-    }
-    if (
-      trip.liveWholeTrainPct != null &&
-      Number.isFinite(trip.liveWholeTrainPct)
-    ) {
-      return clampPct(trip.liveWholeTrainPct);
-    }
-    return null;
+    return getTripLiveMaxCapacityPct(trip);
   }
 
   if (trip.status === "completed") {
-    if (trip.completedCoaches && trip.completedCoaches.length > 0) {
-      let max = -1;
-      for (const c of trip.completedCoaches) {
-        if (Number.isFinite(c.loadingPct)) {
-          const val = clampPct(c.loadingPct);
-          if (val > max) max = val;
-        }
-      }
-      return max >= 0 ? max : null;
-    }
-    if (
-      trip.completedWholeTrainPct != null &&
-      Number.isFinite(trip.completedWholeTrainPct)
-    ) {
-      return clampPct(trip.completedWholeTrainPct);
-    }
-    return null;
+    return getMaxLoadingPct(trip.completedCoaches, trip.completedWholeTrainPct);
   }
 
   // scheduled | running (without live sensor)
-  if (trip.historicalCoaches && trip.historicalCoaches.length > 0) {
-    let max = -1;
-    for (const c of trip.historicalCoaches) {
-      if (Number.isFinite(c.loadingPct)) {
-        const val = clampPct(c.loadingPct);
-        if (val > max) max = val;
-      }
-    }
-    return max >= 0 ? max : null;
-  }
-  if (
-    trip.historicalWholeTrainPct != null &&
-    Number.isFinite(trip.historicalWholeTrainPct)
-  ) {
-    return clampPct(trip.historicalWholeTrainPct);
-  }
-  return null;
+  return getTripTypicalMaxCapacityPct(trip);
 }
 
 /**
@@ -250,6 +247,8 @@ export function buildCorridorTimeBars(
     );
     const key = `${depDate}|${depTimeHm}`;
     const tripMax = getTripMaxCapacityPct(trip);
+    const tripLiveMax = getTripLiveMaxCapacityPct(trip);
+    const tripTypicalMax = getTripTypicalMaxCapacityPct(trip);
     const isDelayed =
       !trip.isCancelled &&
       trip.status !== "cancelled" &&
@@ -264,6 +263,8 @@ export function buildCorridorTimeBars(
         depTimeHm,
         depMs,
         maxCapacityPct: tripMax,
+        liveMaxCapacityPct: tripLiveMax,
+        typicalMaxCapacityPct: tripTypicalMax,
         trips: [trip],
         hasLive: trip.status === "live",
         allCancelled: trip.status === "cancelled",
@@ -280,6 +281,18 @@ export function buildCorridorTimeBars(
           existing.maxCapacityPct == null
             ? tripMax
             : Math.max(existing.maxCapacityPct, tripMax);
+      }
+      if (tripLiveMax != null) {
+        existing.liveMaxCapacityPct =
+          existing.liveMaxCapacityPct == null
+            ? tripLiveMax
+            : Math.max(existing.liveMaxCapacityPct, tripLiveMax);
+      }
+      if (tripTypicalMax != null) {
+        existing.typicalMaxCapacityPct =
+          existing.typicalMaxCapacityPct == null
+            ? tripTypicalMax
+            : Math.max(existing.typicalMaxCapacityPct, tripTypicalMax);
       }
       if (trip.status === "live") existing.hasLive = true;
       if (trip.status !== "cancelled") existing.allCancelled = false;

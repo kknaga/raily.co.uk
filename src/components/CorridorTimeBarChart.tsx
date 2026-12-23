@@ -42,6 +42,10 @@ function getUkNowParts(): { date: string; hm: string } {
   };
 }
 
+function formatBarHeightPct(pct: number): string {
+  return pct === 0 ? "3%" : `${Math.max(4, pct)}%`;
+}
+
 export function CorridorTimeBarChart({
   todayUk,
   selectedDate,
@@ -557,25 +561,41 @@ export function CorridorTimeBarChart({
                 {activeBar.depTimeHm}
               </span>
               {" · "}
-              <span className="text-[var(--text-primary)]">
-                {activeBar.maxCapacityPct != null
-                  ? `Max ${activeBar.maxCapacityPct}%`
-                  : activeBar.allCancelled
-                    ? "Cancelled"
-                    : "No capacity data"}
-              </span>
-              {activeBar.trips.length > 1 ? (
-                <span>{` · ${activeBar.trips.length} trains`}</span>
-              ) : null}
-              {activeBar.hasLive ? (
-                <span className="font-semibold text-[var(--live-ink)]">
-                  {" · Live"}
-                </span>
-              ) : activeBar.allCompleted ? (
-                <span>{" · Completed"}</span>
-              ) : !activeBar.allCancelled && activeBar.maxCapacityPct != null ? (
-                <span>{" · Typical"}</span>
-              ) : null}
+              {activeBar.liveMaxCapacityPct != null ? (
+                <>
+                  <span className="font-semibold text-[var(--live-ink)]">
+                    {`Live ${activeBar.liveMaxCapacityPct}%`}
+                  </span>
+                  {activeBar.typicalMaxCapacityPct != null ? (
+                    <span>{` · Typical ${activeBar.typicalMaxCapacityPct}%`}</span>
+                  ) : null}
+                  {activeBar.trips.length > 1 ? (
+                    <span>{` · ${activeBar.trips.length} trains`}</span>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <span className="text-[var(--text-primary)]">
+                    {activeBar.maxCapacityPct != null
+                      ? `Max ${activeBar.maxCapacityPct}%`
+                      : activeBar.allCancelled
+                        ? "Cancelled"
+                        : "No capacity data"}
+                  </span>
+                  {activeBar.trips.length > 1 ? (
+                    <span>{` · ${activeBar.trips.length} trains`}</span>
+                  ) : null}
+                  {activeBar.hasLive ? (
+                    <span className="font-semibold text-[var(--live-ink)]">
+                      {" · Live"}
+                    </span>
+                  ) : activeBar.allCompleted ? (
+                    <span>{" · Completed"}</span>
+                  ) : !activeBar.allCancelled && activeBar.maxCapacityPct != null ? (
+                    <span>{" · Typical"}</span>
+                  ) : null}
+                </>
+              )}
             </>
           ) : (
             <>
@@ -659,16 +679,22 @@ export function CorridorTimeBarChart({
 
                     const isSelected = selectedBarKey === bar.key;
                     const cap = bar.maxCapacityPct;
+                    const liveCap = bar.liveMaxCapacityPct;
+                    const typicalCap = bar.typicalMaxCapacityPct;
                     const barIdx = barIndexByKey.get(bar.key) ?? 0;
                     const countLabel = `${bar.trips.length} ${
                       bar.trips.length === 1 ? "train" : "trains"
                     }`;
                     const capLabel =
-                      cap != null
-                        ? `max ${cap}% capacity`
-                        : bar.allCancelled
-                          ? "cancelled"
-                          : "no capacity data";
+                      liveCap != null
+                        ? typicalCap != null
+                          ? `live max ${liveCap}% capacity, typical ${typicalCap}%`
+                          : `live max ${liveCap}% capacity`
+                        : cap != null
+                          ? `max ${cap}% capacity`
+                          : bar.allCancelled
+                            ? "cancelled"
+                            : "no capacity data";
 
                     return (
                       <button
@@ -700,7 +726,57 @@ export function CorridorTimeBarChart({
                         }}
                         className="group flex min-w-[4px] flex-1 cursor-pointer items-end justify-center px-[0.5px] pb-[1px] focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--train-ink)] sm:min-w-[5px] sm:px-[1px]"
                       >
-                        {cap != null ? (
+                        {liveCap != null ? (
+                          <span className="relative block h-full w-full max-w-[16px]">
+                            {typicalCap != null ? (
+                              <span
+                                aria-hidden="true"
+                                className={`absolute inset-x-0 bottom-0 rounded-t-[1px] transition-colors sm:rounded-t-[2px] ${
+                                  isSelected
+                                    ? "bg-[var(--train-ink)]/38 forced-colors:border forced-colors:border-[ButtonText]"
+                                    : "bg-[var(--text-muted)]/42 group-hover:bg-[var(--text-muted)]/62 forced-colors:border forced-colors:border-[ButtonText]"
+                                }`}
+                                style={{ height: formatBarHeightPct(typicalCap) }}
+                              />
+                            ) : null}
+                            <span
+                              aria-hidden="true"
+                              className={`absolute inset-x-0 bottom-0 transition-colors ${
+                                typicalCap == null || liveCap >= typicalCap
+                                  ? "rounded-t-[1px] sm:rounded-t-[2px]"
+                                  : ""
+                              } ${
+                                isSelected
+                                  ? "bg-[var(--live-ink)] forced-colors:bg-[Highlight]"
+                                  : "bg-[var(--live-ink)]/88 group-hover:bg-[var(--live-ink)] forced-colors:bg-[Highlight]"
+                              }`}
+                              style={{ height: formatBarHeightPct(liveCap) }}
+                            />
+                            {typicalCap != null &&
+                            liveCap > typicalCap &&
+                            typicalCap >= 6 &&
+                            liveCap - typicalCap >= 4 ? (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-x-0 h-[1.5px] bg-[var(--bg-page)]/90 forced-colors:bg-[Canvas]"
+                                style={{ bottom: formatBarHeightPct(typicalCap) }}
+                              />
+                            ) : null}
+                            {isSelected ? (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-x-0 bottom-0 rounded-t-[1px] ring-1 ring-[var(--train-ink)] forced-colors:outline forced-colors:outline-2 forced-colors:outline-[ButtonText] sm:rounded-t-[2px]"
+                                style={{
+                                  height: formatBarHeightPct(
+                                    typicalCap != null
+                                      ? Math.max(liveCap, typicalCap)
+                                      : liveCap,
+                                  ),
+                                }}
+                              />
+                            ) : null}
+                          </span>
+                        ) : cap != null ? (
                           <span
                             className={`block w-full max-w-[16px] rounded-t-[1px] transition-colors sm:rounded-t-[2px] ${
                               isSelected
@@ -708,7 +784,7 @@ export function CorridorTimeBarChart({
                                 : "bg-[var(--text-muted)]/42 group-hover:bg-[var(--text-muted)]/68 forced-colors:border forced-colors:border-[ButtonText]"
                             }`}
                             style={{
-                              height: cap === 0 ? "3%" : `${Math.max(4, cap)}%`,
+                              height: formatBarHeightPct(cap),
                             }}
                           />
                         ) : bar.allCancelled ? (
