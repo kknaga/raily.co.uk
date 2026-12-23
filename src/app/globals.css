@@ -293,25 +293,6 @@
 }
 
 @layer components {
-  .rail-stripe {
-    height: 3px;
-    width: 100%;
-    background: linear-gradient(
-      to right,
-      var(--signal-crimson) 0,
-      var(--signal-crimson) 4.5rem,
-      var(--rail-blue) 4.5rem,
-      var(--rail-blue) 100%
-    );
-  }
-
-  @media (forced-colors: active) {
-    .rail-stripe {
-      border-top: 3px solid CanvasText;
-      background: none;
-    }
-  }
-
   .metric-figure {
     font-family: var(--font-serif);
     font-variant-numeric: lining-nums tabular-nums;
