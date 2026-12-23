@@ -6,6 +6,7 @@ import {
   computeAnchoredScrollLeft,
   computeBarTickMask,
   computeTimeSlotTicks,
+  computeVerticalTimelineLayout,
   findNowDividerIndex,
   findNowSlotRatio,
   formatCorridorDayPrefix,
@@ -14,8 +15,11 @@ import {
   getTripTypicalMaxCapacityPct,
   mergeCorridorTrips,
   mergeSelectedBarIfMissing,
+  resolveBarCarriageDisplay,
   resolveCorridorStep,
+  resolveTripCarriageDisplay,
   selectVisibleBlockTrips,
+  VERTICAL_MIN_BAR_PITCH_PX,
 } from "./corridor-timeline";
 import type { LiveTripSnapshot } from "./queries/live-trips";
 
@@ -1127,4 +1131,371 @@ test("buildCorridorTimeBars aggregates liveMaxCapacityPct and typicalMaxCapacity
   assert.equal(bars[6].liveMaxCapacityPct, null);
   assert.equal(bars[6].typicalMaxCapacityPct, null);
   assert.equal(bars[6].maxCapacityPct, null);
+});
+
+test("resolveTripCarriageDisplay resolves all crowding sources and clamps coach loadings", () => {
+  // Live per-carriage preserves order, filters non-finite, and clamps 0..100
+  const liveCoaches = resolveTripCarriageDisplay(
+    makeTrip({
+      status: "live",
+      carriageCount: 8,
+      liveCoaches: [
+        { coachNumber: "A", loadingPct: -5 },
+        { coachNumber: "B", loadingPct: 48 },
+        { coachNumber: "C", loadingPct: Number.NaN },
+        { coachNumber: "D", loadingPct: 108 },
+      ],
+      historicalCoaches: [{ coachNumber: "1", loadingPct: 60 }],
+    }),
+  );
+  assert.deepEqual(liveCoaches, {
+    source: "live",
+    kind: "coaches",
+    coaches: [
+      { coachNumber: "A", loadingPct: 0 },
+      { coachNumber: "B", loadingPct: 48 },
+      { coachNumber: "D", loadingPct: 100 },
+    ],
+    wholeTrainPct: null,
+    minPct: 0,
+    maxPct: 100,
+    carriageCount: 3,
+  });
+
+  // Live whole-train fallback when liveCoaches is empty
+  assert.deepEqual(
+    resolveTripCarriageDisplay(
+      makeTrip({
+        status: "live",
+        carriageCount: 6,
+        liveCoaches: [],
+        liveWholeTrainPct: 72.6,
+        historicalCoaches: [{ coachNumber: "1", loadingPct: 40 }],
+      }),
+    ),
+    {
+      source: "live",
+      kind: "whole_train",
+      coaches: [],
+      wholeTrainPct: 73,
+      minPct: 73,
+      maxPct: 73,
+      carriageCount: 6,
+    },
+  );
+
+  // Live without live readings falls back to historical coaches/whole-train as typical
+  assert.deepEqual(
+    resolveTripCarriageDisplay(
+      makeTrip({
+        status: "live",
+        liveCoaches: [],
+        liveWholeTrainPct: null,
+        historicalCoaches: [
+          { coachNumber: "1", loadingPct: 33 },
+          { coachNumber: "2", loadingPct: 81 },
+        ],
+      }),
+    ),
+    {
+      source: "typical",
+      kind: "coaches",
+      coaches: [
+        { coachNumber: "1", loadingPct: 33 },
+        { coachNumber: "2", loadingPct: 81 },
+      ],
+      wholeTrainPct: null,
+      minPct: 33,
+      maxPct: 81,
+      carriageCount: 2,
+    },
+  );
+
+  // Completed per-carriage and whole-train
+  assert.equal(
+    resolveTripCarriageDisplay(
+      makeTrip({
+        status: "completed",
+        completedCoaches: [
+          { coachNumber: "1", loadingPct: 22 },
+          { coachNumber: "2", loadingPct: 65 },
+        ],
+      }),
+    ).source,
+    "completed",
+  );
+  assert.deepEqual(
+    resolveTripCarriageDisplay(
+      makeTrip({
+        status: "completed",
+        carriageCount: 4,
+        completedWholeTrainPct: 58,
+      }),
+    ),
+    {
+      source: "completed",
+      kind: "whole_train",
+      coaches: [],
+      wholeTrainPct: 58,
+      minPct: 58,
+      maxPct: 58,
+      carriageCount: 4,
+    },
+  );
+
+  // Scheduled/running historical per-carriage and whole-train
+  assert.equal(
+    resolveTripCarriageDisplay(
+      makeTrip({
+        status: "scheduled",
+        historicalCoaches: [{ coachNumber: "1", loadingPct: 44 }],
+      }),
+    ).source,
+    "typical",
+  );
+  assert.equal(
+    resolveTripCarriageDisplay(
+      makeTrip({
+        status: "running",
+        historicalWholeTrainPct: 52,
+      }),
+    ).kind,
+    "whole_train",
+  );
+
+  // Cancelled, not_running, and empty keep carriageCount
+  assert.deepEqual(
+    resolveTripCarriageDisplay(
+      makeTrip({
+        status: "cancelled",
+        carriageCount: 5,
+        liveCoaches: [{ coachNumber: "1", loadingPct: 90 }],
+      }),
+    ),
+    {
+      source: "cancelled",
+      kind: "cancelled",
+      coaches: [],
+      wholeTrainPct: null,
+      minPct: null,
+      maxPct: null,
+      carriageCount: 5,
+    },
+  );
+  assert.equal(
+    resolveTripCarriageDisplay(
+      makeTrip({ status: "not_running", carriageCount: 8 }),
+    ).kind,
+    "cancelled",
+  );
+  assert.deepEqual(
+    resolveTripCarriageDisplay(
+      makeTrip({ status: "scheduled", carriageCount: 8 }),
+    ),
+    {
+      source: "none",
+      kind: "none",
+      coaches: [],
+      wholeTrainPct: null,
+      minPct: null,
+      maxPct: null,
+      carriageCount: 8,
+    },
+  );
+});
+
+test("resolveBarCarriageDisplay prioritizes live coaches, live whole-train, coaches, whole-train, none, cancelled", () => {
+  const cancelled = makeTrip({ uid: "C", status: "cancelled" });
+  const none = makeTrip({ uid: "N", status: "scheduled", carriageCount: 5 });
+  const histWhole = makeTrip({
+    uid: "HW",
+    status: "scheduled",
+    historicalWholeTrainPct: 95,
+  });
+  const histCoachesLow = makeTrip({
+    uid: "HCL",
+    status: "scheduled",
+    historicalCoaches: [{ coachNumber: "1", loadingPct: 40 }],
+  });
+  const histCoachesHigh = makeTrip({
+    uid: "HCH",
+    status: "scheduled",
+    historicalCoaches: [
+      { coachNumber: "1", loadingPct: 30 },
+      { coachNumber: "2", loadingPct: 75 },
+    ],
+  });
+  const liveWhole = makeTrip({
+    uid: "LW",
+    status: "live",
+    liveWholeTrainPct: 50,
+  });
+  const liveCoaches = makeTrip({
+    uid: "LC",
+    status: "live",
+    liveCoaches: [
+      { coachNumber: "1", loadingPct: 20 },
+      { coachNumber: "2", loadingPct: 55 },
+    ],
+  });
+
+  // Live coaches beats everything else
+  assert.equal(
+    resolveBarCarriageDisplay([
+      cancelled,
+      none,
+      histWhole,
+      histCoachesHigh,
+      liveWhole,
+      liveCoaches,
+    ]).source,
+    "live",
+  );
+  assert.equal(
+    resolveBarCarriageDisplay([histCoachesHigh, liveWhole, liveCoaches]).kind,
+    "coaches",
+  );
+
+  // Live whole-train beats typical coaches
+  assert.deepEqual(
+    resolveBarCarriageDisplay([histCoachesHigh, liveWhole]).kind,
+    "whole_train",
+  );
+
+  // Typical coaches beats typical whole-train; higher maxPct breaks ties
+  const pickedHist = resolveBarCarriageDisplay([
+    histWhole,
+    histCoachesLow,
+    histCoachesHigh,
+  ]);
+  assert.equal(pickedHist.kind, "coaches");
+  assert.equal(pickedHist.maxPct, 75);
+
+  // Non-cancelled none beats cancelled
+  assert.equal(resolveBarCarriageDisplay([cancelled, none]).kind, "none");
+  assert.equal(resolveBarCarriageDisplay([cancelled]).kind, "cancelled");
+  assert.equal(resolveBarCarriageDisplay([]).kind, "none");
+
+  // buildCorridorTimeBars recomputes carriageDisplay across all trips in same minute
+  const bars = buildCorridorTimeBars([
+    { ...histCoachesHigh, depTimeHm: "09:10", scheduledDeparture: "2026-12-21T09:10:00.000Z" },
+    { ...liveCoaches, depTimeHm: "09:10", scheduledDeparture: "2026-12-21T09:10:00.000Z" },
+  ]);
+  assert.equal(bars.length, 1);
+  assert.equal(bars[0].carriageDisplay.source, "live");
+  assert.equal(bars[0].carriageDisplay.maxPct, 55);
+});
+
+test("computeVerticalTimelineLayout preserves linear time proportions, avoids collisions, and handles ticks and nowYPx", () => {
+  // 1. Exact linear proportionality when bars do not collide
+  const wStart = Date.parse("2026-12-21T09:00:00.000Z");
+  const wEnd = Date.parse("2026-12-21T10:00:00.000Z");
+  const spacedBars = buildCorridorTimeBars([
+    makeTrip({ uid: "A", depTimeHm: "09:00", scheduledDeparture: "2026-12-21T09:00:00.000Z" }),
+    makeTrip({ uid: "B", depTimeHm: "09:15", scheduledDeparture: "2026-12-21T09:15:00.000Z" }),
+    makeTrip({ uid: "C", depTimeHm: "09:45", scheduledDeparture: "2026-12-21T09:45:00.000Z" }),
+  ]);
+  const spacedSlots = buildCorridorTimeSlots(spacedBars, wStart, wEnd);
+  const spacedLayout = computeVerticalTimelineLayout({
+    slots: spacedSlots,
+    selectedBarKey: spacedBars[1].key,
+    nowSlotRatio: 0.5,
+    referenceSlotRatio: 0.25,
+  });
+
+  assert.equal(spacedLayout.rows.length, 3);
+  for (const row of spacedLayout.rows) {
+    assert.equal(row.yPx, row.idealYPx);
+  }
+  const gap15 = spacedLayout.rows[1].yPx - spacedLayout.rows[0].yPx;
+  const gap30 = spacedLayout.rows[2].yPx - spacedLayout.rows[1].yPx;
+  assert.ok(Math.abs(gap30 / gap15 - 2) < 1e-9);
+  assert.equal(
+    spacedLayout.nowYPx,
+    spacedLayout.padTopPx + 0.5 * spacedLayout.plotHeightPx,
+  );
+  assert.equal(
+    spacedLayout.referenceYPx,
+    spacedLayout.padTopPx + 0.25 * spacedLayout.plotHeightPx,
+  );
+
+  // Selected tick is always present and suppresses ticks within 16px
+  const selTick = spacedLayout.ticks.find((t) => t.isSelected);
+  assert.ok(selTick);
+  assert.equal(selTick.label, "09:15");
+  for (const t of spacedLayout.ticks) {
+    if (!t.isSelected) {
+      assert.ok(Math.abs(t.yPx - selTick.yPx) >= 16);
+    }
+  }
+
+  // 2. Dense 1-minute-apart trains in a 30m window never overlap (visual or hit targets)
+  const denseStart = Date.parse("2026-12-21T08:00:00.000Z");
+  const denseEnd = Date.parse("2026-12-21T08:30:00.000Z");
+  const denseTrips = Array.from({ length: 12 }, (_, idx) => {
+    const mm = String(idx).padStart(2, "0");
+    return makeTrip({
+      uid: `D${idx}`,
+      depTimeHm: `08:${mm}`,
+      scheduledDeparture: `2026-12-21T08:${mm}:00.000Z`,
+    });
+  });
+  const denseBars = buildCorridorTimeBars(denseTrips);
+  const denseSlots = buildCorridorTimeSlots(denseBars, denseStart, denseEnd);
+  const denseLayout = computeVerticalTimelineLayout({
+    slots: denseSlots,
+    selectedBarKey: null,
+    nowSlotRatio: null,
+    referenceSlotRatio: null,
+  });
+  const denseMaxY = denseLayout.padTopPx + denseLayout.plotHeightPx;
+  for (let i = 0; i < denseLayout.rows.length; i++) {
+    const row = denseLayout.rows[i];
+    assert.ok(row.yPx >= denseLayout.padTopPx - 1e-9);
+    assert.ok(row.yPx <= denseMaxY + 1e-9);
+    if (i > 0) {
+      const prev = denseLayout.rows[i - 1];
+      assert.ok(row.yPx - prev.yPx >= VERTICAL_MIN_BAR_PITCH_PX - 1e-9);
+      assert.ok(prev.hitTopPx + prev.hitHeightPx <= row.hitTopPx + 1e-9);
+    }
+  }
+
+  // 3. Sparse 240m/360m window with clustered 1-minute-apart trains separates cleanly
+  const sparseStart = Date.parse("2026-12-21T06:00:00.000Z");
+  const sparseEnd = Date.parse("2026-12-21T12:00:00.000Z");
+  const clusterTrips = [
+    makeTrip({ uid: "K1", depTimeHm: "06:00", scheduledDeparture: "2026-12-21T06:00:00.000Z" }),
+    makeTrip({ uid: "K2", depTimeHm: "06:01", scheduledDeparture: "2026-12-21T06:01:00.000Z" }),
+    makeTrip({ uid: "K3", depTimeHm: "06:02", scheduledDeparture: "2026-12-21T06:02:00.000Z" }),
+    makeTrip({ uid: "K4", depTimeHm: "11:58", scheduledDeparture: "2026-12-21T11:58:00.000Z" }),
+    makeTrip({ uid: "K5", depTimeHm: "11:59", scheduledDeparture: "2026-12-21T11:59:00.000Z" }),
+  ];
+  const sparseBars = buildCorridorTimeBars(clusterTrips);
+  const sparseSlots = buildCorridorTimeSlots(sparseBars, sparseStart, sparseEnd);
+  const sparseLayout = computeVerticalTimelineLayout({
+    slots: sparseSlots,
+    selectedBarKey: null,
+    nowSlotRatio: null,
+    referenceSlotRatio: null,
+  });
+  const sparseMaxY = sparseLayout.padTopPx + sparseLayout.plotHeightPx;
+  for (let i = 0; i < sparseLayout.rows.length; i++) {
+    const row = sparseLayout.rows[i];
+    assert.ok(row.yPx >= sparseLayout.padTopPx - 1e-9);
+    assert.ok(row.yPx <= sparseMaxY + 1e-9);
+    if (i > 0) {
+      const prev = sparseLayout.rows[i - 1];
+      assert.ok(row.yPx - prev.yPx >= VERTICAL_MIN_BAR_PITCH_PX - 1e-9);
+      assert.ok(prev.hitTopPx + prev.hitHeightPx <= row.hitTopPx + 1e-9);
+    }
+  }
+  // Empty slots list yields safe empty layout
+  const emptyLayout = computeVerticalTimelineLayout({
+    slots: [],
+    selectedBarKey: null,
+    nowSlotRatio: null,
+    referenceSlotRatio: null,
+  });
+  assert.deepEqual(emptyLayout.rows, []);
+  assert.deepEqual(emptyLayout.ticks, []);
 });

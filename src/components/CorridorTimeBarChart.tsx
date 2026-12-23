@@ -5,14 +5,16 @@ import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   buildCorridorTimeSlots,
   computeAnchoredScrollLeft,
-  computeTimeSlotTicks,
+  computeVerticalTimelineLayout,
   findNowSlotRatio,
   formatCorridorDayPrefix,
   resolveCorridorStep,
+  VERTICAL_BAR_HEIGHT_PX,
   type CorridorBlockAnchor,
   type CorridorTimeBar,
 } from "@/lib/corridor-timeline";
 import { addCalendarDays } from "@/lib/rail/operators";
+import { getCapacityTone } from "./TrainSilhouette";
 
 export interface CorridorBlockSelection {
   date: string;
@@ -42,8 +44,13 @@ function getUkNowParts(): { date: string; hm: string } {
   };
 }
 
-function formatBarHeightPct(pct: number): string {
-  return pct === 0 ? "3%" : `${Math.max(4, pct)}%`;
+function formatCrowdingSourceLabel(
+  source: CorridorTimeBar["carriageDisplay"]["source"],
+): string | null {
+  if (source === "live") return "Live";
+  if (source === "typical") return "Typical";
+  if (source === "completed") return "Completed";
+  return null;
 }
 
 export function CorridorTimeBarChart({
@@ -89,6 +96,10 @@ export function CorridorTimeBarChart({
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [hoveredBarKey, setHoveredBarKey] = useState<string | null>(null);
+  const [hoveredCoach, setHoveredCoach] = useState<{
+    barKey: string;
+    index: number;
+  } | null>(null);
   const [dateInputOverride, setDateInputOverride] = useState<string | null>(
     null,
   );
@@ -104,7 +115,7 @@ export function CorridorTimeBarChart({
     barKeysSig: string;
     windowRangeSig: string;
     selectedBarKey: string | null;
-    scrollLeft: number;
+    scrollTop: number;
     offsets: Map<string, number>;
   } | null>(null);
   const pickerId = useId();
@@ -140,17 +151,6 @@ export function CorridorTimeBarChart({
     [bars, windowStartMs, windowEndMs],
   );
 
-  const selectedSlotIndex = useMemo(() => {
-    if (!selectedBarKey) return null;
-    const idx = slots.findIndex((s) => s.bar?.key === selectedBarKey);
-    return idx >= 0 ? idx : null;
-  }, [slots, selectedBarKey]);
-
-  const slotTicks = useMemo(
-    () => computeTimeSlotTicks(slots, selectedSlotIndex),
-    [slots, selectedSlotIndex],
-  );
-
   const nowSlotRatio = useMemo(
     () => findNowSlotRatio(slots, nowMs, windowStartMs, windowEndMs),
     [slots, nowMs, windowStartMs, windowEndMs],
@@ -163,6 +163,34 @@ export function CorridorTimeBarChart({
         : null,
     [slots, referenceMs, windowStartMs, windowEndMs],
   );
+
+  const layout = useMemo(
+    () =>
+      computeVerticalTimelineLayout({
+        slots,
+        selectedBarKey,
+        nowSlotRatio,
+        referenceSlotRatio,
+      }),
+    [slots, selectedBarKey, nowSlotRatio, referenceSlotRatio],
+  );
+
+  const hasAnyPerCarriage = useMemo(
+    () =>
+      bars.some(
+        (b) =>
+          b.carriageDisplay.kind === "coaches" &&
+          b.carriageDisplay.coaches.length > 1,
+      ),
+    [bars],
+  );
+
+  const hasLiveRow = useMemo(
+    () => bars.some((b) => b.carriageDisplay.source === "live"),
+    [bars],
+  );
+
+  const showRightGutter = layout.nowYPx != null || hasLiveRow;
 
   const barIndexByKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -188,7 +216,7 @@ export function CorridorTimeBarChart({
   );
 
   // Center the chart only on initial load and explicit block navigation (`scrollResetSeq`).
-  // On live updates, preserve the user's scroll position and anchor it if bars shift left/right.
+  // On live updates, preserve the user's vertical scroll position and anchor it if bars shift.
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || bars.length === 0) {
@@ -200,38 +228,34 @@ export function CorridorTimeBarChart({
     for (const bar of bars) {
       const el = barElMapRef.current.get(bar.key);
       if (el) {
-        currentOffsets.set(bar.key, el.offsetLeft);
+        currentOffsets.set(bar.key, el.offsetTop);
       }
     }
 
     const needsCenter = hasCenteredForSeqRef.current !== scrollResetSeq;
     if (needsCenter) {
-      if (scroller.scrollWidth > scroller.clientWidth + 2) {
+      if (scroller.scrollHeight > scroller.clientHeight + 2) {
         const selectedEl = selectedBarKey
           ? barElMapRef.current.get(selectedBarKey)
           : undefined;
         if (selectedEl) {
-          const targetLeft =
-            selectedEl.offsetLeft +
-            selectedEl.offsetWidth / 2 -
-            scroller.clientWidth / 2;
-          scroller.scrollLeft = Math.max(0, targetLeft);
-        } else if (nowSlotRatio != null) {
-          const trackWidth = trackRef.current?.offsetWidth ?? scroller.scrollWidth;
-          const targetLeft =
-            nowSlotRatio * trackWidth - scroller.clientWidth / 2;
-          scroller.scrollLeft = Math.max(0, targetLeft);
-        } else if (referenceSlotRatio != null) {
-          const trackWidth = trackRef.current?.offsetWidth ?? scroller.scrollWidth;
-          const targetLeft =
-            referenceSlotRatio * trackWidth - scroller.clientWidth / 2;
-          scroller.scrollLeft = Math.max(0, targetLeft);
+          const targetTop =
+            selectedEl.offsetTop +
+            selectedEl.offsetHeight / 2 -
+            scroller.clientHeight / 2;
+          scroller.scrollTop = Math.max(0, targetTop);
+        } else if (layout.nowYPx != null) {
+          const targetTop = layout.nowYPx - scroller.clientHeight / 2;
+          scroller.scrollTop = Math.max(0, targetTop);
+        } else if (layout.referenceYPx != null) {
+          const targetTop = layout.referenceYPx - scroller.clientHeight / 2;
+          scroller.scrollTop = Math.max(0, targetTop);
         } else {
-          const targetLeft = scroller.scrollWidth / 2 - scroller.clientWidth / 2;
-          scroller.scrollLeft = Math.max(0, targetLeft);
+          const targetTop = scroller.scrollHeight / 2 - scroller.clientHeight / 2;
+          scroller.scrollTop = Math.max(0, targetTop);
         }
       } else {
-        scroller.scrollLeft = 0;
+        scroller.scrollTop = 0;
       }
       hasCenteredForSeqRef.current = scrollResetSeq;
     } else if (
@@ -239,21 +263,21 @@ export function CorridorTimeBarChart({
       prevLayoutRef.current.scrollResetSeq === scrollResetSeq &&
       prevLayoutRef.current.selectedBarKey !== selectedBarKey &&
       selectedBarKey != null &&
-      scroller.scrollWidth > scroller.clientWidth + 2
+      scroller.scrollHeight > scroller.clientHeight + 2
     ) {
       const selectedEl = barElMapRef.current.get(selectedBarKey);
       if (selectedEl) {
         const pad = 24;
-        const elLeft = selectedEl.offsetLeft;
-        const elRight = elLeft + selectedEl.offsetWidth;
-        const viewLeft = scroller.scrollLeft;
-        const viewRight = viewLeft + scroller.clientWidth;
-        if (elLeft < viewLeft + pad) {
-          scroller.scrollLeft = Math.max(0, elLeft - pad);
-        } else if (elRight > viewRight - pad) {
-          scroller.scrollLeft = Math.max(
+        const elTop = selectedEl.offsetTop;
+        const elBottom = elTop + selectedEl.offsetHeight;
+        const viewTop = scroller.scrollTop;
+        const viewBottom = viewTop + scroller.clientHeight;
+        if (elTop < viewTop + pad) {
+          scroller.scrollTop = Math.max(0, elTop - pad);
+        } else if (elBottom > viewBottom - pad) {
+          scroller.scrollTop = Math.max(
             0,
-            elRight - scroller.clientWidth + pad,
+            elBottom - scroller.clientHeight + pad,
           );
         }
       }
@@ -262,18 +286,18 @@ export function CorridorTimeBarChart({
       prevLayoutRef.current.scrollResetSeq === scrollResetSeq &&
       (prevLayoutRef.current.barKeysSig !== barKeysSig ||
         prevLayoutRef.current.windowRangeSig !== windowRangeSig) &&
-      scroller.scrollWidth > scroller.clientWidth + 2
+      scroller.scrollHeight > scroller.clientHeight + 2
     ) {
-      const anchoredLeft = computeAnchoredScrollLeft({
-        prevScrollLeft: prevLayoutRef.current.scrollLeft,
+      const anchoredTop = computeAnchoredScrollLeft({
+        prevScrollLeft: prevLayoutRef.current.scrollTop,
         prevOffsets: prevLayoutRef.current.offsets,
         nextOffsets: currentOffsets,
       });
       if (
-        anchoredLeft != null &&
-        Math.abs(anchoredLeft - scroller.scrollLeft) > 0.5
+        anchoredTop != null &&
+        Math.abs(anchoredTop - scroller.scrollTop) > 0.5
       ) {
-        scroller.scrollLeft = anchoredLeft;
+        scroller.scrollTop = anchoredTop;
       }
     }
 
@@ -282,10 +306,18 @@ export function CorridorTimeBarChart({
       barKeysSig,
       windowRangeSig,
       selectedBarKey,
-      scrollLeft: scroller.scrollLeft,
+      scrollTop: scroller.scrollTop,
       offsets: currentOffsets,
     };
-  }, [barKeysSig, bars, nowSlotRatio, referenceSlotRatio, scrollResetSeq, selectedBarKey, windowRangeSig]);
+  }, [
+    barKeysSig,
+    bars,
+    layout.nowYPx,
+    layout.referenceYPx,
+    scrollResetSeq,
+    selectedBarKey,
+    windowRangeSig,
+  ]);
 
   const topDate = selectedBar ? selectedBar.depDate : selectedDate;
   const topTime = selectedBar ? selectedBar.depTimeHm : selectedTime;
@@ -555,49 +587,113 @@ export function CorridorTimeBarChart({
       {/* Compact readout line */}
       <div className="flex min-h-5 flex-wrap items-center justify-between gap-2 text-xs">
         <p className="font-mono tabular-nums text-[var(--text-muted)]">
-          {activeBar ? (
-            <>
-              <span className="font-semibold text-[var(--text-primary)]">
-                {activeBar.depTimeHm}
-              </span>
-              {" · "}
-              {activeBar.liveMaxCapacityPct != null ? (
-                <>
-                  <span className="font-semibold text-[var(--live-ink)]">
-                    {`Live ${activeBar.liveMaxCapacityPct}%`}
-                  </span>
-                  {activeBar.typicalMaxCapacityPct != null ? (
-                    <span>{` · Typical ${activeBar.typicalMaxCapacityPct}%`}</span>
-                  ) : null}
-                  {activeBar.trips.length > 1 ? (
-                    <span>{` · ${activeBar.trips.length} trains`}</span>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <span className="text-[var(--text-primary)]">
-                    {activeBar.maxCapacityPct != null
-                      ? `Max ${activeBar.maxCapacityPct}%`
-                      : activeBar.allCancelled
-                        ? "Cancelled"
-                        : "No capacity data"}
-                  </span>
-                  {activeBar.trips.length > 1 ? (
-                    <span>{` · ${activeBar.trips.length} trains`}</span>
-                  ) : null}
-                  {activeBar.hasLive ? (
-                    <span className="font-semibold text-[var(--live-ink)]">
-                      {" · Live"}
+          {activeBar ? (() => {
+            const display = activeBar.carriageDisplay;
+            const statusText = formatCrowdingSourceLabel(display.source);
+            const hoveredSeg =
+              hoveredCoach &&
+              hoveredCoach.barKey === activeBar.key &&
+              display.kind === "coaches"
+                ? display.coaches[hoveredCoach.index] ?? null
+                : null;
+            const multiTrainSuffix =
+              activeBar.trips.length > 1
+                ? ` · ${activeBar.trips.length} trains`
+                : null;
+
+            return (
+              <>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {activeBar.depTimeHm}
+                </span>
+                {" · "}
+                {hoveredSeg ? (
+                  <>
+                    <span className="text-[var(--text-primary)]">
+                      {`Coach ${hoveredSeg.coachNumber} ${hoveredSeg.loadingPct}%`}
                     </span>
-                  ) : activeBar.allCompleted ? (
-                    <span>{" · Completed"}</span>
-                  ) : !activeBar.allCancelled && activeBar.maxCapacityPct != null ? (
-                    <span>{" · Typical"}</span>
-                  ) : null}
-                </>
-              )}
-            </>
-          ) : (
+                    {` · ${getCapacityTone(hoveredSeg.loadingPct).label}`}
+                    {statusText ? (
+                      <span
+                        className={
+                          display.source === "live"
+                            ? "font-semibold text-[var(--live-ink)]"
+                            : undefined
+                        }
+                      >
+                        {` · ${statusText}`}
+                      </span>
+                    ) : null}
+                    {multiTrainSuffix ? <span>{multiTrainSuffix}</span> : null}
+                  </>
+                ) : display.kind === "coaches" ? (
+                  <>
+                    <span className="text-[var(--text-primary)]">
+                      {display.minPct === display.maxPct
+                        ? `${display.maxPct}%`
+                        : `${display.minPct}–${display.maxPct}%`}
+                    </span>
+                    <span>
+                      {` · ${display.coaches.length} ${
+                        display.coaches.length === 1 ? "coach" : "coaches"
+                      }`}
+                    </span>
+                    {statusText ? (
+                      <span
+                        className={
+                          display.source === "live"
+                            ? "font-semibold text-[var(--live-ink)]"
+                            : undefined
+                        }
+                      >
+                        {` · ${statusText}`}
+                      </span>
+                    ) : null}
+                    {display.source === "live" &&
+                    activeBar.typicalMaxCapacityPct != null ? (
+                      <span>
+                        {` · Typical max ${activeBar.typicalMaxCapacityPct}%`}
+                      </span>
+                    ) : null}
+                    {multiTrainSuffix ? <span>{multiTrainSuffix}</span> : null}
+                  </>
+                ) : display.kind === "whole_train" &&
+                  display.wholeTrainPct != null ? (
+                  <>
+                    <span className="text-[var(--text-primary)]">
+                      {`${display.wholeTrainPct}%`}
+                    </span>
+                    {statusText ? (
+                      <span
+                        className={
+                          display.source === "live"
+                            ? "font-semibold text-[var(--live-ink)]"
+                            : undefined
+                        }
+                      >
+                        {` · ${statusText}`}
+                      </span>
+                    ) : null}
+                    {multiTrainSuffix ? <span>{multiTrainSuffix}</span> : null}
+                  </>
+                ) : display.kind === "cancelled" || activeBar.allCancelled ? (
+                  <>
+                    <span className="text-[var(--text-primary)]">
+                      Cancelled
+                    </span>
+                    {multiTrainSuffix ? <span>{multiTrainSuffix}</span> : null}
+                  </>
+                ) : (
+                  <>
+                    <span className="text-[var(--text-primary)]">
+                      No capacity data
+                    </span>
+                    {multiTrainSuffix ? <span>{multiTrainSuffix}</span> : null}
+                  </>
+                )}
+              </>
+            );
+          })() : (
             <>
               <span>{windowRangeText}</span>
               {" · "}
@@ -605,7 +701,7 @@ export function CorridorTimeBarChart({
                 {totalTripCount} {totalTripCount === 1 ? "train" : "trains"}
               </span>
               {" · "}
-              <span>Max carriage capacity</span>
+              <span>Carriage crowding</span>
             </>
           )}
         </p>
@@ -621,10 +717,10 @@ export function CorridorTimeBarChart({
         ) : null}
       </div>
 
-      {/* Clickable max-capacity bar chart */}
+      {/* Clickable 90°-rotated horizontal carriage-block timeline */}
       <div
         role="region"
-        aria-label="Service maximum capacity by departure time"
+        aria-label="Carriage crowding by departure time"
         className={`transition-opacity ${loading ? "opacity-65" : "opacity-100"}`}
       >
         {bars.length === 0 ? (
@@ -634,67 +730,127 @@ export function CorridorTimeBarChart({
               : "No services in this time block."}
           </div>
         ) : (
-          <div className="relative">
-            {/* Reference horizontal guidelines spanning the bar plot height */}
-            <div
-              className="pointer-events-none absolute inset-x-0 top-0 h-24 sm:h-28"
-              aria-hidden="true"
-            >
-              <div className="absolute inset-x-0 top-0 border-t border-dashed border-[var(--border-subtle)]">
-                <span className="float-right -mt-2 bg-[var(--bg-page)] pl-1 font-mono text-[9px] leading-none text-[var(--text-muted)]">
-                  100%
-                </span>
+          <div className="space-y-1.5">
+            {hasAnyPerCarriage ? (
+              <div
+                aria-hidden="true"
+                className={`flex items-center justify-between pl-[52px] font-mono text-[10px] leading-none text-[var(--text-muted)] sm:pl-[56px] ${
+                  showRightGutter ? "pr-9" : ""
+                }`}
+              >
+                <span>← Front</span>
+                <span>Rear →</span>
               </div>
-              <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-[var(--border-subtle)]">
-                <span className="float-right -mt-2 bg-[var(--bg-page)] pl-1 font-mono text-[9px] leading-none text-[var(--text-muted)]">
-                  50%
-                </span>
-              </div>
-            </div>
+            ) : null}
 
             <div
               ref={scrollRef}
               onScroll={(e) => {
                 if (prevLayoutRef.current) {
-                  prevLayoutRef.current.scrollLeft = e.currentTarget.scrollLeft;
+                  prevLayoutRef.current.scrollTop = e.currentTarget.scrollTop;
                 }
               }}
-              onMouseLeave={() => setHoveredBarKey(null)}
-              className="no-scrollbar relative z-10 overflow-x-auto pr-8"
+              onMouseLeave={() => {
+                setHoveredBarKey(null);
+                setHoveredCoach(null);
+              }}
+              className="no-scrollbar max-h-[480px] overflow-y-auto"
             >
-              <div ref={trackRef} className="relative min-w-full">
-                {/* Bar plot row: 1 linear slot per minute */}
-                <div className="relative flex h-24 w-full items-stretch border-b border-[var(--border-subtle)] sm:h-28">
-                  {slots.map((slot) => {
-                    const bar = slot.bar;
-                    if (bar == null) {
-                      return (
-                        <span
-                          key={slot.key}
-                          aria-hidden="true"
-                          className="min-w-[4px] flex-1 sm:min-w-[5px]"
-                        />
-                      );
-                    }
+              <div
+                ref={trackRef}
+                className="relative flex w-full"
+                style={{ height: `${layout.totalHeightPx}px` }}
+              >
+                {/* Left Y-axis clock-aligned tick column */}
+                <div
+                  className="relative w-11 shrink-0 select-none sm:w-12"
+                  aria-hidden="true"
+                >
+                  {layout.ticks.map((tick) => {
+                    const labelTop =
+                      tick.yPx < 8
+                        ? 0
+                        : tick.yPx > layout.totalHeightPx - 8
+                          ? layout.totalHeightPx
+                          : tick.yPx;
+                    const labelAlign =
+                      tick.yPx < 8
+                        ? ""
+                        : tick.yPx > layout.totalHeightPx - 8
+                          ? "-translate-y-full"
+                          : "-translate-y-1/2";
 
+                    return (
+                      <div key={`${tick.slotIndex}:${tick.isSelected ? "s" : "r"}`}>
+                        <span
+                          className="absolute right-0 h-px w-[3px] -translate-y-1/2 bg-[var(--border-subtle)]"
+                          style={{ top: `${tick.yPx}px` }}
+                        />
+                        <span
+                          className={`absolute right-2 whitespace-nowrap font-mono text-[10px] leading-none tabular-nums ${labelAlign} ${
+                            tick.isSelected
+                              ? "font-semibold text-[var(--text-primary)]"
+                              : "text-[var(--text-muted)]"
+                          }`}
+                          style={{ top: `${labelTop}px` }}
+                        >
+                          {tick.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Center plot area: full-width horizontal multi-block carriage lines */}
+                <div className="relative flex-1 border-l border-[var(--border-subtle)]">
+                  {layout.nowYPx != null ? (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 z-0 border-t border-dashed border-[var(--train-ink)]/55"
+                      style={{ top: `${layout.nowYPx}px` }}
+                    />
+                  ) : null}
+
+                  {layout.rows.map((row) => {
+                    const { bar } = row;
+                    const display = bar.carriageDisplay;
                     const isSelected = selectedBarKey === bar.key;
-                    const cap = bar.maxCapacityPct;
-                    const liveCap = bar.liveMaxCapacityPct;
-                    const typicalCap = bar.typicalMaxCapacityPct;
                     const barIdx = barIndexByKey.get(bar.key) ?? 0;
                     const countLabel = `${bar.trips.length} ${
                       bar.trips.length === 1 ? "train" : "trains"
                     }`;
-                    const capLabel =
-                      liveCap != null
-                        ? typicalCap != null
-                          ? `live max ${liveCap}% capacity, typical ${typicalCap}%`
-                          : `live max ${liveCap}% capacity`
-                        : cap != null
-                          ? `max ${cap}% capacity`
-                          : bar.allCancelled
+                    const summaryLabel =
+                      display.kind === "coaches"
+                        ? `${display.coaches.length} ${
+                            display.coaches.length === 1 ? "coach" : "coaches"
+                          }, ${
+                            display.minPct === display.maxPct
+                              ? `${display.maxPct}%`
+                              : `${display.minPct}–${display.maxPct}%`
+                          } ${display.source}`
+                        : display.kind === "whole_train" &&
+                            display.wholeTrainPct != null
+                          ? `${display.wholeTrainPct}% ${display.source}`
+                          : display.kind === "cancelled" || bar.allCancelled
                             ? "cancelled"
                             : "no capacity data";
+
+                    const visualTopPx =
+                      row.yPx - row.hitTopPx - VERTICAL_BAR_HEIGHT_PX / 2;
+                    const stripStateClass = isSelected
+                      ? "opacity-100 rounded-[2px] ring-1 ring-[var(--train-ink)] ring-offset-1 ring-offset-[var(--bg-page)] forced-colors:outline forced-colors:outline-2 forced-colors:outline-[ButtonText]"
+                      : selectedBarKey != null
+                        ? "opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100"
+                        : display.source === "live"
+                          ? "opacity-100"
+                          : "opacity-80 group-hover:opacity-100 group-focus-visible:opacity-100";
+
+                    const emptyBlockCount =
+                      display.kind === "none" &&
+                      display.carriageCount &&
+                      display.carriageCount > 1
+                        ? Math.min(16, display.carriageCount)
+                        : 1;
 
                     return (
                       <button
@@ -708,160 +864,175 @@ export function CorridorTimeBarChart({
                         }}
                         type="button"
                         aria-pressed={isSelected}
-                        aria-label={`${bar.depTimeHm}, ${capLabel}, ${countLabel}`}
+                        aria-label={`${bar.depTimeHm}, ${summaryLabel}, ${countLabel}`}
                         onClick={() => onSelectBar(isSelected ? null : bar.key)}
                         onMouseEnter={() => setHoveredBarKey(bar.key)}
-                        onFocus={() => setHoveredBarKey(bar.key)}
-                        onBlur={() =>
-                          setHoveredBarKey((cur) => (cur === bar.key ? null : cur))
+                        onMouseLeave={() =>
+                          setHoveredCoach((cur) =>
+                            cur?.barKey === bar.key ? null : cur,
+                          )
                         }
+                        onFocus={() => {
+                          setHoveredBarKey(bar.key);
+                          setHoveredCoach(null);
+                        }}
+                        onBlur={() => {
+                          setHoveredBarKey((cur) =>
+                            cur === bar.key ? null : cur,
+                          );
+                          setHoveredCoach((cur) =>
+                            cur?.barKey === bar.key ? null : cur,
+                          );
+                        }}
                         onKeyDown={(e) => {
-                          if (e.key === "ArrowRight" && barIdx < bars.length - 1) {
+                          if (
+                            (e.key === "ArrowDown" || e.key === "ArrowRight") &&
+                            barIdx < bars.length - 1
+                          ) {
                             e.preventDefault();
                             barElMapRef.current.get(bars[barIdx + 1].key)?.focus();
-                          } else if (e.key === "ArrowLeft" && barIdx > 0) {
+                          } else if (
+                            (e.key === "ArrowUp" || e.key === "ArrowLeft") &&
+                            barIdx > 0
+                          ) {
                             e.preventDefault();
                             barElMapRef.current.get(bars[barIdx - 1].key)?.focus();
+                          } else if (e.key === "Home" && bars.length > 0) {
+                            e.preventDefault();
+                            barElMapRef.current.get(bars[0].key)?.focus();
+                          } else if (e.key === "End" && bars.length > 0) {
+                            e.preventDefault();
+                            barElMapRef.current
+                              .get(bars[bars.length - 1].key)
+                              ?.focus();
                           }
                         }}
-                        className="group flex min-w-[4px] flex-1 cursor-pointer items-end justify-center px-[0.5px] pb-[1px] focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--train-ink)] sm:min-w-[5px] sm:px-[1px]"
+                        className="group absolute inset-x-0 z-10 cursor-pointer bg-transparent pl-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--train-ink)]"
+                        style={{
+                          top: `${row.hitTopPx}px`,
+                          height: `${row.hitHeightPx}px`,
+                        }}
                       >
-                        {liveCap != null ? (
-                          <span className="relative block h-full w-full max-w-[16px]">
-                            {typicalCap != null ? (
-                              <span
-                                aria-hidden="true"
-                                className={`absolute inset-x-0 bottom-0 rounded-t-[1px] transition-colors sm:rounded-t-[2px] ${
-                                  isSelected
-                                    ? "bg-[var(--train-ink)]/38 forced-colors:border forced-colors:border-[ButtonText]"
-                                    : "bg-[var(--text-muted)]/42 group-hover:bg-[var(--text-muted)]/62 forced-colors:border forced-colors:border-[ButtonText]"
-                                }`}
-                                style={{ height: formatBarHeightPct(typicalCap) }}
-                              />
-                            ) : null}
+                        <span
+                          className={`absolute left-2 right-0 transition-opacity ${stripStateClass}`}
+                          style={{
+                            top: `${visualTopPx}px`,
+                            height: `${VERTICAL_BAR_HEIGHT_PX}px`,
+                          }}
+                        >
+                          {display.kind === "coaches" ? (
                             <span
-                              aria-hidden="true"
-                              className={`absolute inset-x-0 bottom-0 transition-colors ${
-                                typicalCap == null || liveCap >= typicalCap
-                                  ? "rounded-t-[1px] sm:rounded-t-[2px]"
-                                  : ""
-                              } ${
-                                isSelected
-                                  ? "bg-[var(--live-ink)] forced-colors:bg-[Highlight]"
-                                  : "bg-[var(--live-ink)]/88 group-hover:bg-[var(--live-ink)] forced-colors:bg-[Highlight]"
-                              }`}
-                              style={{ height: formatBarHeightPct(liveCap) }}
+                              className="grid h-full w-full gap-[2px]"
+                              style={{
+                                gridTemplateColumns: `repeat(${display.coaches.length}, minmax(0, 1fr))`,
+                              }}
+                            >
+                              {display.coaches.map((coach, idx) => {
+                                const tone = getCapacityTone(coach.loadingPct);
+                                return (
+                                  <span
+                                    key={`${coach.coachNumber}-${idx}`}
+                                    title={`Coach ${coach.coachNumber}: ${coach.loadingPct}% (${tone.label})`}
+                                    onMouseEnter={() =>
+                                      setHoveredCoach({
+                                        barKey: bar.key,
+                                        index: idx,
+                                      })
+                                    }
+                                    className="block h-full rounded-[1.5px]"
+                                    style={{
+                                      backgroundColor: tone.barVar,
+                                      forcedColorAdjust: "none",
+                                    }}
+                                  />
+                                );
+                              })}
+                            </span>
+                          ) : display.kind === "whole_train" &&
+                            display.wholeTrainPct != null ? (
+                            <span
+                              className="block h-full w-full rounded-[1.5px]"
+                              style={{
+                                backgroundColor: getCapacityTone(
+                                  display.wholeTrainPct,
+                                ).barVar,
+                                forcedColorAdjust: "none",
+                              }}
                             />
-                            {typicalCap != null &&
-                            liveCap > typicalCap &&
-                            typicalCap >= 6 &&
-                            liveCap - typicalCap >= 4 ? (
-                              <span
-                                aria-hidden="true"
-                                className="pointer-events-none absolute inset-x-0 h-[1.5px] bg-[var(--bg-page)]/90 forced-colors:bg-[Canvas]"
-                                style={{ bottom: formatBarHeightPct(typicalCap) }}
-                              />
-                            ) : null}
-                            {isSelected ? (
-                              <span
-                                aria-hidden="true"
-                                className="pointer-events-none absolute inset-x-0 bottom-0 rounded-t-[1px] ring-1 ring-[var(--train-ink)] forced-colors:outline forced-colors:outline-2 forced-colors:outline-[ButtonText] sm:rounded-t-[2px]"
-                                style={{
-                                  height: formatBarHeightPct(
-                                    typicalCap != null
-                                      ? Math.max(liveCap, typicalCap)
-                                      : liveCap,
-                                  ),
-                                }}
-                              />
-                            ) : null}
-                          </span>
-                        ) : cap != null ? (
-                          <span
-                            className={`block w-full max-w-[16px] rounded-t-[1px] transition-colors sm:rounded-t-[2px] ${
-                              isSelected
-                                ? "bg-[var(--train-ink)] forced-colors:bg-[Highlight]"
-                                : "bg-[var(--text-muted)]/42 group-hover:bg-[var(--text-muted)]/68 forced-colors:border forced-colors:border-[ButtonText]"
-                            }`}
-                            style={{
-                              height: formatBarHeightPct(cap),
-                            }}
-                          />
-                        ) : bar.allCancelled ? (
-                          <span
-                            className={`block h-[8%] w-full max-w-[16px] rounded-t-[1px] border border-dashed transition-colors sm:rounded-t-[2px] ${
-                              isSelected
-                                ? "border-[var(--signal-crimson)] bg-[var(--signal-crimson)]/25"
-                                : "border-[var(--signal-crimson)]/60 group-hover:bg-[var(--signal-crimson)]/15"
-                            }`}
-                          />
-                        ) : (
-                          <span
-                            className={`block h-[6%] w-full max-w-[16px] rounded-t-[1px] border border-dashed transition-colors sm:rounded-t-[2px] ${
-                              isSelected
-                                ? "border-[var(--train-ink)] bg-[var(--train-ink)]/25 forced-colors:bg-[Highlight]"
-                                : "border-[var(--border-control)]/70 group-hover:bg-[var(--text-muted)]/20"
-                            }`}
-                          />
-                        )}
+                          ) : display.kind === "cancelled" ||
+                            bar.allCancelled ? (
+                            <span className="block h-full w-full rounded-[1.5px] border border-dashed border-[var(--signal-crimson)]/65 bg-[var(--signal-crimson)]/15" />
+                          ) : emptyBlockCount > 1 ? (
+                            <span
+                              className="grid h-full w-full gap-[2px]"
+                              style={{
+                                gridTemplateColumns: `repeat(${emptyBlockCount}, minmax(0, 1fr))`,
+                              }}
+                            >
+                              {Array.from(
+                                { length: emptyBlockCount },
+                                (_, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="block h-full rounded-[1.5px] border border-dashed border-[var(--border-control)]/55"
+                                  />
+                                ),
+                              )}
+                            </span>
+                          ) : (
+                            <span className="block h-full w-full rounded-[1.5px] border border-dashed border-[var(--border-control)]/55" />
+                          )}
+                        </span>
                       </button>
                     );
                   })}
+                </div>
 
-                  {nowSlotRatio != null ? (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-0 bottom-0 z-20 w-0"
-                      style={{ left: `${(nowSlotRatio * 100).toFixed(4)}%` }}
-                    >
-                      <span className="absolute top-0 bottom-0 left-0 border-l border-dashed border-[var(--train-ink)]/55" />
+                {/* Right indicator gutter: live dots & "Now" label */}
+                {showRightGutter ? (
+                  <div
+                    className="relative w-9 shrink-0 select-none"
+                    aria-hidden="true"
+                  >
+                    {layout.rows.map((row) => {
+                      if (row.bar.carriageDisplay.source !== "live") return null;
+                      const isSelected = selectedBarKey === row.bar.key;
+                      return (
+                        <span
+                          key={`live-${row.bar.key}`}
+                          className={`absolute left-[6px] h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[var(--live-ink)] transition-opacity ${
+                            selectedBarKey != null && !isSelected
+                              ? "opacity-45"
+                              : "opacity-100"
+                          }`}
+                          style={{ top: `${row.yPx}px` }}
+                        />
+                      );
+                    })}
+                    {layout.nowYPx != null ? (
                       <span
-                        className={`absolute top-0 left-0 bg-[var(--bg-page)] px-0.5 font-mono text-[9px] leading-none text-[var(--text-muted)] ${
-                          nowSlotRatio < 0.04
+                        className={`absolute right-0 bg-[var(--bg-page)] px-0.5 font-mono text-[9px] leading-none text-[var(--text-muted)] ${
+                          layout.nowYPx < 8
                             ? ""
-                            : nowSlotRatio > 0.96
-                              ? "-translate-x-full"
-                              : "-translate-x-1/2"
+                            : layout.nowYPx > layout.totalHeightPx - 8
+                              ? "-translate-y-full"
+                              : "-translate-y-1/2"
                         }`}
+                        style={{
+                          top: `${
+                            layout.nowYPx < 8
+                              ? 0
+                              : layout.nowYPx > layout.totalHeightPx - 8
+                                ? layout.totalHeightPx
+                                : layout.nowYPx
+                          }px`,
+                        }}
                       >
                         Now
                       </span>
-                    </span>
-                  ) : null}
-                </div>
-
-                {/* X-axis clock-aligned tick row */}
-                <div className="relative h-5 w-full" aria-hidden="true">
-                  {slotTicks.map((tick) => {
-                    const pct = ((tick.slotIndex + 0.5) / slots.length) * 100;
-                    const labelLeft = pct < 4 ? "0%" : `${pct.toFixed(4)}%`;
-                    const labelAlign =
-                      pct < 4
-                        ? ""
-                        : pct > 96
-                          ? "-translate-x-full"
-                          : "-translate-x-1/2";
-
-                    return (
-                      <div key={`${tick.slotIndex}:${tick.isSelected ? "s" : "r"}`}>
-                        <span
-                          className="absolute top-0 h-[3px] w-px -translate-x-1/2 bg-[var(--border-subtle)]"
-                          style={{ left: `${pct.toFixed(4)}%` }}
-                        />
-                        <span
-                          className={`absolute top-1 whitespace-nowrap font-mono text-[10px] leading-none tabular-nums ${labelAlign} ${
-                            tick.isSelected
-                              ? "font-semibold text-[var(--text-primary)]"
-                              : "text-[var(--text-muted)]"
-                          }`}
-                          style={{ left: labelLeft }}
-                        >
-                          {tick.label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             </div>
           </div>

@@ -13,6 +13,28 @@ export type CorridorStepResult =
       autoSelectBar: "first" | "last";
     };
 
+export type CorridorBarCrowdingSource =
+  | "live"
+  | "typical"
+  | "completed"
+  | "cancelled"
+  | "none";
+
+export interface CorridorCoachSegment {
+  coachNumber: string;
+  loadingPct: number;
+}
+
+export interface CorridorBarCarriageDisplay {
+  source: CorridorBarCrowdingSource;
+  kind: "coaches" | "whole_train" | "cancelled" | "none";
+  coaches: CorridorCoachSegment[];
+  wholeTrainPct: number | null;
+  minPct: number | null;
+  maxPct: number | null;
+  carriageCount: number | null;
+}
+
 export interface CorridorTimeBar {
   key: string;
   depDate: string;
@@ -21,6 +43,7 @@ export interface CorridorTimeBar {
   maxCapacityPct: number | null;
   liveMaxCapacityPct: number | null;
   typicalMaxCapacityPct: number | null;
+  carriageDisplay: CorridorBarCarriageDisplay;
   trips: LiveTripSnapshot[];
   hasLive: boolean;
   allCancelled: boolean;
@@ -229,6 +252,209 @@ export function getTripMaxCapacityPct(trip: LiveTripSnapshot): number | null {
   return getTripTypicalMaxCapacityPct(trip);
 }
 
+function extractValidCoaches(
+  coaches: ReadonlyArray<{ coachNumber: string; loadingPct: number }> | undefined,
+): CorridorCoachSegment[] {
+  if (!coaches || coaches.length === 0) return [];
+  const valid: CorridorCoachSegment[] = [];
+  for (const c of coaches) {
+    if (Number.isFinite(c.loadingPct)) {
+      valid.push({
+        coachNumber: c.coachNumber,
+        loadingPct: clampPct(c.loadingPct),
+      });
+    }
+  }
+  return valid;
+}
+
+function buildCoachesDisplay(
+  source: Exclude<CorridorBarCrowdingSource, "cancelled" | "none">,
+  coaches: CorridorCoachSegment[],
+): CorridorBarCarriageDisplay {
+  let minPct = coaches[0].loadingPct;
+  let maxPct = coaches[0].loadingPct;
+  for (let i = 1; i < coaches.length; i++) {
+    const pct = coaches[i].loadingPct;
+    if (pct < minPct) minPct = pct;
+    if (pct > maxPct) maxPct = pct;
+  }
+  return {
+    source,
+    kind: "coaches",
+    coaches,
+    wholeTrainPct: null,
+    minPct,
+    maxPct,
+    carriageCount: coaches.length,
+  };
+}
+
+function buildWholeTrainDisplay(
+  source: Exclude<CorridorBarCrowdingSource, "cancelled" | "none">,
+  pct: number,
+  carriageCount: number | null,
+): CorridorBarCarriageDisplay {
+  const clamped = clampPct(pct);
+  return {
+    source,
+    kind: "whole_train",
+    coaches: [],
+    wholeTrainPct: clamped,
+    minPct: clamped,
+    maxPct: clamped,
+    carriageCount,
+  };
+}
+
+/**
+ * Resolves the carriage-by-carriage (or whole-train / empty / cancelled) display
+ * for a single trip snapshot, preserving coach order as front-to-rear.
+ */
+export function resolveTripCarriageDisplay(
+  trip: LiveTripSnapshot,
+): CorridorBarCarriageDisplay {
+  const noneDisplay: CorridorBarCarriageDisplay = {
+    source: "none",
+    kind: "none",
+    coaches: [],
+    wholeTrainPct: null,
+    minPct: null,
+    maxPct: null,
+    carriageCount: trip.carriageCount,
+  };
+
+  if (trip.status === "cancelled" || trip.status === "not_running") {
+    return {
+      source: "cancelled",
+      kind: "cancelled",
+      coaches: [],
+      wholeTrainPct: null,
+      minPct: null,
+      maxPct: null,
+      carriageCount: trip.carriageCount,
+    };
+  }
+
+  if (trip.status === "live") {
+    const liveCoaches = extractValidCoaches(trip.liveCoaches);
+    if (liveCoaches.length > 0) {
+      return buildCoachesDisplay("live", liveCoaches);
+    }
+    if (trip.liveWholeTrainPct != null && Number.isFinite(trip.liveWholeTrainPct)) {
+      return buildWholeTrainDisplay("live", trip.liveWholeTrainPct, trip.carriageCount);
+    }
+    const histCoaches = extractValidCoaches(trip.historicalCoaches);
+    if (histCoaches.length > 0) {
+      return buildCoachesDisplay("typical", histCoaches);
+    }
+    if (
+      trip.historicalWholeTrainPct != null &&
+      Number.isFinite(trip.historicalWholeTrainPct)
+    ) {
+      return buildWholeTrainDisplay(
+        "typical",
+        trip.historicalWholeTrainPct,
+        trip.carriageCount,
+      );
+    }
+    return noneDisplay;
+  }
+
+  if (trip.status === "completed") {
+    const completedCoaches = extractValidCoaches(trip.completedCoaches);
+    if (completedCoaches.length > 0) {
+      return buildCoachesDisplay("completed", completedCoaches);
+    }
+    if (
+      trip.completedWholeTrainPct != null &&
+      Number.isFinite(trip.completedWholeTrainPct)
+    ) {
+      return buildWholeTrainDisplay(
+        "completed",
+        trip.completedWholeTrainPct,
+        trip.carriageCount,
+      );
+    }
+    return noneDisplay;
+  }
+
+  // scheduled | running (without live sensor)
+  const histCoaches = extractValidCoaches(trip.historicalCoaches);
+  if (histCoaches.length > 0) {
+    return buildCoachesDisplay("typical", histCoaches);
+  }
+  if (
+    trip.historicalWholeTrainPct != null &&
+    Number.isFinite(trip.historicalWholeTrainPct)
+  ) {
+    return buildWholeTrainDisplay(
+      "typical",
+      trip.historicalWholeTrainPct,
+      trip.carriageCount,
+    );
+  }
+  return noneDisplay;
+}
+
+function getCarriageDisplayPriority(d: CorridorBarCarriageDisplay): number {
+  if (d.source === "live" && d.kind === "coaches") return 5;
+  if (d.source === "live" && d.kind === "whole_train") return 4;
+  if ((d.source === "typical" || d.source === "completed") && d.kind === "coaches") {
+    return 3;
+  }
+  if (
+    (d.source === "typical" || d.source === "completed") &&
+    d.kind === "whole_train"
+  ) {
+    return 2;
+  }
+  if (d.source === "none") return 1;
+  return 0;
+}
+
+/**
+ * Picks the highest-priority carriage display across trips sharing the same departure minute.
+ * Live per-carriage beats live whole-train, which beats typical/completed per-carriage, etc.
+ */
+export function resolveBarCarriageDisplay(
+  trips: ReadonlyArray<LiveTripSnapshot>,
+): CorridorBarCarriageDisplay {
+  if (trips.length === 0) {
+    return {
+      source: "none",
+      kind: "none",
+      coaches: [],
+      wholeTrainPct: null,
+      minPct: null,
+      maxPct: null,
+      carriageCount: null,
+    };
+  }
+
+  let best = resolveTripCarriageDisplay(trips[0]);
+  let bestPriority = getCarriageDisplayPriority(best);
+  let bestMax = best.maxPct ?? -1;
+
+  for (let i = 1; i < trips.length; i++) {
+    const candidate = resolveTripCarriageDisplay(trips[i]);
+    const priority = getCarriageDisplayPriority(candidate);
+    const max = candidate.maxPct ?? -1;
+    const isBetter =
+      priority > bestPriority ||
+      (priority === bestPriority &&
+        (max > bestMax ||
+          (max === bestMax && candidate.coaches.length > best.coaches.length)));
+    if (isBetter) {
+      best = candidate;
+      bestPriority = priority;
+      bestMax = max;
+    }
+  }
+
+  return best;
+}
+
 /**
  * Groups trips sharing the exact same UK departure minute into chronologically sorted bars.
  * Each bar's maxCapacityPct is the highest capacity across all carriages of all trips in that bar.
@@ -265,6 +491,7 @@ export function buildCorridorTimeBars(
         maxCapacityPct: tripMax,
         liveMaxCapacityPct: tripLiveMax,
         typicalMaxCapacityPct: tripTypicalMax,
+        carriageDisplay: resolveTripCarriageDisplay(trip),
         trips: [trip],
         hasLive: trip.status === "live",
         allCancelled: trip.status === "cancelled",
@@ -301,7 +528,7 @@ export function buildCorridorTimeBars(
     }
   }
 
-  return Array.from(byKey.values()).sort((a, b) => {
+  const sorted = Array.from(byKey.values()).sort((a, b) => {
     if (a.depMs != null && b.depMs != null && a.depMs !== b.depMs) {
       return a.depMs - b.depMs;
     }
@@ -309,6 +536,12 @@ export function buildCorridorTimeBars(
     if (a.depMs == null && b.depMs != null) return 1;
     return a.key.localeCompare(b.key);
   });
+
+  for (const bar of sorted) {
+    bar.carriageDisplay = resolveBarCarriageDisplay(bar.trips);
+  }
+
+  return sorted;
 }
 
 /**
@@ -828,4 +1061,215 @@ export function computeTimeSlotTicks(
   }
 
   return ticks;
+}
+
+export const VERTICAL_BAR_HEIGHT_PX = 8;
+export const VERTICAL_MIN_BAR_PITCH_PX = 12;
+
+export interface CorridorVerticalBarLayout {
+  bar: CorridorTimeBar;
+  slotIndex: number;
+  /** Visual center Y coordinate in px within the track */
+  yPx: number;
+  /** Ideal un-nudged linear Y coordinate in px */
+  idealYPx: number;
+  /** Non-overlapping clickable button top in px */
+  hitTopPx: number;
+  /** Non-overlapping clickable button height in px */
+  hitHeightPx: number;
+}
+
+export interface CorridorVerticalTick {
+  slotIndex: number;
+  yPx: number;
+  label: string;
+  isSelected: boolean;
+}
+
+export interface CorridorVerticalTimelineLayout {
+  totalHeightPx: number;
+  plotHeightPx: number;
+  padTopPx: number;
+  rows: CorridorVerticalBarLayout[];
+  ticks: CorridorVerticalTick[];
+  nowYPx: number | null;
+  referenceYPx: number | null;
+}
+
+const VERTICAL_TICK_STEPS_MIN = [5, 10, 15, 30, 60, 120] as const;
+
+/**
+ * Computes deterministic vertical pixel coordinates for the 90°-rotated horizontal
+ * carriage-block timeline, preserving exact linear time spacing wherever rows do not
+ * collide and applying 1D Pool-Adjacent-Violators cluster centering otherwise.
+ */
+export function computeVerticalTimelineLayout({
+  slots,
+  selectedBarKey,
+  nowSlotRatio,
+  referenceSlotRatio,
+}: {
+  slots: ReadonlyArray<CorridorTimeSlot>;
+  selectedBarKey: string | null;
+  nowSlotRatio: number | null;
+  referenceSlotRatio: number | null;
+}): CorridorVerticalTimelineLayout {
+  const padTopPx = 8;
+  const padBottomPx = 8;
+  const halfBar = VERTICAL_BAR_HEIGHT_PX / 2;
+  const maxHitExtra = 8;
+
+  const barEntries: Array<{ slotIndex: number; bar: CorridorTimeBar }> = [];
+  for (let i = 0; i < slots.length; i++) {
+    const bar = slots[i].bar;
+    if (bar != null) {
+      barEntries.push({ slotIndex: i, bar });
+    }
+  }
+
+  const slotCount = Math.max(1, slots.length);
+  const minRequiredForBars =
+    Math.max(0, barEntries.length - 1) * VERTICAL_MIN_BAR_PITCH_PX;
+  const baseHeight =
+    barEntries.length <= 4
+      ? 180
+      : Math.max(240, Math.min(360, barEntries.length * 16));
+  const denseWindowBonus =
+    slotCount <= 35 && barEntries.length >= 6
+      ? Math.min(360, slotCount * VERTICAL_MIN_BAR_PITCH_PX)
+      : 0;
+  const plotHeightPx = Math.max(baseHeight, denseWindowBonus, minRequiredForBars);
+  const totalHeightPx = padTopPx + plotHeightPx + padBottomPx;
+
+  const minY = padTopPx;
+  const maxY = padTopPx + plotHeightPx;
+  const idealYs = barEntries.map(
+    (entry) => padTopPx + ((entry.slotIndex + 0.5) / slotCount) * plotHeightPx,
+  );
+
+  // 1D Pool-Adjacent-Violators cluster centering so colliding bars separate symmetrically
+  type Cluster = {
+    start: number;
+    end: number;
+    idealSum: number;
+    first: number;
+    last: number;
+  };
+  const makeCluster = (start: number, end: number, idealSum: number): Cluster => {
+    const count = end - start + 1;
+    const span = (count - 1) * VERTICAL_MIN_BAR_PITCH_PX;
+    const rawFirst = idealSum / count - span / 2;
+    const first = Math.max(minY, Math.min(maxY - span, rawFirst));
+    return { start, end, idealSum, first, last: first + span };
+  };
+
+  const clusters: Cluster[] = [];
+  for (let i = 0; i < barEntries.length; i++) {
+    let cur = makeCluster(i, i, idealYs[i]);
+    while (
+      clusters.length > 0 &&
+      clusters[clusters.length - 1].last + VERTICAL_MIN_BAR_PITCH_PX > cur.first
+    ) {
+      const prev = clusters.pop()!;
+      cur = makeCluster(prev.start, cur.end, prev.idealSum + cur.idealSum);
+    }
+    clusters.push(cur);
+  }
+
+  const yValues = new Array<number>(barEntries.length);
+  for (const c of clusters) {
+    for (let i = c.start; i <= c.end; i++) {
+      yValues[i] = c.first + (i - c.start) * VERTICAL_MIN_BAR_PITCH_PX;
+    }
+  }
+
+  if (yValues.length > 0) {
+    yValues[0] = Math.max(minY, yValues[0]);
+    for (let i = 1; i < yValues.length; i++) {
+      if (yValues[i] < yValues[i - 1] + VERTICAL_MIN_BAR_PITCH_PX) {
+        yValues[i] = yValues[i - 1] + VERTICAL_MIN_BAR_PITCH_PX;
+      }
+    }
+    const lastIdx = yValues.length - 1;
+    if (yValues[lastIdx] > maxY) {
+      yValues[lastIdx] = maxY;
+      for (let i = lastIdx - 1; i >= 0; i--) {
+        if (yValues[i] > yValues[i + 1] - VERTICAL_MIN_BAR_PITCH_PX) {
+          yValues[i] = yValues[i + 1] - VERTICAL_MIN_BAR_PITCH_PX;
+        }
+      }
+    }
+  }
+
+  const rows: CorridorVerticalBarLayout[] = barEntries.map((entry, i) => {
+    const yPx = yValues[i];
+    const aboveBound = i === 0 ? 0 : (yValues[i - 1] + yPx) / 2;
+    const belowBound =
+      i === barEntries.length - 1 ? totalHeightPx : (yPx + yValues[i + 1]) / 2;
+    const hitTopPx = Math.max(aboveBound, yPx - halfBar - maxHitExtra);
+    const hitBottomPx = Math.min(belowBound, yPx + halfBar + maxHitExtra);
+    return {
+      bar: entry.bar,
+      slotIndex: entry.slotIndex,
+      yPx,
+      idealYPx: idealYs[i],
+      hitTopPx,
+      hitHeightPx: Math.max(VERTICAL_BAR_HEIGHT_PX, hitBottomPx - hitTopPx),
+    };
+  });
+
+  const selectedRow = selectedBarKey
+    ? rows.find((r) => r.bar.key === selectedBarKey) ?? null
+    : null;
+
+  const pxPerMin = plotHeightPx / slotCount;
+  const stepMin =
+    VERTICAL_TICK_STEPS_MIN.find((step) => step * pxPerMin >= 26) ?? 120;
+
+  const ticks: CorridorVerticalTick[] = [];
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i];
+    const hour = Number(slot.depTimeHm.slice(0, 2));
+    const minute = Number(slot.depTimeHm.slice(3, 5));
+    if (!Number.isFinite(hour) || !Number.isFinite(minute)) continue;
+    const matchesStep =
+      stepMin < 60
+        ? minute % stepMin === 0
+        : stepMin === 60
+          ? minute === 0
+          : minute === 0 && hour % 2 === 0;
+    if (!matchesStep) continue;
+    const yPx = padTopPx + ((i + 0.5) / slotCount) * plotHeightPx;
+    if (selectedRow && Math.abs(yPx - selectedRow.yPx) < 16) continue;
+    ticks.push({
+      slotIndex: i,
+      yPx,
+      label: slot.depTimeHm,
+      isSelected: false,
+    });
+  }
+
+  if (selectedRow) {
+    ticks.push({
+      slotIndex: selectedRow.slotIndex,
+      yPx: selectedRow.yPx,
+      label: selectedRow.bar.depTimeHm,
+      isSelected: true,
+    });
+    ticks.sort((a, b) => a.yPx - b.yPx);
+  }
+
+  return {
+    totalHeightPx,
+    plotHeightPx,
+    padTopPx,
+    rows,
+    ticks,
+    nowYPx:
+      nowSlotRatio != null ? padTopPx + nowSlotRatio * plotHeightPx : null,
+    referenceYPx:
+      referenceSlotRatio != null
+        ? padTopPx + referenceSlotRatio * plotHeightPx
+        : null,
+  };
 }
