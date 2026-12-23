@@ -59,7 +59,7 @@ export function buildRouteEditorial(
 
   const parts1: string[] = [];
   parts1.push(
-    `Over ${period}, ${summary.evaluatedRuns.toLocaleString()} concluded ${primaryOperator.name} services ran from ${route.originName} to ${route.destName}, achieving ${formatPct(summary.ppmPct)} PPM (arriving within ${ppmLimit} minutes of schedule) and ${formatPct(summary.onTime3mPct)} within 3 minutes—indicating ${punctualityTierNote(summary.ppmPct)}.`,
+    `Over ${period}, ${summary.evaluatedRuns.toLocaleString("en-GB")} concluded ${primaryOperator.name} services ran from ${route.originName} to ${route.destName}, achieving ${formatPct(summary.ppmPct)} PPM (arriving within ${ppmLimit} minutes of schedule) and ${formatPct(summary.onTime3mPct)} within 3 minutes—indicating ${punctualityTierNote(summary.ppmPct)}.`,
   );
 
   parts1.push(
@@ -99,7 +99,7 @@ export function buildRouteEditorial(
   }
 
   parts2.push(
-    `${formatPct(summary.delayRepayRatePct)} of concluded services (${summary.drEligibleRuns.toLocaleString()} runs) met ${primaryOperator.shortName}'s ${primaryOperator.delayRepayMin}+ minute ${primaryOperator.compensationScheme} threshold.`,
+    `${formatPct(summary.delayRepayRatePct)} of concluded services (${summary.drEligibleRuns.toLocaleString("en-GB")} runs) met ${primaryOperator.shortName}'s ${primaryOperator.delayRepayMin}+ minute ${primaryOperator.compensationScheme} threshold.`,
   );
 
   return [parts1.join(" "), parts2.join(" ")];
@@ -121,8 +121,8 @@ export function buildOperatorEditorial(
   }
 
   const p1: string[] = [
-    `Across ${period}, ${operator.name} (${operator.code}) recorded ${summary.evaluatedRuns.toLocaleString()} concluded services out of ${summary.totalRuns.toLocaleString()} scheduled, posting ${formatPct(summary.ppmPct)} PPM (<${operator.ppmThresholdMin}m) and ${formatPct(summary.onTime3mPct)} arriving within 3 minutes.`,
-    `The operator's average delay stood at ${summary.avgDelayMin.toFixed(1)} minutes (maximum +${summary.maxDelayMin}m), alongside a ${formatPct(summary.cancelRatePct)} weighted cancellation rate (${summary.cancelledRuns.toLocaleString()} full and ${summary.partCancelledRuns.toLocaleString()} part cancellations).`,
+    `Across ${period}, ${operator.name} (${operator.code}) recorded ${summary.evaluatedRuns.toLocaleString("en-GB")} concluded services out of ${summary.totalRuns.toLocaleString("en-GB")} scheduled, posting ${formatPct(summary.ppmPct)} PPM (<${operator.ppmThresholdMin}m) and ${formatPct(summary.onTime3mPct)} arriving within 3 minutes.`,
+    `The operator's average delay stood at ${summary.avgDelayMin.toFixed(1)} minutes (maximum +${summary.maxDelayMin}m), alongside a ${formatPct(summary.cancelRatePct)} weighted cancellation rate (${summary.cancelledRuns.toLocaleString("en-GB")} full and ${summary.partCancelledRuns.toLocaleString("en-GB")} part cancellations).`,
   ];
 
   const p2: string[] = [];
@@ -142,7 +142,7 @@ export function buildOperatorEditorial(
   }
 
   p2.push(
-    `In total, ${summary.drEligibleRuns.toLocaleString()} concluded ${operator.shortName} services qualified under its ${operator.delayRepayMin}+ minute ${operator.compensationScheme} threshold.`,
+    `In total, ${summary.drEligibleRuns.toLocaleString("en-GB")} concluded ${operator.shortName} services qualified under its ${operator.delayRepayMin}+ minute ${operator.compensationScheme} threshold.`,
   );
 
   return [p1.join(" "), p2.join(" ")];
@@ -161,8 +161,8 @@ export function buildTrainClassEditorial(
   const p1: string[] = [];
   if (summary.evaluatedRuns > 0) {
     p1.push(
-      `Over ${period}, ${trainClass} rolling stock completed ${summary.evaluatedRuns.toLocaleString()} concluded passenger services${opNames ? ` with ${opNames}` : ""}, recording ${formatPct(summary.ppmPct)} PPM and ${formatPct(summary.onTime3mPct)} within 3 minutes.`,
-      `Services averaged ${summary.avgDelayMin.toFixed(1)} minutes delay with a ${formatPct(summary.cancelRatePct)} weighted cancellation rate (${summary.cancelledRuns.toLocaleString()} full and ${summary.partCancelledRuns.toLocaleString()} part cancellations).`,
+      `Over ${period}, ${trainClass} rolling stock completed ${summary.evaluatedRuns.toLocaleString("en-GB")} concluded passenger services${opNames ? ` with ${opNames}` : ""}, recording ${formatPct(summary.ppmPct)} PPM and ${formatPct(summary.onTime3mPct)} within 3 minutes.`,
+      `Services averaged ${summary.avgDelayMin.toFixed(1)} minutes delay with a ${formatPct(summary.cancelRatePct)} weighted cancellation rate (${summary.cancelledRuns.toLocaleString("en-GB")} full and ${summary.partCancelledRuns.toLocaleString("en-GB")} part cancellations).`,
     );
   } else {
     p1.push(
@@ -192,7 +192,7 @@ export function buildTrainClassEditorial(
 
   if (summary.totalDefects > 0) {
     p2.push(
-      `Across the window, ${summary.runsWithDefects.toLocaleString()} runs carried open WebGemini maintenance log entries (note that operators vary in closing historical backlog entries).`,
+      `Across the window, ${summary.runsWithDefects.toLocaleString("en-GB")} runs carried open WebGemini maintenance log entries (note that operators vary in closing historical backlog entries).`,
     );
   }
 

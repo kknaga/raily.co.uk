@@ -133,7 +133,7 @@ export default async function TrainClassPage({
             summary.evaluatedRuns > 0 && summary.ppmPct >= 85 ? "good" : "default"
           }
           barPct={summary.evaluatedRuns > 0 ? summary.ppmPct : undefined}
-          subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.evaluatedRuns.toLocaleString()} concluded`}
+          subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.evaluatedRuns.toLocaleString("en-GB")} concluded`}
         />
         <MetricCard
           label="Average Delay"
@@ -163,9 +163,9 @@ export default async function TrainClassPage({
         />
         <MetricCard
           label="WebGemini Log Entries"
-          value={summary.totalDefects.toLocaleString()}
+          value={summary.totalDefects.toLocaleString("en-GB")}
           tone={summary.totalDefects > 0 ? "warn" : "good"}
-          subtext={`Peak daily unique WebGemini entries across ${summary.runsWithDefects.toLocaleString()} runs (raw TOC backlog; operators vary on closing historical items)`}
+          subtext={`Peak daily unique WebGemini entries across ${summary.runsWithDefects.toLocaleString("en-GB")} runs (raw TOC backlog; operators vary on closing historical items)`}
         />
       </section>
 
@@ -262,7 +262,7 @@ export default async function TrainClassPage({
                       ))}
                       {extraCount > 0 ? (
                         <li className="italic">
-                          …plus {extraCount.toLocaleString()} more logged
+                          …plus {extraCount.toLocaleString("en-GB")} more logged
                           entries on this run
                         </li>
                       ) : null}

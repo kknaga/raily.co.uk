@@ -549,7 +549,7 @@ export function NetworkStatsExplorer({
                       {r.routeLabel}
                     </p>
                     <p className="text-[11px] text-[var(--text-muted)]">
-                      {r.operatorShortName} · {r.samples.toLocaleString()} runs
+                      {r.operatorShortName} · {r.samples.toLocaleString("en-GB")} runs
                     </p>
                   </div>
                   <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">

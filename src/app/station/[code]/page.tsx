@@ -176,12 +176,12 @@ export default async function StationProfilePage({
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <MetricCard
             label="Trains / day"
-            value={summary.avgCallsPerDay.toLocaleString()}
-            subtext={`${summary.totalCalls.toLocaleString()} calls in window`}
+            value={summary.avgCallsPerDay.toLocaleString("en-GB")}
+            subtext={`${summary.totalCalls.toLocaleString("en-GB")} calls in window`}
           />
           <MetricCard
             label="Starting / terminating"
-            value={`${summary.originCount.toLocaleString()} / ${summary.destCount.toLocaleString()}`}
+            value={`${summary.originCount.toLocaleString("en-GB")} / ${summary.destCount.toLocaleString("en-GB")}`}
             subtext="Origin starts / destination arrivals"
           />
           <MetricCard
@@ -195,7 +195,7 @@ export default async function StationProfilePage({
             value={`${summary.cancelRatePct.toFixed(1)}%`}
             tone={summary.cancelRatePct >= 5 ? "bad" : "default"}
             barPct={summary.cancelRatePct}
-            subtext={`${summary.cancelledCalls.toLocaleString()} cancelled calls`}
+            subtext={`${summary.cancelledCalls.toLocaleString("en-GB")} cancelled calls`}
           />
         </div>
 

@@ -842,7 +842,7 @@ export function TripLiveAndHistoryView({
                 </h2>
                 {history.totalSamples > 0 ? (
                   <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
-                    · {history.totalSamples.toLocaleString()} readings
+                    · {history.totalSamples.toLocaleString("en-GB")} readings
                   </span>
                 ) : null}
               </div>

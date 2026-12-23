@@ -80,15 +80,9 @@ export function useLiveStream<T>({
   } | null>(null);
   const [streamGen, setStreamGen] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const [tabVisible, setTabVisible] = useState(() =>
-    typeof document === "undefined"
-      ? true
-      : document.visibilityState === "visible",
-  );
+  const [tabVisible, setTabVisible] = useState(true);
   const [pageHidden, setPageHidden] = useState(false);
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator === "undefined" ? true : navigator.onLine,
-  );
+  const [isOnline, setIsOnline] = useState(true);
   const [nowMs, setNowMs] = useState(() =>
     initialNowMs != null && Number.isFinite(initialNowMs)
       ? initialNowMs
@@ -212,6 +206,17 @@ export function useLiveStream<T>({
 
   useEffect(() => {
     if (typeof document === "undefined") return;
+
+    // Sync browser visibility/online state after hydration so SSR and initial
+    // client render never diverge on background/prerendered tabs or offline load.
+    const initialVisible = document.visibilityState === "visible";
+    if (!initialVisible) {
+      hiddenAtRef.current = Date.now();
+      setTabVisible(false);
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setIsOnline(false);
+    }
 
     const triggerResume = (checkSnapshot: boolean) => {
       const now = Date.now();

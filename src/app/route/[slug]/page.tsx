@@ -291,7 +291,7 @@ export default async function RouteProfilePage({
           value={`${summary.ppmPct.toFixed(1)}%`}
           tone={summary.ppmPct >= 85 ? "good" : "default"}
           barPct={summary.ppmPct}
-          subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.evaluatedRuns.toLocaleString()} concluded`}
+          subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.evaluatedRuns.toLocaleString("en-GB")} concluded`}
         />
         <MetricCard
           label="Average Delay"

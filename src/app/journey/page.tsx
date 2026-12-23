@@ -323,7 +323,7 @@ export default async function JourneyPage({
                   value={`${lookup.summary.ppmPct.toFixed(1)}%`}
                   tone={lookup.summary.ppmPct >= 85 ? "good" : "default"}
                   barPct={lookup.summary.ppmPct}
-                  subtext={`${lookup.summary.onTime3mPct.toFixed(1)}% within 3m · ${lookup.summary.evaluatedRuns.toLocaleString()} runs`}
+                  subtext={`${lookup.summary.onTime3mPct.toFixed(1)}% within 3m · ${lookup.summary.evaluatedRuns.toLocaleString("en-GB")} runs`}
                 />
                 <MetricCard
                   label="Mean arrival delay"

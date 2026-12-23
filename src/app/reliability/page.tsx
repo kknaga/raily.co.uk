@@ -138,26 +138,26 @@ export default async function ReliabilityPage({
           value={`${summary.ppmPct.toFixed(1)}%`}
           tone={summary.ppmPct >= 85 ? "good" : "default"}
           barPct={summary.ppmPct}
-          subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.evaluatedRuns.toLocaleString()} runs`}
+          subtext={`${summary.onTime3mPct.toFixed(1)}% within 3m · ${summary.evaluatedRuns.toLocaleString("en-GB")} runs`}
         />
         <MetricCard
           label="Cancelled"
           value={`${summary.cancellationPct.toFixed(1)}%`}
           tone={summary.cancellationPct >= 5 ? "bad" : "default"}
           barPct={summary.cancellationPct}
-          subtext={`${summary.cancelledRuns.toLocaleString()} full · ${summary.partCancelledRuns.toLocaleString()} part`}
+          subtext={`${summary.cancelledRuns.toLocaleString("en-GB")} full · ${summary.partCancelledRuns.toLocaleString("en-GB")} part`}
         />
         <MetricCard
           label="Delay Repay eligible"
           value={`${drSharePct}%`}
           tone={drSharePct >= 10 ? "warn" : "default"}
           barPct={drSharePct}
-          subtext={`${summary.drEligibleRuns.toLocaleString()} concluded services`}
+          subtext={`${summary.drEligibleRuns.toLocaleString("en-GB")} concluded services`}
         />
         <MetricCard
           label="Mean delay"
           value={`${summary.avgDelayMin.toFixed(1)} min`}
-          subtext={`${summary.activeRoutes.toLocaleString()} routes · ${summary.activeOperators} operators`}
+          subtext={`${summary.activeRoutes.toLocaleString("en-GB")} routes · ${summary.activeOperators} operators`}
         />
       </section>
 

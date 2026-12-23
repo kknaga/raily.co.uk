@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type AdPlacement, getAdSenseClient } from "@/lib/adsense";
 
 declare global {
@@ -31,7 +31,8 @@ function getEnvSlotId(placement: AdPlacement): string | undefined {
 
 /**
  * CLS-safe Google AdSense responsive ad unit. Renders nothing unless a valid
- * client ID and manual ad slot ID are configured.
+ * client ID and manual ad slot ID are configured. Defers mounting `<ins>`
+ * until after hydration so adsbygoogle/adblockers cannot cause React #418.
  */
 export function AdSlot({
   id,
@@ -42,12 +43,17 @@ export function AdSlot({
 }: AdSlotProps) {
   const pathname = usePathname();
   const insRef = useRef<HTMLModElement>(null);
+  const [mounted, setMounted] = useState(false);
 
   const client = getAdSenseClient();
   const resolvedSlot = (slotId?.trim() || getEnvSlotId(placement)?.trim()) ?? "";
 
   useEffect(() => {
-    if (!client || !resolvedSlot) return;
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted || !client || !resolvedSlot) return;
     const el = insRef.current;
     if (!el) return;
     if (
@@ -63,9 +69,9 @@ export function AdSlot({
     } catch {
       // Ignore AdSense initialization errors when blocked by ad blockers
     }
-  }, [client, resolvedSlot, pathname]);
+  }, [mounted, client, resolvedSlot, pathname]);
 
-  if (!client || !resolvedSlot) {
+  if (!client || !resolvedSlot || !mounted) {
     return null;
   }
 

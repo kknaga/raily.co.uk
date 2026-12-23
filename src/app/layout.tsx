@@ -111,7 +111,7 @@ export default function RootLayout({
       className={`${sourceSerif.variable} ${ibmPlexSans.variable} ${ibmPlexMono.variable}`}
     >
       <head>
-        <meta name="color-scheme" content="light dark" />
+        <meta name="color-scheme" content="light dark" suppressHydrationWarning />
         {gtmId ? (
           <link rel="preconnect" href="https://www.googletagmanager.com" />
         ) : null}

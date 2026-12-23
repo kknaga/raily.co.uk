@@ -111,8 +111,8 @@ export default async function OperatorProfilePage({
       <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <MetricCard
           label="Concluded Services"
-          value={summary.evaluatedRuns.toLocaleString()}
-          subtext={`${summary.totalRuns.toLocaleString()} scheduled · Max delay +${summary.maxDelayMin}m`}
+          value={summary.evaluatedRuns.toLocaleString("en-GB")}
+          subtext={`${summary.totalRuns.toLocaleString("en-GB")} scheduled · Max delay +${summary.maxDelayMin}m`}
         />
         <MetricCard
           label={`PPM (<${operator.ppmThresholdMin}m)`}
@@ -129,7 +129,7 @@ export default async function OperatorProfilePage({
         />
         <MetricCard
           label={operator.participatesInDelayRepay ? "Delay Repay Eligible" : "Compensation Eligible"}
-          value={summary.drEligibleRuns.toLocaleString()}
+          value={summary.drEligibleRuns.toLocaleString("en-GB")}
           subtext={`15+: ${summary.dr15Runs} · 30+: ${summary.dr30Runs} · 60+: ${summary.dr60Runs}${summary.cancelledRuns > 0 ? ` · Canc: ${summary.cancelledRuns}` : ""}${summary.partCancelledRuns > 0 ? ` · Part: ${summary.partCancelledRuns}` : ""}`}
         />
       </section>

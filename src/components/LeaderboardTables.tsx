@@ -127,7 +127,7 @@ export function RouteLeaderboardTable({
       sortable: true,
       mobileRole: "detail",
       sortValue: (r) => r.evaluatedRuns || r.totalRuns,
-      render: (r) => (r.evaluatedRuns || r.totalRuns).toLocaleString(),
+      render: (r) => (r.evaluatedRuns || r.totalRuns).toLocaleString("en-GB"),
     },
     {
       key: "ppm",
@@ -178,9 +178,9 @@ export function RouteLeaderboardTable({
       sortValue: (r) => r.delayedRuns,
       render: (r) => (
         <span>
-          {r.delayedRuns.toLocaleString()}{" "}
+          {r.delayedRuns.toLocaleString("en-GB")}{" "}
           <span className="text-xs text-[var(--text-muted)]">
-            ({r.totalDelayMin.toLocaleString()}m)
+            ({r.totalDelayMin.toLocaleString("en-GB")}m)
           </span>
         </span>
       ),
@@ -217,7 +217,7 @@ export function RouteLeaderboardTable({
       render: (r) => (
         <div className="inline-flex flex-col items-end">
           <span className="font-semibold text-[var(--text-primary)]">
-            {r.drEligibleRuns.toLocaleString()}
+            {r.drEligibleRuns.toLocaleString("en-GB")}
           </span>
           <span className="text-[11px] text-[var(--text-muted)]">
             15+:{r.dr15Runs} · 30+:{r.dr30Runs} · 60+:{r.dr60Runs}
@@ -299,7 +299,7 @@ export function OperatorLeaderboardTable({
       sortValue: (r) => r.evaluatedRuns || r.totalRuns,
       render: (r) => (
         <div className="inline-flex flex-col items-end">
-          <span>{(r.evaluatedRuns || r.totalRuns).toLocaleString()}</span>
+          <span>{(r.evaluatedRuns || r.totalRuns).toLocaleString("en-GB")}</span>
           {r.isLowSample ? (
             <span className="mt-0.5 rounded-[2px] border border-[var(--signal-amber)]/35 bg-[var(--signal-amber-tint)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--signal-amber)]">
               Low sample
@@ -354,9 +354,9 @@ export function OperatorLeaderboardTable({
         <div className="inline-flex flex-col items-end">
           <span>{r.cancelRatePct.toFixed(1)}%</span>
           <span className="text-[11px] text-[var(--text-muted)]">
-            {r.cancelledRuns.toLocaleString()} full
+            {r.cancelledRuns.toLocaleString("en-GB")} full
             {r.partCancelledRuns > 0
-              ? ` · ${r.partCancelledRuns.toLocaleString()} part`
+              ? ` · ${r.partCancelledRuns.toLocaleString("en-GB")} part`
               : ""}
           </span>
         </div>
@@ -370,7 +370,7 @@ export function OperatorLeaderboardTable({
       sortable: true,
       mobileRole: initialSortKey === "drEligible" ? "summary" : "detail",
       sortValue: (r) => r.drEligibleRuns,
-      render: (r) => r.drEligibleRuns.toLocaleString(),
+      render: (r) => r.drEligibleRuns.toLocaleString("en-GB"),
     },
   ];
 
@@ -602,7 +602,7 @@ export function JourneyDurationTable({
       sortable: true,
       mobileRole: "summary",
       sortValue: (r) => r.totalRuns,
-      render: (r) => r.totalRuns.toLocaleString(),
+      render: (r) => r.totalRuns.toLocaleString("en-GB"),
     },
   ];
 
@@ -723,7 +723,7 @@ export function TrainSizeTable({
       mobileRole: "detail",
       sortValue: (r) => r.totalSeats ?? 0,
       render: (r) =>
-        r.totalSeats != null ? r.totalSeats.toLocaleString() : "-",
+        r.totalSeats != null ? r.totalSeats.toLocaleString("en-GB") : "-",
     },
     {
       key: "length",
@@ -834,10 +834,10 @@ export function FleetReliabilityTable({
       sortValue: (r) => r.evaluatedRuns || r.totalRuns,
       render: (r) => (
         <div className="inline-flex flex-col items-end">
-          <span>{r.evaluatedRuns.toLocaleString()}</span>
+          <span>{r.evaluatedRuns.toLocaleString("en-GB")}</span>
           {r.totalRuns > r.evaluatedRuns ? (
             <span className="text-[11px] text-[var(--text-muted)]">
-              of {r.totalRuns.toLocaleString()} total
+              of {r.totalRuns.toLocaleString("en-GB")} total
             </span>
           ) : null}
           {r.isLowSample ? (
@@ -898,9 +898,9 @@ export function FleetReliabilityTable({
           <div className="inline-flex flex-col items-end">
             <span>{r.cancelRatePct.toFixed(1)}%</span>
             <span className="text-[11px] text-[var(--text-muted)]">
-              {r.cancelledRuns.toLocaleString()} full
+              {r.cancelledRuns.toLocaleString("en-GB")} full
               {r.partCancelledRuns > 0
-                ? ` · ${r.partCancelledRuns.toLocaleString()} part`
+                ? ` · ${r.partCancelledRuns.toLocaleString("en-GB")} part`
                 : ""}
             </span>
           </div>
@@ -952,10 +952,10 @@ export function FleetReliabilityTable({
         ) : (
           <div className="inline-flex flex-col items-end">
             <span className="font-medium text-[var(--text-primary)]">
-              {r.totalDefects.toLocaleString()} unique
+              {r.totalDefects.toLocaleString("en-GB")} unique
             </span>
             <span className="text-[11px] text-[var(--text-muted)]">
-              across {r.runsWithDefects.toLocaleString()} runs
+              across {r.runsWithDefects.toLocaleString("en-GB")} runs
             </span>
           </div>
         ),
@@ -1143,7 +1143,7 @@ export function StationFrequencyTable({
       sortValue: (r) => r.avgCallsPerDay,
       render: (r) => (
         <span className="font-semibold text-[var(--text-primary)]">
-          {r.avgCallsPerDay.toLocaleString()}
+          {r.avgCallsPerDay.toLocaleString("en-GB")}
         </span>
       ),
     },
@@ -1155,7 +1155,7 @@ export function StationFrequencyTable({
       sortable: true,
       mobileRole: "detail",
       sortValue: (r) => r.totalCalls,
-      render: (r) => r.totalCalls.toLocaleString(),
+      render: (r) => r.totalCalls.toLocaleString("en-GB"),
     },
     {
       key: "origins",
@@ -1167,7 +1167,7 @@ export function StationFrequencyTable({
       sortValue: (r) => r.originCount + r.destCount,
       render: (r) => (
         <span className="text-xs text-[var(--text-muted)]">
-          {r.originCount.toLocaleString()} / {r.destCount.toLocaleString()}
+          {r.originCount.toLocaleString("en-GB")} / {r.destCount.toLocaleString("en-GB")}
         </span>
       ),
     },
@@ -1189,7 +1189,7 @@ export function StationFrequencyTable({
       sortable: true,
       mobileRole: "detail",
       sortValue: (r) => r.cancelledCalls,
-      render: (r) => r.cancelledCalls.toLocaleString(),
+      render: (r) => r.cancelledCalls.toLocaleString("en-GB"),
     },
   ];
 

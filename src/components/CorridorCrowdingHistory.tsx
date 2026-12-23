@@ -332,7 +332,7 @@ export function CorridorCrowdingHistory({
                   {activeItem.sampleCount ? (
                     <span className="text-[var(--text-muted)]">
                       {" "}
-                      ({activeItem.sampleCount.toLocaleString()} runs)
+                      ({activeItem.sampleCount.toLocaleString("en-GB")} runs)
                     </span>
                   ) : null}
                 </>

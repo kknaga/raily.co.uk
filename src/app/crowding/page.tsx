@@ -203,7 +203,7 @@ export default async function CrowdingHubPage() {
                       {op.tier}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono tabular-nums text-[var(--text-primary)]">
-                      {op.stopsWithLoading7d.toLocaleString()}
+                      {op.stopsWithLoading7d.toLocaleString("en-GB")}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
                       {op.avgPct != null ? `${op.avgPct}%` : "-"}

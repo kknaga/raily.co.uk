@@ -236,20 +236,20 @@ export function formatFormationSeats(
     .filter((s): s is number => s != null && s > 0);
   if (seatsList.length === 0) return null;
   if (seatsList.length === 1) {
-    return `${seatsList[0].toLocaleString()} seats`;
+    return `${seatsList[0].toLocaleString("en-GB")} seats`;
   }
   if (seatsList.length === 2) {
     if (seatsList[0] === seatsList[1]) {
-      return `${seatsList[0].toLocaleString()} seats`;
+      return `${seatsList[0].toLocaleString("en-GB")} seats`;
     }
-    return `${seatsList[0].toLocaleString()} / ${seatsList[1].toLocaleString()} seats`;
+    return `${seatsList[0].toLocaleString("en-GB")} / ${seatsList[1].toLocaleString("en-GB")} seats`;
   }
   const minS = Math.min(...seatsList);
   const maxS = Math.max(...seatsList);
   if (minS === maxS) {
-    return `${minS.toLocaleString()} seats`;
+    return `${minS.toLocaleString("en-GB")} seats`;
   }
-  return `${minS.toLocaleString()}–${maxS.toLocaleString()} seats`;
+  return `${minS.toLocaleString("en-GB")}–${maxS.toLocaleString("en-GB")} seats`;
 }
 
 export function formatFormationBreakdown(
@@ -259,7 +259,7 @@ export function formatFormationBreakdown(
   if (formations.length === 1) {
     const f = formations[0];
     return f.seats != null && f.seats > 0
-      ? `${f.seats.toLocaleString()} seats`
+      ? `${f.seats.toLocaleString("en-GB")} seats`
       : null;
   }
   return formations
@@ -267,7 +267,7 @@ export function formatFormationBreakdown(
     .map((f) => {
       const seatsPart =
         f.seats != null && f.seats > 0
-          ? `${f.seats.toLocaleString()} seats`
+          ? `${f.seats.toLocaleString("en-GB")} seats`
           : "seats n/a";
       const sharePart = f.runs > 0 ? ` (${f.sharePct}%)` : "";
       return `${f.carriages}-car: ${seatsPart}${sharePart}`;
