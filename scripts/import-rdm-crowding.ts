@@ -1000,11 +1000,12 @@ async function ingestGtr(files: File[], lookups: RouteAndStopLookups) {
 
 async function runPythonSwrParser(
   xlsxPath: string,
+  sourceName: string,
   lookups: RouteAndStopLookups,
   rollups: Map<string, RollupAccum>,
 ): Promise<{ fileMinYm: string | null; parsedRows: number; matchedRows: number }> {
   const scriptPath = path.join(process.cwd(), "scripts", "parse-swr-xlsx.py");
-  const child = spawn("python3", [scriptPath, xlsxPath], {
+  const child = spawn("python3", [scriptPath, xlsxPath, sourceName], {
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -1104,6 +1105,7 @@ async function ingestSwr(files: File[], lookups: RouteAndStopLookups) {
       await file.download({ destination: tmpPath });
       const { fileMinYm, parsedRows, matchedRows } = await runPythonSwrParser(
         tmpPath,
+        file.name,
         lookups,
         rollups,
       );
@@ -1139,6 +1141,8 @@ async function main() {
     process.argv.find((a) => a.startsWith("--source="))?.slice(9) ?? "all";
   const limitArg = process.argv.find((a) => a.startsWith("--limit="));
   const fileLimit = limitArg ? Number.parseInt(limitArg.slice(8), 10) : 0;
+  const matchArg = process.argv.find((a) => a.startsWith("--match="));
+  const matchRe = matchArg ? new RegExp(matchArg.slice(8), "i") : null;
 
   const validSources: SourceKind[] =
     srcArg === "all"
@@ -1156,7 +1160,12 @@ async function main() {
 
   const safeSorted = (re: RegExp) => {
     let list = allFiles
-      .filter((f) => re.test(f.name) && !BLOCKED_FILE_RE.test(f.name))
+      .filter(
+        (f) =>
+          re.test(f.name) &&
+          !BLOCKED_FILE_RE.test(f.name) &&
+          (!matchRe || matchRe.test(f.name)),
+      )
       .sort((a, b) => a.name.localeCompare(b.name));
     if (fileLimit > 0) list = list.slice(0, fileLimit);
     return list;

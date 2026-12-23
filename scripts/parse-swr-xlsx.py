@@ -135,11 +135,36 @@ def extract_row_vals(elem: ET.Element, sst: list[str]) -> dict[int, str]:
     return row_vals
 
 
+def parse_rail_period(text: str) -> tuple[int, int] | None:
+    m = RAIL_PERIOD_RE.search(text)
+    if not m:
+        return None
+    ry = int(m.group(1))
+    period = int(m.group(2))
+    if period < 1 or period > 13:
+        return None
+    return (ry, period)
+
+
+def fallback_midpoint_from_rail_period(ry: int, period: int) -> datetime:
+    start_year = 2000 + ry - 1
+    ry_start = datetime(start_year, 4, 1)
+    return ry_start + timedelta(days=(period - 1) * 28 + 14)
+
+
 def parse_midpoint_ym_from_notes(
-    zf: zipfile.ZipFile, notes_path: str | None, sst: list[str]
+    zf: zipfile.ZipFile,
+    notes_path: str | None,
+    sst: list[str],
+    expected_period: tuple[int, int] | None = None,
 ) -> str | None:
     if not notes_path or notes_path not in zf.namelist():
         return None
+    expected_mid = (
+        fallback_midpoint_from_rail_period(*expected_period)
+        if expected_period is not None
+        else None
+    )
     with zf.open(notes_path) as f:
         seen_rows = 0
         for _, elem in ET.iterparse(f, events=("end",)):
@@ -152,6 +177,16 @@ def parse_midpoint_ym_from_notes(
                 m = DATE_RANGE_RE.search(text)
                 if not m:
                     continue
+                notes_period = parse_rail_period(text)
+                if (
+                    expected_period is not None
+                    and notes_period is not None
+                    and notes_period != expected_period
+                ):
+                    sys.stderr.write(
+                        f"[parse-swr] Ignoring Notes period mismatch: notes={notes_period}, expected={expected_period}, text={text!r}\n"
+                    )
+                    continue
                 d1, m1_str, y1 = int(m.group(1)), m.group(2)[:3].lower(), int(m.group(3))
                 d2, m2_str, y2 = int(m.group(4)), m.group(5)[:3].lower(), int(m.group(6))
                 m1 = MONTH_MAP.get(m1_str)
@@ -161,7 +196,18 @@ def parse_midpoint_ym_from_notes(
                 try:
                     dt1 = datetime(y1, m1, d1)
                     dt2 = datetime(y2, m2, d2)
+                    span_days = (dt2 - dt1).days
+                    if span_days <= 0 or span_days > 45:
+                        sys.stderr.write(
+                            f"[parse-swr] Ignoring invalid Notes date span ({span_days}d): {text!r}\n"
+                        )
+                        continue
                     mid = dt1 + (dt2 - dt1) / 2
+                    if expected_mid is not None and abs((mid - expected_mid).days) > 45:
+                        sys.stderr.write(
+                            f"[parse-swr] Ignoring Notes midpoint {mid.strftime('%Y-%m-%d')} far from expected {expected_mid.strftime('%Y-%m-%d')}: {text!r}\n"
+                        )
+                        continue
                     return mid.strftime("%Y-%m")
                 except ValueError:
                     continue
@@ -171,17 +217,10 @@ def parse_midpoint_ym_from_notes(
 
 
 def fallback_ym_from_rail_period(text: str) -> str | None:
-    m = RAIL_PERIOD_RE.search(text)
-    if not m:
+    parsed = parse_rail_period(text)
+    if parsed is None:
         return None
-    ry = int(m.group(1))
-    period = int(m.group(2))
-    if period < 1 or period > 13:
-        return None
-    start_year = 2000 + ry - 1
-    ry_start = datetime(start_year, 4, 1)
-    mid = ry_start + timedelta(days=(period - 1) * 28 + 14)
-    return mid.strftime("%Y-%m")
+    return fallback_midpoint_from_rail_period(*parsed).strftime("%Y-%m")
 
 
 def parse_slot30m(raw: str) -> int | None:
@@ -223,10 +262,14 @@ def parse_num(raw: str) -> float | None:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        sys.stderr.write("Usage: parse-swr-xlsx.py <xlsx_path>\n")
+        sys.stderr.write("Usage: parse-swr-xlsx.py <xlsx_path> [source_name]\n")
         return 1
 
     xlsx_path = sys.argv[1]
+    source_name = sys.argv[2] if len(sys.argv) >= 3 else os.path.basename(xlsx_path)
+    expected_period = parse_rail_period(source_name) or parse_rail_period(
+        os.path.basename(xlsx_path)
+    )
     agg: dict[tuple[str, int, int, str, str, str, int], list[object]] = {}
     total_rows = 0
     valid_rows = 0
@@ -234,9 +277,12 @@ def main() -> int:
     with zipfile.ZipFile(xlsx_path) as zf:
         sst = load_shared_strings(zf)
         notes_path, data_path = resolve_sheet_paths(zf)
-        ym = parse_midpoint_ym_from_notes(zf, notes_path, sst)
-        if not ym:
-            ym = fallback_ym_from_rail_period(os.path.basename(xlsx_path))
+        ym = parse_midpoint_ym_from_notes(zf, notes_path, sst, expected_period)
+        if not ym and expected_period is not None:
+            ym = fallback_midpoint_from_rail_period(*expected_period).strftime("%Y-%m")
+            sys.stderr.write(
+                f"[parse-swr] Using rail-period fallback ym={ym} for {os.path.basename(source_name)}\n"
+            )
 
         if not data_path or data_path not in zf.namelist():
             sys.stderr.write(f"[parse-swr] No Loadings Data sheet found in {xlsx_path}\n")
