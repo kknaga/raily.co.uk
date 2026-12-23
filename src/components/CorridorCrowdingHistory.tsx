@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type {
   CorridorHistoryResult,
@@ -39,22 +39,38 @@ export function CorridorCrowdingHistory({
   const [timeBand, setTimeBand] = useState(initialData.filters.timeBand);
   const [year, setYear] = useState(initialData.filters.month);
   const [loading, setLoading] = useState(false);
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const [failedFilter, setFailedFilter] = useState<{
+    dow: string;
+    timeBand: string;
+    year: string;
+  } | null>(null);
   const [selection, setSelection] = useState<{
     view: CrowdingChartView;
     slot: number | null;
   }>({ view: "day", slot: null });
   const reqSeqRef = useRef(0);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
+    };
+  }, []);
 
   async function applyFilters(
     nextDow: string,
     nextTimeBand: string,
     nextYear: string,
   ) {
+    fetchAbortRef.current?.abort();
+    const ac = new AbortController();
+    fetchAbortRef.current = ac;
     const seq = ++reqSeqRef.current;
-    setDow(nextDow);
-    setTimeBand(nextTimeBand);
-    setYear(nextYear);
     setLoading(true);
+    setFilterError(null);
+    setFailedFilter(null);
     try {
       const sp = new URLSearchParams({
         from: data.from.code,
@@ -63,13 +79,29 @@ export function CorridorCrowdingHistory({
         timeBand: nextTimeBand,
         month: nextYear,
       });
-      const res = await fetch(`/api/commute/crowding/history?${sp.toString()}`);
-      if (res.ok && seq === reqSeqRef.current) {
-        const json = (await res.json()) as CorridorHistoryResult;
-        setData(json);
+      const res = await fetch(`/api/commute/crowding/history?${sp.toString()}`, {
+        signal: ac.signal,
+      });
+      if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+      if (!res.ok) {
+        setFilterError("Could not update route history.");
+        setFailedFilter({ dow: nextDow, timeBand: nextTimeBand, year: nextYear });
+        return;
+      }
+      const json = (await res.json()) as CorridorHistoryResult;
+      if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+      setData(json);
+      setDow(nextDow);
+      setTimeBand(nextTimeBand);
+      setYear(nextYear);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
+        setFilterError("Could not update route history.");
+        setFailedFilter({ dow: nextDow, timeBand: nextTimeBand, year: nextYear });
       }
     } finally {
       if (seq === reqSeqRef.current) {
+        if (fetchAbortRef.current === ac) fetchAbortRef.current = null;
         setLoading(false);
       }
     }
@@ -310,6 +342,30 @@ export function CorridorCrowdingHistory({
       </div>
 
       {/* Aggregate Route Crowding Chart (Day | Week | Year) */}
+      {filterError ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]"
+        >
+          <span>{filterError}</span>
+          {failedFilter ? (
+            <button
+              type="button"
+              onClick={() =>
+                void applyFilters(
+                  failedFilter.dow,
+                  failedFilter.timeBand,
+                  failedFilter.year,
+                )
+              }
+              className="cursor-pointer font-medium text-[var(--text-primary)] underline underline-offset-2"
+            >
+              Retry
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <section aria-label="Route crowding across trips" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

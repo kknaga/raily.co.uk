@@ -1,6 +1,16 @@
 "use client";
 
-import { useId, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, ArrowRight, Calendar, Check, Copy } from "lucide-react";
@@ -19,6 +29,16 @@ import { OperatorLogo } from "./OperatorLogo";
 import { SortableTable, type SortableColumn } from "./SortableTable";
 import { StationCombobox, type StationOption } from "./StationCombobox";
 
+interface DelayRepayEstimateContextValue {
+  parsedFare: number | null;
+  ticketType: TicketType;
+}
+
+const DelayRepayEstimateContext = createContext<DelayRepayEstimateContextValue>({
+  parsedFare: null,
+  ticketType: "single",
+});
+
 function formatTierLabel(row: JourneyServiceRow): string {
   if (row.isCancelled || row.delayRepayTier === "cancelled") return "Cancelled";
   if (row.delayRepayTier === "120") return "DR 120+";
@@ -28,116 +48,35 @@ function formatTierLabel(row: JourneyServiceRow): string {
   return "No DR";
 }
 
-export function DelayRepayChecker({
-  initialFrom = null,
-  initialTo = null,
-  initialDate = "",
-  initialFare = "",
-  initialTicketType = "single",
-  popularStations = [],
-  lookup = null,
+export function DelayRepayResults({
+  lookup,
+  parsedFare: parsedFareProp,
+  ticketType: ticketTypeProp,
+  initialView,
+  onViewChange,
 }: {
-  initialFrom?: StationOption | null;
-  initialTo?: StationOption | null;
-  initialDate?: string;
-  initialFare?: string;
-  initialTicketType?: TicketType;
-  popularStations?: StationOption[];
-  lookup?: JourneyLookupResult | null;
+  lookup: JourneyLookupResult;
+  parsedFare?: number | null;
+  ticketType?: TicketType;
+  initialView?: "claimable" | "all";
+  onViewChange?: (next: "claimable" | "all") => void;
 }) {
-  const router = useRouter();
-  const baseId = useId();
-  const fromRef = useRef<HTMLInputElement>(null);
-  const toRef = useRef<HTMLInputElement>(null);
-
-  const [fromStation, setFromStation] = useState<StationOption | null>(initialFrom);
-  const [fromQuery, setFromQuery] = useState(initialFrom?.name ?? "");
-  const [toStation, setToStation] = useState<StationOption | null>(initialTo);
-  const [toQuery, setToQuery] = useState(initialTo?.name ?? "");
-  const [date, setDate] = useState(initialDate || offsetUkDateStr(0));
-  const [fareStr, setFareStr] = useState(initialFare);
-  const [ticketType, setTicketType] = useState<TicketType>(initialTicketType);
-  const [fromError, setFromError] = useState<string | null>(null);
-  const [toError, setToError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
+  const ctx = useContext(DelayRepayEstimateContext);
+  const parsedFare = parsedFareProp !== undefined ? parsedFareProp : ctx.parsedFare;
+  const ticketType = ticketTypeProp !== undefined ? ticketTypeProp : ctx.ticketType;
   const [copiedRid, setCopiedRid] = useState<string | null>(null);
 
   const claimableCount = useMemo(
     () =>
-      lookup?.services.filter((s) => !s.isFuture && s.delayRepayEligible).length ?? 0,
+      lookup.services.filter((s) => !s.isFuture && s.delayRepayEligible).length,
     [lookup],
   );
-  const [tab, setTab] = useState<"claimable" | "all">(() =>
-    claimableCount > 0 ? "claimable" : "all",
-  );
-
-  const parsedFare = useMemo(() => {
-    const n = Number.parseFloat(fareStr);
-    return Number.isFinite(n) && n > 0 ? n : null;
-  }, [fareStr]);
-
-  function handleSwap() {
-    const prevFrom = fromStation;
-    const prevFromQuery = fromQuery;
-    setFromStation(toStation);
-    setFromQuery(toQuery);
-    setToStation(prevFrom);
-    setToQuery(prevFromQuery);
-    setFromError(null);
-    setToError(null);
-  }
-
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const rawFrom = fromQuery.trim();
-    const rawTo = toQuery.trim();
-    if (!rawFrom) {
-      setFromError("Choose a departure station.");
-      fromRef.current?.focus();
-      return;
-    }
-    if (!rawTo) {
-      setToError("Choose a destination station.");
-      toRef.current?.focus();
-      return;
-    }
-    setFromError(null);
-    setToError(null);
-    setSubmitting(true);
-    try {
-      const [resolvedFrom, resolvedTo] = await Promise.all([
-        fromStation && fromStation.name === rawFrom
-          ? Promise.resolve(fromStation)
-          : resolveFirstStationMatch(rawFrom),
-        toStation && toStation.name === rawTo
-          ? Promise.resolve(toStation)
-          : resolveFirstStationMatch(rawTo),
-      ]);
-      const fromParam = resolvedFrom?.code ?? rawFrom;
-      const toParam = resolvedTo?.code ?? rawTo;
-      if (fromParam.toUpperCase() === toParam.toUpperCase()) {
-        setToError("Choose a different destination station.");
-        setSubmitting(false);
-        toRef.current?.focus();
-        return;
-      }
-      const sp = new URLSearchParams();
-      sp.set("from", fromParam);
-      sp.set("to", toParam);
-      if (date.trim()) sp.set("date", date.trim());
-      if (fareStr.trim()) sp.set("fare", fareStr.trim());
-      if (ticketType !== "single") sp.set("ticket", ticketType);
-      const href = `/delay-repay?${sp.toString()}`;
-      startNavigationProgress(href);
-      router.push(href);
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const [tab, setTab] = useState<"claimable" | "all">(() => {
+    if (initialView === "claimable" || initialView === "all") return initialView;
+    return claimableCount > 0 ? "claimable" : "all";
+  });
 
   const visibleServices = useMemo(() => {
-    if (!lookup) return [];
     if (tab === "claimable") {
       return lookup.services.filter((s) => !s.isFuture && s.delayRepayEligible);
     }
@@ -145,7 +84,6 @@ export function DelayRepayChecker({
   }, [lookup, tab]);
 
   async function handleCopy(row: JourneyServiceRow) {
-    if (!lookup) return;
     const text = buildClaimSummaryText({
       serviceDate: row.serviceDate,
       fromName: lookup.from.name,
@@ -340,231 +278,378 @@ export function DelayRepayChecker({
     },
   ];
 
+  function selectTab(next: "claimable" | "all") {
+    setTab(next);
+    onViewChange?.(next);
+  }
+
   return (
-    <div className="space-y-6">
-      <form
-        action="/delay-repay"
-        method="GET"
-        noValidate
-        onSubmit={handleSubmit}
-        className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
-      >
-        <div className="grid gap-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-start">
-          <StationCombobox
-            name="from"
-            label="From"
-            placeholder="Origin station or CRS"
-            value={fromStation}
-            query={fromQuery}
-            onQueryChange={(next) => {
-              setFromQuery(next);
-              if (fromError) setFromError(null);
-            }}
-            onSelect={(st) => {
-              setFromStation(st);
-              setFromError(null);
-            }}
-            popularStations={popularStations}
-            error={fromError}
-            enterKeyHint="next"
-            inputRef={fromRef}
-            required
-            compact
-          />
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-serif text-xl font-semibold tracking-tight">
+          {lookup.from.name} → {lookup.to.name} ({lookup.date})
+        </h2>
 
-          <div className="flex sm:pt-[22px]">
-            <button
-              type="button"
-              onClick={handleSwap}
-              aria-label="Swap stations"
-              className="inline-flex min-h-11 w-full items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:w-11"
-            >
-              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <StationCombobox
-            name="to"
-            label="To"
-            placeholder="Destination station or CRS"
-            value={toStation}
-            query={toQuery}
-            onQueryChange={(next) => {
-              setToQuery(next);
-              if (toError) setToError(null);
-            }}
-            onSelect={(st) => {
-              setToStation(st);
-              setToError(null);
-            }}
-            popularStations={popularStations}
-            error={toError}
-            enterKeyHint="go"
-            inputRef={toRef}
-            required
-            compact
-          />
-        </div>
-
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor={`${baseId}-date`}
-                className="text-xs font-medium text-[var(--text-muted)]"
-              >
-                Travel date
-              </label>
-              <div className="relative flex items-center">
-                <Calendar
-                  className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]"
-                  aria-hidden="true"
-                />
-                <input
-                  id={`${baseId}-date`}
-                  type="date"
-                  name="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="min-h-10 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[var(--train-border)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:min-h-9 sm:text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 pb-0.5">
-              <button
-                type="button"
-                onClick={() => setDate(offsetUkDateStr(0))}
-                className="min-h-9 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                onClick={() => setDate(offsetUkDateStr(-1))}
-                className="min-h-9 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
-              >
-                Yesterday
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor={`${baseId}-fare`}
-                className="text-xs font-medium text-[var(--text-muted)]"
-              >
-                Fare (£, optional)
-              </label>
-              <input
-                id={`${baseId}-fare`}
-                type="number"
-                name="fare"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                value={fareStr}
-                onChange={(e) => setFareStr(e.target.value)}
-                placeholder="e.g. 24.50"
-                className="min-h-10 w-28 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--train-border)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:min-h-9 sm:text-xs"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-[var(--text-muted)]">
-                Ticket
-              </span>
-              <div
-                role="group"
-                aria-label="Ticket type"
-                className="inline-flex rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] p-0.5"
-              >
-                <button
-                  type="button"
-                  aria-pressed={ticketType === "single"}
-                  onClick={() => setTicketType("single")}
-                  className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
-                    ticketType === "single"
-                      ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  Single
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={ticketType === "return"}
-                  onClick={() => setTicketType("return")}
-                  className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
-                    ticketType === "return"
-                      ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  Return
-                </button>
-              </div>
-            </div>
-          </div>
-
+        <div className="flex items-center gap-2">
           <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[3px] bg-[var(--train-ink)] px-5 text-sm font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 disabled:opacity-60"
+            type="button"
+            aria-pressed={tab === "claimable"}
+            onClick={() => selectTab("claimable")}
+            className={
+              tab === "claimable"
+                ? "inline-flex min-h-9 cursor-pointer items-center rounded-[3px] border border-[var(--train-ink)] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-8"
+                : "inline-flex min-h-9 cursor-pointer items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-8"
+            }
           >
-            <span>{submitting ? "Checking..." : "Check trains"}</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            Claimable ({claimableCount})
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "all"}
+            onClick={() => selectTab("all")}
+            className={
+              tab === "all"
+                ? "inline-flex min-h-9 cursor-pointer items-center rounded-[3px] border border-[var(--train-ink)] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-8"
+                : "inline-flex min-h-9 cursor-pointer items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-8"
+            }
+          >
+            All trains ({lookup.services.length})
           </button>
         </div>
-      </form>
+      </div>
 
-      {lookup ? (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-serif text-xl font-semibold tracking-tight">
-              {lookup.from.name} → {lookup.to.name} ({lookup.date})
-            </h2>
+      <SortableTable
+        caption={`Delay Repay eligibility from ${lookup.from.name} to ${lookup.to.name}`}
+        rows={visibleServices}
+        columns={columns}
+        rowKey={(r) => r.rid}
+        emptyMessage={
+          tab === "claimable"
+            ? "No Delay Repay qualifying trains recorded on this date."
+            : "No direct trains found for this date."
+        }
+      />
+    </section>
+  );
+}
 
-            <div className="flex items-center gap-2">
+export function DelayRepayChecker({
+  initialFrom = null,
+  initialTo = null,
+  initialDate = "",
+  initialFare = "",
+  initialTicketType = "single",
+  popularStations = [],
+  lookup = null,
+  children,
+}: {
+  initialFrom?: StationOption | null;
+  initialTo?: StationOption | null;
+  initialDate?: string;
+  initialFare?: string;
+  initialTicketType?: TicketType;
+  popularStations?: StationOption[];
+  lookup?: JourneyLookupResult | null;
+  children?: ReactNode;
+}) {
+  const router = useRouter();
+  const baseId = useId();
+  const fromRef = useRef<HTMLInputElement>(null);
+  const toRef = useRef<HTMLInputElement>(null);
+
+  const urlSyncSig = `${initialFrom?.code ?? ""}|${initialTo?.code ?? ""}|${initialDate}|${initialFare}|${initialTicketType}`;
+  const prevUrlSyncSigRef = useRef(urlSyncSig);
+
+  const [fromStation, setFromStation] = useState<StationOption | null>(initialFrom);
+  const [fromQuery, setFromQuery] = useState(initialFrom?.name ?? "");
+  const [toStation, setToStation] = useState<StationOption | null>(initialTo);
+  const [toQuery, setToQuery] = useState(initialTo?.name ?? "");
+  const [date, setDate] = useState(initialDate || offsetUkDateStr(0));
+  const [fareStr, setFareStr] = useState(initialFare);
+  const [ticketType, setTicketType] = useState<TicketType>(initialTicketType);
+  const [fromError, setFromError] = useState<string | null>(null);
+  const [toError, setToError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Sync form fields only when URL query parameters actually change (e.g. Back/Forward),
+  // NEVER when unrelated server refreshes (like CitySelector) re-render the page.
+  useEffect(() => {
+    if (prevUrlSyncSigRef.current === urlSyncSig) return;
+    prevUrlSyncSigRef.current = urlSyncSig;
+    setFromStation(initialFrom);
+    setFromQuery(initialFrom?.name ?? "");
+    setToStation(initialTo);
+    setToQuery(initialTo?.name ?? "");
+    setDate(initialDate || offsetUkDateStr(0));
+    setFareStr(initialFare);
+    setTicketType(initialTicketType);
+    setFromError(null);
+    setToError(null);
+  }, [
+    initialDate,
+    initialFare,
+    initialFrom,
+    initialTicketType,
+    initialTo,
+    urlSyncSig,
+  ]);
+
+  const parsedFare = useMemo(() => {
+    const n = Number.parseFloat(fareStr);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }, [fareStr]);
+
+  const estimateValue = useMemo(
+    () => ({ parsedFare, ticketType }),
+    [parsedFare, ticketType],
+  );
+
+  function handleSwap() {
+    const prevFrom = fromStation;
+    const prevFromQuery = fromQuery;
+    setFromStation(toStation);
+    setFromQuery(toQuery);
+    setToStation(prevFrom);
+    setToQuery(prevFromQuery);
+    setFromError(null);
+    setToError(null);
+  }
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const rawFrom = fromQuery.trim();
+    const rawTo = toQuery.trim();
+    if (!rawFrom) {
+      setFromError("Choose a departure station.");
+      fromRef.current?.focus();
+      return;
+    }
+    if (!rawTo) {
+      setToError("Choose a destination station.");
+      toRef.current?.focus();
+      return;
+    }
+    setFromError(null);
+    setToError(null);
+    setSubmitting(true);
+    try {
+      const [resolvedFrom, resolvedTo] = await Promise.all([
+        fromStation && fromStation.name === rawFrom
+          ? Promise.resolve(fromStation)
+          : resolveFirstStationMatch(rawFrom),
+        toStation && toStation.name === rawTo
+          ? Promise.resolve(toStation)
+          : resolveFirstStationMatch(rawTo),
+      ]);
+      const fromParam = resolvedFrom?.code ?? rawFrom;
+      const toParam = resolvedTo?.code ?? rawTo;
+      if (fromParam.toUpperCase() === toParam.toUpperCase()) {
+        setToError("Choose a different destination station.");
+        setSubmitting(false);
+        toRef.current?.focus();
+        return;
+      }
+      const sp = new URLSearchParams();
+      sp.set("from", fromParam);
+      sp.set("to", toParam);
+      if (date.trim()) sp.set("date", date.trim());
+      if (fareStr.trim()) sp.set("fare", fareStr.trim());
+      if (ticketType !== "single") sp.set("ticket", ticketType);
+      const href = `/delay-repay?${sp.toString()}`;
+      startNavigationProgress(href);
+      router.push(href, { scroll: false });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <DelayRepayEstimateContext.Provider value={estimateValue}>
+      <div className="space-y-6">
+        <form
+          action="/delay-repay"
+          method="GET"
+          noValidate
+          onSubmit={handleSubmit}
+          className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
+        >
+          <div className="grid gap-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-start">
+            <StationCombobox
+              name="from"
+              label="From"
+              placeholder="Origin station or CRS"
+              value={fromStation}
+              query={fromQuery}
+              onQueryChange={(next) => {
+                setFromQuery(next);
+                if (fromError) setFromError(null);
+              }}
+              onSelect={(st) => {
+                setFromStation(st);
+                setFromError(null);
+              }}
+              popularStations={popularStations}
+              error={fromError}
+              enterKeyHint="next"
+              inputRef={fromRef}
+              required
+              compact
+            />
+
+            <div className="flex sm:pt-[22px]">
               <button
                 type="button"
-                aria-pressed={tab === "claimable"}
-                onClick={() => setTab("claimable")}
-                className={
-                  tab === "claimable"
-                    ? "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--train-ink)] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-8"
-                    : "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-8"
-                }
+                onClick={handleSwap}
+                aria-label="Swap stations"
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:w-11"
               >
-                Claimable ({claimableCount})
-              </button>
-              <button
-                type="button"
-                aria-pressed={tab === "all"}
-                onClick={() => setTab("all")}
-                className={
-                  tab === "all"
-                    ? "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--train-ink)] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-8"
-                    : "inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-8"
-                }
-              >
-                All trains ({lookup.services.length})
+                <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
+
+            <StationCombobox
+              name="to"
+              label="To"
+              placeholder="Destination station or CRS"
+              value={toStation}
+              query={toQuery}
+              onQueryChange={(next) => {
+                setToQuery(next);
+                if (toError) setToError(null);
+              }}
+              onSelect={(st) => {
+                setToStation(st);
+                setToError(null);
+              }}
+              popularStations={popularStations}
+              error={toError}
+              enterKeyHint="go"
+              inputRef={toRef}
+              required
+              compact
+            />
           </div>
 
-          <SortableTable
-            caption={`Delay Repay eligibility from ${lookup.from.name} to ${lookup.to.name}`}
-            rows={visibleServices}
-            columns={columns}
-            rowKey={(r) => r.rid}
-            emptyMessage={
-              tab === "claimable"
-                ? "No Delay Repay qualifying trains recorded on this date."
-                : "No direct trains found for this date."
-            }
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor={`${baseId}-date`}
+                  className="text-xs font-medium text-[var(--text-muted)]"
+                >
+                  Travel date
+                </label>
+                <div className="relative flex items-center">
+                  <Calendar
+                    className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-muted)]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id={`${baseId}-date`}
+                    type="date"
+                    name="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="min-h-10 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] pl-9 pr-3 text-base text-[var(--text-primary)] focus:border-[var(--train-border)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:min-h-9 sm:text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setDate(offsetUkDateStr(0))}
+                  className="min-h-9 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDate(offsetUkDateStr(-1))}
+                  className="min-h-9 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 text-xs font-medium text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
+                >
+                  Yesterday
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor={`${baseId}-fare`}
+                  className="text-xs font-medium text-[var(--text-muted)]"
+                >
+                  Fare (£, optional)
+                </label>
+                <input
+                  id={`${baseId}-fare`}
+                  type="number"
+                  name="fare"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  value={fareStr}
+                  onChange={(e) => setFareStr(e.target.value)}
+                  placeholder="e.g. 24.50"
+                  className="min-h-10 w-28 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--train-border)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:min-h-9 sm:text-xs"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-[var(--text-muted)]">
+                  Ticket
+                </span>
+                <div
+                  role="group"
+                  aria-label="Ticket type"
+                  className="inline-flex rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={ticketType === "single"}
+                    onClick={() => setTicketType("single")}
+                    className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
+                      ticketType === "single"
+                        ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    Single
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={ticketType === "return"}
+                    onClick={() => setTicketType("return")}
+                    className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
+                      ticketType === "return"
+                        ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    Return
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[3px] bg-[var(--train-ink)] px-5 text-sm font-semibold text-[var(--bg-page)] transition-opacity hover:opacity-85 disabled:opacity-60"
+            >
+              <span>{submitting ? "Checking..." : "Check trains"}</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </form>
+
+        {lookup ? (
+          <DelayRepayResults
+            key={`${lookup.from.code}:${lookup.to.code}:${lookup.date}`}
+            lookup={lookup}
           />
-        </section>
-      ) : null}
-    </div>
+        ) : (
+          children
+        )}
+      </div>
+    </DelayRepayEstimateContext.Provider>
   );
 }

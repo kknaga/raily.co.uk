@@ -11,7 +11,15 @@ import { SortableTable, type SortableColumn } from "./SortableTable";
 
 type BoardFilter = "upcoming" | "earlier" | "all" | "delayed" | "short";
 
-export function StationBoardExplorer({ board }: { board: StationBoardData }) {
+export function StationBoardExplorer({
+  board,
+  initialFilter,
+  initialQuery = "",
+}: {
+  board: StationBoardData;
+  initialFilter?: string;
+  initialQuery?: string;
+}) {
   const isToday = board.selectedDate === board.todayUk;
   const nowMs = Date.parse(board.nowIso);
   const cutoffMs = Number.isFinite(nowMs) ? nowMs - 10 * 60_000 : 0;
@@ -34,10 +42,19 @@ export function StationBoardExplorer({ board }: { board: StationBoardData }) {
     return { upcoming, earlier };
   }, [board.rows, isToday, cutoffMs]);
 
-  const [filter, setFilter] = useState<BoardFilter>(() =>
-    isToday && partition.upcoming.length > 0 ? "upcoming" : "all",
-  );
-  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<BoardFilter>(() => {
+    if (
+      initialFilter === "upcoming" ||
+      initialFilter === "earlier" ||
+      initialFilter === "all" ||
+      initialFilter === "delayed" ||
+      initialFilter === "short"
+    ) {
+      return initialFilter;
+    }
+    return isToday && partition.upcoming.length > 0 ? "upcoming" : "all";
+  });
+  const [query, setQuery] = useState(initialQuery);
 
   const activeFilter: BoardFilter =
     !isToday && (filter === "upcoming" || filter === "earlier")

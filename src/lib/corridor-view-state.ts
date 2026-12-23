@@ -60,6 +60,9 @@ export interface CorridorSnapshotQuery {
 export interface CorridorSnapshotStore {
   save: (snapshot: CorridorViewSnapshot) => void;
   load: (query: CorridorSnapshotQuery) => CorridorViewSnapshot | null;
+  loadLatestForCorridor: (
+    query: Omit<CorridorSnapshotQuery, "key"> & { maxAgeMs?: number },
+  ) => CorridorViewSnapshot | null;
   clearMemory: () => void;
 }
 
@@ -308,6 +311,41 @@ export function createCorridorSnapshotStore(
       return hit;
     },
 
+    loadLatestForCorridor(query): CorridorViewSnapshot | null {
+      const {
+        corridorPair,
+        urlDate,
+        urlAt,
+        nowMs = Date.now(),
+        maxAgeMs = 30 * 60_000,
+      } = query;
+      const matches = (entry: CorridorViewSnapshot) =>
+        isValidSnapshot(entry) &&
+        isSnapshotFresh(entry, nowMs) &&
+        nowMs - entry.savedAtMs <= maxAgeMs &&
+        entry.corridorPair === corridorPair &&
+        entry.urlDate === urlDate &&
+        entry.urlAt === urlAt;
+
+      let best: CorridorViewSnapshot | null = null;
+      for (const entry of memory.values()) {
+        if (matches(entry) && (!best || entry.savedAtMs > best.savedAtMs)) {
+          best = entry;
+        }
+      }
+      if (best) return best;
+
+      const storage = getStorage();
+      if (!storage) return null;
+      for (const entry of readStorageEntries(storage)) {
+        if (matches(entry) && (!best || entry.savedAtMs > best.savedAtMs)) {
+          best = entry;
+        }
+      }
+      if (best) touchMemory(best.key, best);
+      return best;
+    },
+
     clearMemory(): void {
       memory.clear();
     },
@@ -324,4 +362,60 @@ export function loadCorridorViewSnapshot(
   query: CorridorSnapshotQuery,
 ): CorridorViewSnapshot | null {
   return defaultCorridorSnapshotStore.load(query);
+}
+
+const CORRIDOR_RETURN_HANDOFF_KEY = "raily:corridor-tab-handoff:v1";
+
+/**
+ * Records a short-lived sibling-tab handoff when navigating from Route History
+ * back to Live Trains on the same corridor so the user's in-session scroll and
+ * loaded window survive tab-to-tab bounces without affecting fresh corridor opens.
+ */
+export function markCorridorReturnHandoff(corridorPair: string): void {
+  const storage = getBrowserSessionStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(
+      CORRIDOR_RETURN_HANDOFF_KEY,
+      JSON.stringify({ corridorPair, atMs: Date.now() }),
+    );
+  } catch {
+    // Ignore restricted sessionStorage
+  }
+}
+
+export function peekCorridorReturnHandoff(
+  corridorPair: string,
+  nowMs = Date.now(),
+): boolean {
+  const storage = getBrowserSessionStorage();
+  if (!storage) return false;
+  try {
+    const raw = storage.getItem(CORRIDOR_RETURN_HANDOFF_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { corridorPair?: string; atMs?: number };
+    return (
+      parsed.corridorPair === corridorPair &&
+      typeof parsed.atMs === "number" &&
+      nowMs - parsed.atMs <= 30_000
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function clearCorridorReturnHandoff(): void {
+  const storage = getBrowserSessionStorage();
+  if (!storage) return;
+  try {
+    storage.removeItem(CORRIDOR_RETURN_HANDOFF_KEY);
+  } catch {
+    // Ignore restricted sessionStorage
+  }
+}
+
+export function loadLatestCorridorViewSnapshot(
+  query: Omit<CorridorSnapshotQuery, "key"> & { maxAgeMs?: number },
+): CorridorViewSnapshot | null {
+  return defaultCorridorSnapshotStore.loadLatestForCorridor(query);
 }

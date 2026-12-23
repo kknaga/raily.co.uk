@@ -166,11 +166,24 @@ export function TripLiveAndHistoryView({
   const [scale, setScale] = useState<TripHistoryScale>("trip");
   const [layout, setLayout] = useState<"matrix" | "rows">("matrix");
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const [failedFilter, setFailedFilter] = useState<{
+    dow: string;
+    year: string;
+  } | null>(null);
   const [selection, setSelection] = useState<{
     scale: TripHistoryScale;
     slot: number | null;
   }>({ scale: "trip", slot: null });
   const reqSeqRef = useRef(0);
+  const filterAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      filterAbortRef.current?.abort();
+      filterAbortRef.current = null;
+    };
+  }, []);
 
   async function loadInitialHistory() {
     if (!historyRequest || loadingHistory) return;
@@ -259,10 +272,13 @@ export function TripLiveAndHistoryView({
 
   async function applyHistoryFilter(nextDow: string, nextYear: string) {
     if (!history) return;
+    filterAbortRef.current?.abort();
+    const ac = new AbortController();
+    filterAbortRef.current = ac;
     const seq = ++reqSeqRef.current;
-    setDow(nextDow);
-    setYear(nextYear);
     setLoadingHistory(true);
+    setFilterError(null);
+    setFailedFilter(null);
     try {
       const sp = new URLSearchParams({
         uid: history.uid,
@@ -272,13 +288,28 @@ export function TripLiveAndHistoryView({
         dow: nextDow,
         year: nextYear,
       });
-      const res = await fetch(`/api/commute/trip-history?${sp.toString()}`);
-      if (res.ok && seq === reqSeqRef.current) {
-        const json = (await res.json()) as TripCrowdingHistoryResult;
-        setHistory(json);
+      const res = await fetch(`/api/commute/trip-history?${sp.toString()}`, {
+        signal: ac.signal,
+      });
+      if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+      if (!res.ok) {
+        setFilterError("Could not update trip history.");
+        setFailedFilter({ dow: nextDow, year: nextYear });
+        return;
+      }
+      const json = (await res.json()) as TripCrowdingHistoryResult;
+      if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+      setHistory(json);
+      setDow(nextDow);
+      setYear(nextYear);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
+        setFilterError("Could not update trip history.");
+        setFailedFilter({ dow: nextDow, year: nextYear });
       }
     } finally {
       if (seq === reqSeqRef.current) {
+        if (filterAbortRef.current === ac) filterAbortRef.current = null;
         setLoadingHistory(false);
       }
     }
@@ -956,6 +987,26 @@ export function TripLiveAndHistoryView({
           </div>
 
           {/* Carriage Crowding Over Time */}
+          {filterError ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]"
+            >
+              <span>{filterError}</span>
+              {failedFilter ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void applyHistoryFilter(failedFilter.dow, failedFilter.year)
+                  }
+                  className="cursor-pointer font-medium text-[var(--text-primary)] underline underline-offset-2"
+                >
+                  Retry
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           <section aria-label="Carriage crowding over time" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">

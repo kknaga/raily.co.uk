@@ -39,6 +39,7 @@ export function CarriageMatrixView({
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
 
   const coachLabels = useMemo(() => {
     const firstWithCoaches = items.find((it) => it.coaches.length > 0);
@@ -47,14 +48,15 @@ export function CarriageMatrixView({
       : [];
   }, [items]);
 
+  const effectiveSlot = hoveredSlot ?? selectedSlot;
   const activeItem = useMemo(() => {
     if (items.length === 0) return null;
-    if (selectedSlot != null) {
-      const match = items.find((i) => i.slot === selectedSlot);
+    if (effectiveSlot != null) {
+      const match = items.find((i) => i.slot === effectiveSlot);
       if (match) return match;
     }
     return items[0];
-  }, [items, selectedSlot]);
+  }, [items, effectiveSlot]);
 
   if (items.length === 0 || !activeItem) {
     return (
@@ -86,17 +88,27 @@ export function CarriageMatrixView({
     );
   }
 
-  const selectFromClientX = (clientX: number) => {
+  const slotFromClientX = (clientX: number): number | null => {
     const el = trackRef.current;
-    if (!el || items.length === 0) return;
+    if (!el || items.length === 0) return null;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return;
+    if (rect.width <= 0) return null;
     const ratio = Math.max(
       0,
       Math.min(0.9999, (clientX - rect.left) / rect.width),
     );
     const idx = Math.min(items.length - 1, Math.floor(ratio * items.length));
-    onSelectSlot(items[idx].slot);
+    return items[idx].slot;
+  };
+
+  const selectFromClientX = (clientX: number) => {
+    const slot = slotFromClientX(clientX);
+    if (slot != null) onSelectSlot(slot);
+  };
+
+  const previewFromClientX = (clientX: number) => {
+    const slot = slotFromClientX(clientX);
+    if (slot != null) setHoveredSlot(slot);
   };
 
   const activeIdx = items.findIndex((i) => i.slot === activeItem.slot);
@@ -222,16 +234,25 @@ export function CarriageMatrixView({
                 ref={trackRef}
                 onPointerDown={(e) => {
                   setDragging(true);
+                  setHoveredSlot(null);
                   selectFromClientX(e.clientX);
                 }}
                 onPointerMove={(e) => {
-                  if (dragging || e.pointerType === "mouse") {
+                  if (dragging) {
                     selectFromClientX(e.clientX);
+                  } else if (e.pointerType === "mouse") {
+                    previewFromClientX(e.clientX);
                   }
                 }}
                 onPointerUp={() => setDragging(false)}
-                onPointerCancel={() => setDragging(false)}
-                onPointerLeave={() => setDragging(false)}
+                onPointerCancel={() => {
+                  setDragging(false);
+                  setHoveredSlot(null);
+                }}
+                onPointerLeave={() => {
+                  setDragging(false);
+                  setHoveredSlot(null);
+                }}
                 className="flex flex-1 cursor-crosshair gap-[2px] touch-pan-y"
               >
                 {items.map((col) => {
@@ -288,16 +309,25 @@ export function CarriageMatrixView({
               ref={trackRef}
               onPointerDown={(e) => {
                 setDragging(true);
+                setHoveredSlot(null);
                 selectFromClientX(e.clientX);
               }}
               onPointerMove={(e) => {
-                if (dragging || e.pointerType === "mouse") {
+                if (dragging) {
                   selectFromClientX(e.clientX);
+                } else if (e.pointerType === "mouse") {
+                  previewFromClientX(e.clientX);
                 }
               }}
               onPointerUp={() => setDragging(false)}
-              onPointerCancel={() => setDragging(false)}
-              onPointerLeave={() => setDragging(false)}
+              onPointerCancel={() => {
+                setDragging(false);
+                setHoveredSlot(null);
+              }}
+              onPointerLeave={() => {
+                setDragging(false);
+                setHoveredSlot(null);
+              }}
               className="divide-y divide-[var(--border-subtle)]/70 border-y border-[var(--border-subtle)]"
             >
               {coachLabels.map((lbl) => {

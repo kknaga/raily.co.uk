@@ -319,9 +319,16 @@ export default async function JourneyPage({
   return (
     <div className="mx-auto max-w-4xl space-y-8 px-4 py-6 sm:px-6 sm:py-10">
       {hasDistinctResolvedPair ? (
-        <CollapsibleJourneyFinder {...finderProps} />
+        <CollapsibleJourneyFinder
+          key={`${fromCode}:${toCode}:${!isWindowMode ? (validDate ?? rawDate) : rawDate}:${drOnly ? "1" : "0"}`}
+          {...finderProps}
+        />
       ) : (
-        <JourneyFinderForm variant="compact" {...finderProps} />
+        <JourneyFinderForm
+          key={`${rawFrom}:${rawTo}:${!isWindowMode ? (validDate ?? rawDate) : rawDate}:${drOnly ? "1" : "0"}`}
+          variant="compact"
+          {...finderProps}
+        />
       )}
 
       {!hasRawPair || isSameStation ? (

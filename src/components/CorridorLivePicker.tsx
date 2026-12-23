@@ -38,8 +38,11 @@ import {
 } from "@/lib/corridor-timeline";
 import {
   CORRIDOR_HISTORY_KEY_FIELD,
+  clearCorridorReturnHandoff,
   ensureCurrentHistoryCorridorKey,
   loadCorridorViewSnapshot,
+  loadLatestCorridorViewSnapshot,
+  peekCorridorReturnHandoff,
   readCurrentHistoryCorridorKey,
   readUrlDateAndAt,
   replaceHistoryStatePreservingCustom,
@@ -234,12 +237,22 @@ export function CorridorLivePicker({
     if (!isClient) return null;
     const key = readCurrentHistoryCorridorKey();
     const { urlDate, urlAt } = readUrlDateAndAt();
-    return loadCorridorViewSnapshot({
-      key,
-      corridorPair,
-      urlDate,
-      urlAt,
-    });
+    if (key) {
+      return loadCorridorViewSnapshot({
+        key,
+        corridorPair,
+        urlDate,
+        urlAt,
+      });
+    }
+    if (peekCorridorReturnHandoff(corridorPair)) {
+      return loadLatestCorridorViewSnapshot({
+        corridorPair,
+        urlDate,
+        urlAt,
+      });
+    }
+    return null;
   }, [isClient, corridorPair]);
 
   const [localView, setLocalView] = useState<CorridorViewModel | null>(null);
@@ -284,6 +297,15 @@ export function CorridorLivePicker({
     trips: LiveTripSnapshot[];
     hash: string;
   } | null>(null);
+  const [knownPinnedByKey, setKnownPinnedByKey] = useState<
+    Record<string, LiveTripSnapshot>
+  >(() => {
+    const init: Record<string, LiveTripSnapshot> = {};
+    for (const t of initialPinnedTrips) {
+      init[t.tripKey] = t;
+    }
+    return init;
+  });
 
   const persistSnapshotNow = useCallback(() => {
     if (persistTimerRef.current != null) {
@@ -330,8 +352,17 @@ export function CorridorLivePicker({
   // Seed history key & persisted scroll refs before the view-persist effect runs
   useEffect(() => {
     if (!isClient) return;
-    historyKeyRef.current =
-      restoredSnapshot?.key ?? ensureCurrentHistoryCorridorKey();
+    clearCorridorReturnHandoff();
+    if (restoredSnapshot) {
+      historyKeyRef.current = restoredSnapshot.key;
+      if (readCurrentHistoryCorridorKey() !== restoredSnapshot.key) {
+        replaceHistoryStatePreservingCustom({
+          [CORRIDOR_HISTORY_KEY_FIELD]: restoredSnapshot.key,
+        });
+      }
+    } else {
+      historyKeyRef.current = ensureCurrentHistoryCorridorKey();
+    }
     if (restoredSnapshot && !hasSeededRefsFromSnapshotRef.current) {
       hasSeededRefsFromSnapshotRef.current = true;
       latestChartScrollTopRef.current = restoredSnapshot.chartScrollTop;
@@ -356,6 +387,10 @@ export function CorridorLivePicker({
       if (rafId !== null) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = null;
+        // Skip scroll capture when CorridorLivePicker is hidden behind a sibling tab
+        if (!containerRef.current || containerRef.current.offsetParent === null) {
+          return;
+        }
         const snap = captureWindowScrollAnchor(
           tripsListRef.current,
           stickyBarRef.current,
@@ -597,11 +632,21 @@ export function CorridorLivePicker({
       .then((res) => (res.ok ? res.json() : null))
       .then((json: { trips?: LiveTripSnapshot[]; hash?: string } | null) => {
         if (!json || ac.signal.aborted) return;
+        const nextTrips = json.trips ?? [];
         setFetchedPinnedBundle({
           key: serializedMissing,
-          trips: json.trips ?? [],
+          trips: nextTrips,
           hash: json.hash ?? "empty",
         });
+        if (nextTrips.length > 0) {
+          setKnownPinnedByKey((prev) => {
+            const next = { ...prev };
+            for (const t of nextTrips) {
+              next[t.tripKey] = t;
+            }
+            return next;
+          });
+        }
       })
       .catch(() => {
         // Ignore transient network errors for off-window pinned trips
@@ -620,11 +665,25 @@ export function CorridorLivePicker({
     if (fetchedPinnedBundle && fetchedPinnedBundle.key === serializedMissing) {
       return fetchedPinnedBundle.trips;
     }
-    if (initialPinnedForMissing.length > 0) {
-      return initialPinnedForMissing;
+    const byKey = new Map<string, LiveTripSnapshot>();
+    for (const t of initialPinnedForMissing) byKey.set(t.tripKey, t);
+    for (const t of Object.values(knownPinnedByKey)) byKey.set(t.tripKey, t);
+    if (fetchedPinnedBundle) {
+      for (const t of fetchedPinnedBundle.trips) byKey.set(t.tripKey, t);
     }
-    return [];
-  }, [fetchedPinnedBundle, initialPinnedForMissing, serializedMissing]);
+    const preserved: LiveTripSnapshot[] = [];
+    for (const spec of missingSpecs) {
+      const hit = byKey.get(savedTripKey(spec));
+      if (hit) preserved.push(hit);
+    }
+    return preserved;
+  }, [
+    fetchedPinnedBundle,
+    initialPinnedForMissing,
+    knownPinnedByKey,
+    missingSpecs,
+    serializedMissing,
+  ]);
 
   const hydratedMissingHash = useMemo(() => {
     if (!serializedMissing) return "empty";

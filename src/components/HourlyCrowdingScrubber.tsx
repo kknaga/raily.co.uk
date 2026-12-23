@@ -51,11 +51,13 @@ export function HourlyCrowdingScrubber({
     },
   );
   const [dragging, setDragging] = useState(false);
+  const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
 
   if (items.length === 0) return null;
 
-  const activeSlot =
+  const committedSlot =
     controlledSlot !== undefined ? controlledSlot : uncontrolledSlot;
+  const activeSlot = hoveredSlot ?? committedSlot;
   const activeItem =
     items.find((i) => i.slot === activeSlot) ?? items[0];
 
@@ -163,14 +165,21 @@ export function HourlyCrowdingScrubber({
             ref={trackRef}
             onPointerDown={(e) => {
               setDragging(true);
+              setHoveredSlot(null);
               selectFromClientX(e.clientX);
             }}
             onPointerMove={(e) => {
               if (dragging) selectFromClientX(e.clientX);
             }}
             onPointerUp={() => setDragging(false)}
-            onPointerCancel={() => setDragging(false)}
-            onPointerLeave={() => setDragging(false)}
+            onPointerCancel={() => {
+              setDragging(false);
+              setHoveredSlot(null);
+            }}
+            onPointerLeave={() => {
+              setDragging(false);
+              setHoveredSlot(null);
+            }}
             className={`relative z-10 flex h-full w-full items-end border-b border-[var(--border-subtle)] pr-8 ${gapClass}`}
           >
             {items.map((item) => {
@@ -184,9 +193,12 @@ export function HourlyCrowdingScrubber({
                 <button
                   key={item.slot}
                   type="button"
-                  onMouseEnter={() => selectSlot(item.slot)}
+                  onMouseEnter={() => setHoveredSlot(item.slot)}
                   onFocus={() => selectSlot(item.slot)}
-                  onClick={() => selectSlot(item.slot)}
+                  onClick={() => {
+                    setHoveredSlot(null);
+                    selectSlot(item.slot);
+                  }}
                   aria-label={`${item.label}, ${item.avgPct}%`}
                   aria-pressed={active}
                   className={`group flex h-full flex-1 cursor-pointer items-end justify-center pb-[1px] focus:outline-none ${padClass}`}

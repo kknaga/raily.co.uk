@@ -21,6 +21,7 @@ export function StationAreaChart({
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
 
   if (items.length === 0) {
     return (
@@ -30,19 +31,30 @@ export function StationAreaChart({
     );
   }
 
-  const activeIdxRaw = items.findIndex((i) => i.slot === selectedSlot);
+  const effectiveSlot = hoveredSlot ?? selectedSlot;
+  const activeIdxRaw = items.findIndex((i) => i.slot === effectiveSlot);
   const activeIdx = activeIdxRaw >= 0 ? activeIdxRaw : 0;
   const n = items.length;
 
-  const selectFromClientX = (clientX: number) => {
+  const slotFromClientX = (clientX: number): number | null => {
     const el = trackRef.current;
-    if (!el || n === 0) return;
+    if (!el || n === 0) return null;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return;
+    if (rect.width <= 0) return null;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const idx =
       n === 1 ? 0 : Math.min(n - 1, Math.max(0, Math.round(ratio * (n - 1))));
-    onSelectSlot(items[idx].slot);
+    return items[idx].slot;
+  };
+
+  const selectFromClientX = (clientX: number) => {
+    const slot = slotFromClientX(clientX);
+    if (slot != null) onSelectSlot(slot);
+  };
+
+  const previewFromClientX = (clientX: number) => {
+    const slot = slotFromClientX(clientX);
+    if (slot != null) setHoveredSlot(slot);
   };
 
   const points = items.map((item, idx) => {
@@ -108,16 +120,25 @@ export function StationAreaChart({
             ref={trackRef}
             onPointerDown={(e) => {
               setDragging(true);
+              setHoveredSlot(null);
               selectFromClientX(e.clientX);
             }}
             onPointerMove={(e) => {
-              if (dragging || e.pointerType === "mouse") {
+              if (dragging) {
                 selectFromClientX(e.clientX);
+              } else if (e.pointerType === "mouse") {
+                previewFromClientX(e.clientX);
               }
             }}
             onPointerUp={() => setDragging(false)}
-            onPointerCancel={() => setDragging(false)}
-            onPointerLeave={() => setDragging(false)}
+            onPointerCancel={() => {
+              setDragging(false);
+              setHoveredSlot(null);
+            }}
+            onPointerLeave={() => {
+              setDragging(false);
+              setHoveredSlot(null);
+            }}
             className="relative h-full w-full cursor-crosshair touch-pan-y"
           >
             <svg

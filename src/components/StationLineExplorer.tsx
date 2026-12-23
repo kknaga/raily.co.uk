@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   StationCrowdingDetailResult,
   StationCrowdingSnapshot,
@@ -121,21 +121,44 @@ export function StationLineExplorer({
   const [timeBand, setTimeBand] = useState<string>("all");
   const [year, setYear] = useState<string>("all");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingRetry, setPendingRetry] = useState<{
+    dow: string;
+    timeBand: string;
+    year: string;
+  } | null>(null);
   const [scrubState, setScrubState] = useState<{
     view: StationViewMode;
     slot: number | null;
   }>({ view: "day", slot: null });
+  const [hoveredSlot, setHoveredSlot] = useState<{
+    view: StationViewMode;
+    slot: number;
+  } | null>(null);
   const plotRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   const reqSeqRef = useRef(0);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
+    };
+  }, []);
 
   async function refreshDetail(
     nextDow: string,
     nextTimeBand: string,
     nextYear: string,
   ) {
+    fetchAbortRef.current?.abort();
+    const ac = new AbortController();
+    fetchAbortRef.current = ac;
     const seq = ++reqSeqRef.current;
     setLoading(true);
+    setError(null);
+    setPendingRetry(null);
     try {
       const sp = new URLSearchParams({
         code,
@@ -143,13 +166,29 @@ export function StationLineExplorer({
         timeBand: nextTimeBand,
         month: nextYear,
       });
-      const res = await fetch(`/api/commute/station-crowding?${sp.toString()}`);
-      if (res.ok && seq === reqSeqRef.current) {
-        const json = (await res.json()) as StationCrowdingDetailResult;
-        setDetail(json);
+      const res = await fetch(`/api/commute/station-crowding?${sp.toString()}`, {
+        signal: ac.signal,
+      });
+      if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+      if (!res.ok) {
+        setError("Could not update station crowding.");
+        setPendingRetry({ dow: nextDow, timeBand: nextTimeBand, year: nextYear });
+        return;
+      }
+      const json = (await res.json()) as StationCrowdingDetailResult;
+      if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+      setDetail(json);
+      setDow(nextDow);
+      setTimeBand(nextTimeBand);
+      setYear(nextYear);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
+        setError("Could not update station crowding.");
+        setPendingRetry({ dow: nextDow, timeBand: nextTimeBand, year: nextYear });
       }
     } finally {
       if (seq === reqSeqRef.current) {
+        if (fetchAbortRef.current === ac) fetchAbortRef.current = null;
         setLoading(false);
       }
     }
@@ -229,6 +268,10 @@ export function StationLineExplorer({
 
   const activeTimeSlot = useMemo(() => {
     if (slotAxis.length === 0) return null;
+    if (hoveredSlot && hoveredSlot.view === view) {
+      const hoverHit = slotAxis.find((s) => s.slot === hoveredSlot.slot);
+      if (hoverHit) return hoverHit;
+    }
     if (scrubState.view === view && scrubState.slot != null) {
       const hit = slotAxis.find((s) => s.slot === scrubState.slot);
       if (hit) return hit;
@@ -250,7 +293,7 @@ export function StationLineExplorer({
       return slotAxis.find((s) => s.slot === peak.slot) ?? slotAxis[0];
     }
     return slotAxis[0];
-  }, [dayCurves, focusMinuteOfDay, scrubState, selectedDayDow, slotAxis, view]);
+  }, [dayCurves, focusMinuteOfDay, hoveredSlot, scrubState, selectedDayDow, slotAxis, view]);
 
   // Year items
   const yearItems: CrowdingTimeBar[] = useMemo(() => {
@@ -306,11 +349,14 @@ export function StationLineExplorer({
     [comparePoints, slotNums],
   );
 
-  const selectSlotFromX = (clientX: number, targetEl?: HTMLDivElement | null) => {
+  const slotFromX = (
+    clientX: number,
+    targetEl?: HTMLDivElement | null,
+  ): number | null => {
     const el = targetEl ?? plotRef.current;
-    if (!el || slotAxis.length === 0) return;
+    if (!el || slotAxis.length === 0) return null;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return;
+    if (rect.width <= 0) return null;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const idx =
       slotAxis.length === 1
@@ -319,7 +365,17 @@ export function StationLineExplorer({
             slotAxis.length - 1,
             Math.max(0, Math.round(ratio * (slotAxis.length - 1))),
           );
-    setScrubState({ view, slot: slotAxis[idx].slot });
+    return slotAxis[idx].slot;
+  };
+
+  const selectSlotFromX = (clientX: number, targetEl?: HTMLDivElement | null) => {
+    const slot = slotFromX(clientX, targetEl);
+    if (slot != null) setScrubState({ view, slot });
+  };
+
+  const previewSlotFromX = (clientX: number, targetEl?: HTMLDivElement | null) => {
+    const slot = slotFromX(clientX, targetEl);
+    if (slot != null) setHoveredSlot({ view, slot });
   };
 
   const activeAxisIdx = activeTimeSlot
@@ -519,9 +575,7 @@ export function StationLineExplorer({
                   aria-label={`${name} day of week`}
                   value={dow}
                   onChange={(e) => {
-                    const next = e.target.value;
-                    setDow(next);
-                    void refreshDetail(next, timeBand, year);
+                    void refreshDetail(e.target.value, timeBand, year);
                   }}
                   className={INLINE_SELECT_CLASS}
                 >
@@ -535,9 +589,7 @@ export function StationLineExplorer({
                   aria-label={`${name} time of day`}
                   value={timeBand}
                   onChange={(e) => {
-                    const next = e.target.value;
-                    setTimeBand(next);
-                    void refreshDetail(dow, next, year);
+                    void refreshDetail(dow, e.target.value, year);
                   }}
                   className={INLINE_SELECT_CLASS}
                 >
@@ -555,9 +607,7 @@ export function StationLineExplorer({
                 aria-label={`${name} year`}
                 value={year}
                 onChange={(e) => {
-                  const next = e.target.value;
-                  setYear(next);
-                  void refreshDetail(dow, timeBand, next);
+                  void refreshDetail(dow, timeBand, e.target.value);
                 }}
                 className={INLINE_SELECT_CLASS}
               >
@@ -599,6 +649,29 @@ export function StationLineExplorer({
                 </button>
               );
             })}
+          </div>
+        ) : null}
+        {error ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]"
+          >
+            <span>{error}</span>
+            {pendingRetry ? (
+              <button
+                type="button"
+                onClick={() =>
+                  void refreshDetail(
+                    pendingRetry.dow,
+                    pendingRetry.timeBand,
+                    pendingRetry.year,
+                  )
+                }
+                className="cursor-pointer font-medium text-[var(--text-primary)] underline underline-offset-2"
+              >
+                Retry
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -684,12 +757,16 @@ export function StationLineExplorer({
                   </span>
                 </div>
                 <div
-                  onPointerMove={(e) =>
-                    selectSlotFromX(e.clientX, e.currentTarget)
-                  }
-                  onPointerDown={(e) =>
-                    selectSlotFromX(e.clientX, e.currentTarget)
-                  }
+                  onPointerMove={(e) => {
+                    if (e.pointerType === "mouse") {
+                      previewSlotFromX(e.clientX, e.currentTarget);
+                    }
+                  }}
+                  onPointerDown={(e) => {
+                    setHoveredSlot(null);
+                    selectSlotFromX(e.clientX, e.currentTarget);
+                  }}
+                  onPointerLeave={() => setHoveredSlot(null)}
                   className="relative h-14 w-full cursor-crosshair border-b border-[var(--border-subtle)] touch-pan-y"
                 >
                   <svg
@@ -765,16 +842,25 @@ export function StationLineExplorer({
                 ref={plotRef}
                 onPointerDown={(e) => {
                   setDragging(true);
+                  setHoveredSlot(null);
                   selectSlotFromX(e.clientX);
                 }}
                 onPointerMove={(e) => {
-                  if (dragging || e.pointerType === "mouse") {
+                  if (dragging) {
                     selectSlotFromX(e.clientX);
+                  } else if (e.pointerType === "mouse") {
+                    previewSlotFromX(e.clientX);
                   }
                 }}
                 onPointerUp={() => setDragging(false)}
-                onPointerCancel={() => setDragging(false)}
-                onPointerLeave={() => setDragging(false)}
+                onPointerCancel={() => {
+                  setDragging(false);
+                  setHoveredSlot(null);
+                }}
+                onPointerLeave={() => {
+                  setDragging(false);
+                  setHoveredSlot(null);
+                }}
                 className="relative h-full w-full cursor-crosshair touch-pan-y"
               >
                 <svg

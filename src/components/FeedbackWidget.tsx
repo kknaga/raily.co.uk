@@ -150,20 +150,24 @@ export function FeedbackWidget({
       dialog.removeAttribute('data-closing');
       return;
     }
-    resetForm();
+    if (submitted) {
+      resetForm();
+    } else {
+      clearAutoClose();
+      setFormError(null);
+    }
     dialog.showModal();
-  }, [dialogMounted, endpoint, resetForm, site]);
+  }, [clearAutoClose, dialogMounted, endpoint, resetForm, site, submitted]);
 
   useEffect(() => {
     if (!dialogMounted || !pendingOpenRef.current) return;
     const dialog = dialogRef.current;
     if (!dialog) return;
     pendingOpenRef.current = false;
-    resetForm();
     if (!dialog.open) {
       dialog.showModal();
     }
-  }, [dialogMounted, resetForm]);
+  }, [dialogMounted]);
 
   useEffect(() => {
     return () => clearAutoClose();

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { RotateCw } from "lucide-react";
 import type { BoardType, StationBoardData } from "@/lib/queries/board";
 import type { StationProfileData } from "@/lib/queries/profiles";
 import { RouteLeaderboardTable } from "./LeaderboardTables";
@@ -19,6 +19,12 @@ export default function StationTimetablePanel({
   board,
   profile,
   loading,
+  error = null,
+  onSelectBoardType,
+  onSelectDate,
+  onRetry,
+  initialBoardFilter,
+  initialBoardQuery,
 }: {
   stationCode: string;
   boardType: BoardType;
@@ -28,15 +34,14 @@ export default function StationTimetablePanel({
   board: StationBoardData | null;
   profile: StationProfileData | null;
   loading: boolean;
+  error?: string | null;
+  onSelectBoardType?: (nextType: BoardType) => void;
+  onSelectDate?: (nextDate: string) => void;
+  onRetry?: () => void;
+  initialBoardFilter?: string;
+  initialBoardQuery?: string;
 }) {
   const basePath = `/station/${encodeURIComponent(stationCode)}`;
-  const buildTypeHref = (nextType: BoardType) => {
-    const sp = new URLSearchParams();
-    sp.set("type", nextType);
-    if (selectedDate !== todayUk) sp.set("date", selectedDate);
-    if (windowParam) sp.set("window", windowParam);
-    return `${basePath}?${sp.toString()}`;
-  };
 
   return (
     <div className="mt-6 space-y-8">
@@ -46,31 +51,37 @@ export default function StationTimetablePanel({
           aria-label="Board direction"
           className="inline-flex rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5"
         >
-          <Link
-            rel="nofollow"
-            href={buildTypeHref("departures")}
-            aria-current={boardType === "departures" ? "page" : undefined}
+          <button
+            type="button"
+            onClick={() => onSelectBoardType?.("departures")}
+            aria-pressed={boardType === "departures"}
             className={
               boardType === "departures"
-                ? "inline-flex min-h-9 items-center rounded-[2px] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-7"
-                : "inline-flex min-h-9 items-center rounded-[2px] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-7"
+                ? "inline-flex min-h-9 cursor-pointer items-center rounded-[2px] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-7"
+                : "inline-flex min-h-9 cursor-pointer items-center rounded-[2px] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-7"
             }
           >
             Departures
-          </Link>
-          <Link
-            rel="nofollow"
-            href={buildTypeHref("arrivals")}
-            aria-current={boardType === "arrivals" ? "page" : undefined}
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectBoardType?.("arrivals")}
+            aria-pressed={boardType === "arrivals"}
             className={
               boardType === "arrivals"
-                ? "inline-flex min-h-9 items-center rounded-[2px] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-7"
-                : "inline-flex min-h-9 items-center rounded-[2px] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-7"
+                ? "inline-flex min-h-9 cursor-pointer items-center rounded-[2px] bg-[var(--train-ink)] px-3 text-xs font-semibold text-[var(--bg-page)] sm:min-h-7"
+                : "inline-flex min-h-9 cursor-pointer items-center rounded-[2px] px-3 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] sm:min-h-7"
             }
           >
             Arrivals
-          </Link>
+          </button>
         </div>
+
+        {loading && board ? (
+          <span className="font-mono text-[11px] text-[var(--text-muted)]">
+            Updating…
+          </span>
+        ) : null}
       </div>
 
       <TimetableDateBar
@@ -81,20 +92,43 @@ export default function StationTimetablePanel({
           type: boardType,
           window: windowParam,
         }}
+        onSelectDate={onSelectDate}
       />
 
+      {error ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-xs text-[var(--text-muted)]"
+        >
+          <span>{error}</span>
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 py-1 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+            >
+              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {board ? (
-        <StationBoardExplorer
-          key={`${board.station.code}-${board.boardType}-${board.selectedDate}`}
-          board={board}
-        />
+        <div className={loading ? "opacity-65 transition-opacity" : ""}>
+          <StationBoardExplorer
+            board={board}
+            initialFilter={initialBoardFilter}
+            initialQuery={initialBoardQuery}
+          />
+        </div>
       ) : loading ? (
         <StationTimetableBodySkeleton />
-      ) : (
+      ) : !error ? (
         <p className="py-4 text-xs text-[var(--text-muted)]">
           Timetable rows unavailable.
         </p>
-      )}
+      ) : null}
 
       {profile ? (
         <>

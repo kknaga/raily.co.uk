@@ -328,3 +328,58 @@ test("snapshot store handles QuotaExceededError by dropping oldest entries and s
     first,
   );
 });
+
+test("snapshot store loadLatestForCorridor returns newest matching in-session snapshot", () => {
+  const storage = makeMemoryStorage();
+  const store = createCorridorSnapshotStore(() => storage);
+  const older = makeSnapshot({
+    key: "c_1",
+    corridorPair: "PAD:RDG",
+    savedAtMs: 100_000,
+  });
+  const newer = makeSnapshot({
+    key: "c_2",
+    corridorPair: "PAD:RDG",
+    savedAtMs: 200_000,
+  });
+  const other = makeSnapshot({
+    key: "c_3",
+    corridorPair: "RDG:PAD",
+    savedAtMs: 300_000,
+  });
+  store.save(older);
+  store.save(newer);
+  store.save(other);
+
+  assert.equal(
+    store.loadLatestForCorridor({
+      corridorPair: "PAD:RDG",
+      urlDate: null,
+      urlAt: null,
+      nowMs: 250_000,
+    })?.key,
+    "c_2",
+  );
+  // Respects maxAgeMs
+  assert.equal(
+    store.loadLatestForCorridor({
+      corridorPair: "PAD:RDG",
+      urlDate: null,
+      urlAt: null,
+      nowMs: 200_000 + 31 * 60_000,
+      maxAgeMs: 30 * 60_000,
+    }),
+    null,
+  );
+  // Falls back to sessionStorage when memory is cleared
+  store.clearMemory();
+  assert.equal(
+    store.loadLatestForCorridor({
+      corridorPair: "PAD:RDG",
+      urlDate: null,
+      urlAt: null,
+      nowMs: 250_000,
+    })?.key,
+    "c_2",
+  );
+});

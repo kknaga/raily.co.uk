@@ -55,7 +55,21 @@ export function StationCombobox({
   const listboxId = `${generatedId}-listbox`;
   const errorId = `${generatedId}-error`;
   const localRef = useRef<HTMLInputElement>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resolvedRef = inputRef ?? localRef;
+
+  const cancelBlurClose = () => {
+    if (blurTimerRef.current !== null) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      cancelBlurClose();
+    };
+  }, []);
 
   const [open, setOpen] = useState(false);
   const [results, setResults] = useState<StationOption[]>([]);
@@ -106,6 +120,7 @@ export function StationCombobox({
   }, [trimmed, needsSearch]);
 
   function handlePick(station: StationOption) {
+    cancelBlurClose();
     onSelect(station);
     onQueryChange(station.name);
     setResults([]);
@@ -115,6 +130,7 @@ export function StationCombobox({
   }
 
   function handleClear() {
+    cancelBlurClose();
     onSelect(null);
     onQueryChange("");
     setResults([]);
@@ -167,13 +183,18 @@ export function StationCombobox({
           spellCheck={false}
           enterKeyHint={enterKeyHint}
           onFocus={() => {
+            cancelBlurClose();
             setOpen(true);
             if (isShowingPopular && activeIndex < 0) {
               setActiveIndex(0);
             }
           }}
           onBlur={() => {
-            setTimeout(() => setOpen(false), 160);
+            cancelBlurClose();
+            blurTimerRef.current = setTimeout(() => {
+              blurTimerRef.current = null;
+              setOpen(false);
+            }, 160);
           }}
           onChange={(e) => {
             const nextVal = e.target.value;
@@ -237,6 +258,7 @@ export function StationCombobox({
             {value?.crs ? <span className="crs-plate">{value.crs}</span> : null}
             <button
               type="button"
+              onPointerDown={(e) => e.preventDefault()}
               onClick={handleClear}
               aria-label={`Clear ${label}`}
               className="inline-flex h-10 w-10 items-center justify-center rounded-[2px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--train-ink)] sm:h-8 sm:w-8"

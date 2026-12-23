@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { NetworkCrowdingStatsResult } from "@/lib/queries/stats";
 import { HourlyCrowdingScrubber } from "./HourlyCrowdingScrubber";
@@ -32,11 +32,26 @@ export function NetworkStatsExplorer({
   const [timeBand, setTimeBand] = useState(initialData.filters.timeBand);
   const [year, setYear] = useState(initialData.filters.year);
   const [loading, setLoading] = useState(false);
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const [failedFilter, setFailedFilter] = useState<{
+    toc: string;
+    dow: string;
+    timeBand: string;
+    year: string;
+  } | null>(null);
   const [selectedHourSlot, setSelectedHourSlot] = useState<number | null>(null);
   const [selectedMonthSlot, setSelectedMonthSlot] = useState<number | null>(
     null,
   );
   const reqSeqRef = useRef(0);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
+    };
+  }, []);
 
   async function applyFilters(
     nextToc: string,
@@ -44,12 +59,13 @@ export function NetworkStatsExplorer({
     nextTimeBand: string,
     nextYear: string,
   ) {
+    fetchAbortRef.current?.abort();
+    const ac = new AbortController();
+    fetchAbortRef.current = ac;
     const seq = ++reqSeqRef.current;
-    setToc(nextToc);
-    setDow(nextDow);
-    setTimeBand(nextTimeBand);
-    setYear(nextYear);
     setLoading(true);
+    setFilterError(null);
+    setFailedFilter(null);
     try {
       const sp = new URLSearchParams({
         toc: nextToc,
@@ -58,15 +74,42 @@ export function NetworkStatsExplorer({
         year: nextYear,
         city: initialData.filters.city,
       });
-      const res = await fetch(`/api/commute/stats?${sp.toString()}`);
-      if (res.ok && seq === reqSeqRef.current) {
-        const json = (await res.json()) as NetworkCrowdingStatsResult;
-        setData(json);
-        setSelectedMonthSlot(null);
-        setSelectedHourSlot(null);
+      const res = await fetch(`/api/commute/stats?${sp.toString()}`, {
+        signal: ac.signal,
+      });
+      if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+      if (!res.ok) {
+        setFilterError("Could not update network statistics.");
+        setFailedFilter({
+          toc: nextToc,
+          dow: nextDow,
+          timeBand: nextTimeBand,
+          year: nextYear,
+        });
+        return;
+      }
+      const json = (await res.json()) as NetworkCrowdingStatsResult;
+      if (ac.signal.aborted || seq !== reqSeqRef.current) return;
+      setData(json);
+      setToc(nextToc);
+      setDow(nextDow);
+      setTimeBand(nextTimeBand);
+      setYear(nextYear);
+      setSelectedMonthSlot(null);
+      setSelectedHourSlot(null);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && seq === reqSeqRef.current) {
+        setFilterError("Could not update network statistics.");
+        setFailedFilter({
+          toc: nextToc,
+          dow: nextDow,
+          timeBand: nextTimeBand,
+          year: nextYear,
+        });
       }
     } finally {
       if (seq === reqSeqRef.current) {
+        if (fetchAbortRef.current === ac) fetchAbortRef.current = null;
         setLoading(false);
       }
     }
@@ -216,6 +259,31 @@ export function NetworkStatsExplorer({
       </div>
 
       {/* 1. 4 Journalist-Ready Headline Cards */}
+      {filterError ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]"
+        >
+          <span>{filterError}</span>
+          {failedFilter ? (
+            <button
+              type="button"
+              onClick={() =>
+                void applyFilters(
+                  failedFilter.toc,
+                  failedFilter.dow,
+                  failedFilter.timeBand,
+                  failedFilter.year,
+                )
+              }
+              className="cursor-pointer font-medium text-[var(--text-primary)] underline underline-offset-2"
+            >
+              Retry
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div
         className={`grid grid-cols-2 gap-2.5 sm:grid-cols-4 transition-opacity ${
           loading ? "opacity-50" : "opacity-100"
@@ -600,14 +668,20 @@ export function NetworkStatsExplorer({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {data.byOperator.map((op) => (
-                    <tr key={op.tocCode}>
+                  {data.byOperator.map((op) => {
+                    const isFilteredOp = toc === op.tocCode;
+                    return (
+                    <tr
+                      key={op.tocCode}
+                      className={isFilteredOp ? "bg-[var(--bg-subtle)]/70" : undefined}
+                    >
                       <td className="px-4 py-2.5">
                         <button
                           type="button"
+                          aria-pressed={isFilteredOp}
                           onClick={() =>
                             void applyFilters(
-                              toc === op.tocCode ? "all" : op.tocCode,
+                              isFilteredOp ? "all" : op.tocCode,
                               dow,
                               timeBand,
                               year,
@@ -617,6 +691,11 @@ export function NetworkStatsExplorer({
                         >
                           <OperatorLogo tocCode={op.tocCode} size="xs" />
                           <span>{op.name}</span>
+                          {isFilteredOp ? (
+                            <span className="font-mono text-[10px] font-normal text-[var(--text-muted)]">
+                              · Filtered (clear)
+                            </span>
+                          ) : null}
                         </button>
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
@@ -638,7 +717,8 @@ export function NetworkStatsExplorer({
                         {op.shortFormRatePct != null ? `${op.shortFormRatePct}%` : "–"}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

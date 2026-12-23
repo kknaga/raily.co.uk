@@ -284,6 +284,15 @@ export function CommuterHomeDashboard({
     trips: LiveTripSnapshot[];
     hash: string;
   } | null>(null);
+  const [knownTripsByKey, setKnownTripsByKey] = useState<
+    Record<string, LiveTripSnapshot>
+  >(() => {
+    const init: Record<string, LiveTripSnapshot> = {};
+    for (const t of initialTrips) {
+      init[t.tripKey] = t;
+    }
+    return init;
+  });
   const [fetchedCorridor, setFetchedCorridor] = useState<{
     key: string;
     data: CorridorLiveTripsResult;
@@ -505,11 +514,21 @@ export function CommuterHomeDashboard({
       .then((res) => (res.ok ? res.json() : null))
       .then((json: { trips?: LiveTripSnapshot[]; hash?: string } | null) => {
         if (!json || ac.signal.aborted) return;
+        const nextTrips = json.trips ?? [];
         setFetchedBundle({
           key: serializedTrips,
-          trips: json.trips ?? [],
+          trips: nextTrips,
           hash: json.hash ?? "empty",
         });
+        if (nextTrips.length > 0) {
+          setKnownTripsByKey((prev) => {
+            const next = { ...prev };
+            for (const t of nextTrips) {
+              next[t.tripKey] = t;
+            }
+            return next;
+          });
+        }
       })
       .catch(() => {
         // Keep current state on network hiccup
@@ -525,8 +544,48 @@ export function CommuterHomeDashboard({
     if (serializedTrips === initialSerialized) {
       return initialTrips;
     }
-    return [];
-  }, [fetchedBundle, initialSerialized, initialTrips, serializedTrips]);
+    // Preserve already-known snapshots across pin/unpin transitions while the
+    // updated trip bundle fetches in the background so other pinned trips never blank out.
+    const byKey = new Map<string, LiveTripSnapshot>();
+    const byUidHm = new Map<string, LiveTripSnapshot>();
+    const addCandidate = (t: LiveTripSnapshot) => {
+      byKey.set(t.tripKey, t);
+      const uidHm = `${t.from.code.toUpperCase()}|${t.to.code.toUpperCase()}|${t.uid.trim().toUpperCase()}|${t.depTimeHm.trim()}`;
+      if (!byUidHm.has(uidHm)) byUidHm.set(uidHm, t);
+    };
+    for (const t of initialTrips) addCandidate(t);
+    for (const t of Object.values(knownTripsByKey)) addCandidate(t);
+    if (fetchedBundle) {
+      for (const t of fetchedBundle.trips) addCandidate(t);
+    }
+    for (const t of corridorTrips) addCandidate(t);
+
+    const preserved: LiveTripSnapshot[] = [];
+    for (const spec of activeSpecs) {
+      const key = savedTripKey(spec);
+      const direct = byKey.get(key);
+      if (direct) {
+        preserved.push(direct);
+        continue;
+      }
+      const uidHm = `${spec.fromCode.toUpperCase()}|${spec.toCode.toUpperCase()}|${spec.uid.trim().toUpperCase()}|${spec.depTimeHm.trim()}`;
+      const match = byUidHm.get(uidHm);
+      if (match) {
+        preserved.push(
+          match.tripKey === key ? match : { ...match, tripKey: key },
+        );
+      }
+    }
+    return preserved;
+  }, [
+    activeSpecs,
+    corridorTrips,
+    fetchedBundle,
+    initialSerialized,
+    initialTrips,
+    knownTripsByKey,
+    serializedTrips,
+  ]);
 
   const hydratedHash = useMemo(() => {
     if (!serializedTrips) return "empty";
