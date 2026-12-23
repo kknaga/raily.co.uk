@@ -3,12 +3,9 @@ import { notFound } from "next/navigation";
 import { AdSlot } from "@/components/AdSlot";
 import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
 import { LazyStationTimetable } from "@/components/LazyStationTimetable";
-import { RouteLeaderboardTable } from "@/components/LeaderboardTables";
-import { MetricCard } from "@/components/MetricCard";
 import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
 import { StationCrowdingView } from "@/components/StationCrowdingView";
-import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { getStationBoard, type BoardType } from "@/lib/queries/board";
 import {
   getStationCrowdingDetail,
@@ -90,7 +87,7 @@ export default async function StationProfilePage({
 
   if (!profile) notFound();
 
-  const { station, summary, routes } = profile;
+  const { station, summary } = profile;
   const todayUk = getTodayUkDateStr();
   const effectiveDate = validDate ?? todayUk;
   const breadcrumbLd = {
@@ -107,7 +104,7 @@ export default async function StationProfilePage({
         "@type": "ListItem",
         position: 2,
         name: "Stations",
-        item: absoluteUrl("/stations"),
+        item: absoluteUrl("/reliability?tab=stations"),
       },
       {
         "@type": "ListItem",
@@ -162,7 +159,7 @@ export default async function StationProfilePage({
 
       <AdSlot id="station-mid" placement="mid" />
 
-      {/* Progressive Disclosure: Lazy-Loaded Full Timetable Board & Reliability Stats */}
+      {/* Progressive Disclosure: Truly Lazy-Loaded Full Timetable Board & Reliability Stats */}
       <LazyStationTimetable
         stationCode={station.code}
         boardType={boardType}
@@ -170,58 +167,10 @@ export default async function StationProfilePage({
         todayUk={todayUk}
         windowParam={rawWindow ? window : undefined}
         initialBoard={board}
+        initialProfile={needsBoardSsr ? profile : null}
         defaultOpen={needsBoardSsr}
         summaryText={`Full departures, arrivals & reliability (${summary.avgCallsPerDay} trains/day · ${summary.avgDelayMin.toFixed(1)}m mean delay)`}
-      >
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <MetricCard
-            label="Trains / day"
-            value={summary.avgCallsPerDay.toLocaleString("en-GB")}
-            subtext={`${summary.totalCalls.toLocaleString("en-GB")} calls in window`}
-          />
-          <MetricCard
-            label="Starting / terminating"
-            value={`${summary.originCount.toLocaleString("en-GB")} / ${summary.destCount.toLocaleString("en-GB")}`}
-            subtext="Origin starts / destination arrivals"
-          />
-          <MetricCard
-            label="Mean delay"
-            value={`${summary.avgDelayMin.toFixed(1)} min`}
-            tone={summary.avgDelayMin >= 5 ? "warn" : "default"}
-            subtext="Measured across calling services"
-          />
-          <MetricCard
-            label="Cancelled"
-            value={`${summary.cancelRatePct.toFixed(1)}%`}
-            tone={summary.cancelRatePct >= 5 ? "bad" : "default"}
-            barPct={summary.cancelRatePct}
-            subtext={`${summary.cancelledCalls.toLocaleString("en-GB")} cancelled calls`}
-          />
-        </div>
-
-        <section className="space-y-4">
-          <h2 className="font-serif text-lg font-semibold tracking-tight">
-            Direct Routes
-          </h2>
-          <RouteLeaderboardTable
-            caption={`Direct routes serving ${station.name}`}
-            rows={routes}
-            mode="delays"
-          />
-        </section>
-
-        <TechnicalDetails
-          title="Station reference codes"
-          items={[
-            { label: "National Rail CRS", value: station.crs ?? "-", mono: true },
-            {
-              label: "Operational TIPLOC(s)",
-              value: station.tiplocs.join(", "),
-              mono: true,
-            },
-          ]}
-        />
-      </LazyStationTimetable>
+      />
     </div>
   );
 }

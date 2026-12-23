@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { CorridorLivePicker } from "@/components/CorridorLivePicker";
+import { CorridorSectionTabs } from "@/components/CorridorSectionTabs";
 import { CrowdingLegendPopover } from "@/components/CrowdingLegendPopover";
 import { PinButton } from "@/components/PinButton";
 import { RecordVisit } from "@/components/RecordVisit";
@@ -172,39 +173,22 @@ export default async function CorridorCrowdingPage({
           </div>
         </div>
 
-        <nav
-          aria-label="Route sections"
-          className="flex items-center gap-6 border-b border-[var(--border-subtle)] text-sm"
+        <CorridorSectionTabs
+          corridorSlug={corridorSlug}
+          fromCode={liveCorridor.from.code}
+          toCode={liveCorridor.to.code}
+          initialDate={date ?? null}
         >
-          <span className="border-b-2 border-[var(--train-ink)] pb-2.5 font-medium text-[var(--text-primary)]">
-            Live trains
-          </span>
-          <Link
-            href={`/crowding/${corridorSlug}/history`}
-            className="border-b-2 border-transparent pb-2.5 font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
-          >
-            Route history
-          </Link>
-        </nav>
+          <CorridorLivePicker
+            initialCorridor={liveCorridor}
+            initialPinnedTrips={initialPinnedTrips}
+            initialDate={date ?? null}
+            initialAtTime={at ?? null}
+          />
+        </CorridorSectionTabs>
       </div>
-
-      <CorridorLivePicker
-        initialCorridor={liveCorridor}
-        initialPinnedTrips={initialPinnedTrips}
-        initialDate={date ?? null}
-        initialAtTime={at ?? null}
-      />
 
       <AdSlot id="corridor-crowding-mid" placement="mid" />
-
-      <div className="border-t border-[var(--border-subtle)] pt-5 text-xs">
-        <Link
-          href={`/journey?from=${encodeURIComponent(liveCorridor.from.code)}&to=${encodeURIComponent(liveCorridor.to.code)}`}
-          className="text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
-        >
-          Timetable &amp; Delay Repay →
-        </Link>
-      </div>
     </div>
   );
 }

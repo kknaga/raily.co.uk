@@ -121,7 +121,7 @@ const nextConfig: NextConfig = {
       { source: "/guides", headers: staticCache },
       { source: "/guides/:path*", headers: staticCache },
       { source: "/api/random-ride", headers: apiCache },
-      { source: "/api/search", headers: apiCache },
+      { source: "/api/corridor-reliability", headers: shortCache },
       { source: "/api/stations", headers: apiCache },
       { source: "/api/commute/station-crowding", headers: apiCache },
       { source: "/api/station-board", headers: shortCache },
