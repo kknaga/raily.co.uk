@@ -222,19 +222,26 @@ function applyCoachMeta(
   });
 }
 
+interface ScopedEstimate {
+  estimate: HistoricalCrowdingEstimate;
+  samples: number;
+  coachSamples: number;
+}
+
 function buildEstimateFromScope(
   sameMonthRows: HistoricalRollupRow[],
   allYearRows: HistoricalRollupRow[],
   preferredCoachCount: number | null,
   coachMeta: CoachMetaEntry[],
   multiplier: number,
-): HistoricalCrowdingEstimate | null {
+): ScopedEstimate | null {
   const mStats = aggregateRollupRows(sameMonthRows);
   const aStats = aggregateRollupRows(allYearRows);
   if (mStats.samples <= 0 && aStats.samples <= 0) return null;
 
   const nM = mStats.samples;
   const nAll = aStats.samples;
+  const samples = nM + nAll;
   const wWhole = nM > 0 ? nM / (nM + CREDIBILITY_K) : 0;
   const basePct =
     nM > 0 && nAll > 0
@@ -311,18 +318,28 @@ function buildEstimateFromScope(
     const summaryPct = clampPct(
       coaches.reduce((acc, c) => acc + c.loadingPct, 0) / coaches.length,
     );
+    const coachSamples =
+      (monthBucket?.samples ?? 0) + (allBucket?.samples ?? 0) || samples;
     return {
-      coaches,
-      wholeTrainPct: null,
-      summaryPct,
+      estimate: {
+        coaches,
+        wholeTrainPct: null,
+        summaryPct,
+      },
+      samples,
+      coachSamples,
     };
   }
 
   const clampedWholePct = clampPct(basePct * multiplier);
   return {
-    coaches: [],
-    wholeTrainPct: clampedWholePct,
-    summaryPct: clampedWholePct,
+    estimate: {
+      coaches: [],
+      wholeTrainPct: clampedWholePct,
+      summaryPct: clampedWholePct,
+    },
+    samples,
+    coachSamples: 0,
   };
 }
 
@@ -330,7 +347,7 @@ function buildEstimateFromUidRow(
   uidRow: HistoricalUidRow,
   coachMeta: CoachMetaEntry[],
   multiplier: number,
-): HistoricalCrowdingEstimate | null {
+): ScopedEstimate | null {
   if (uidRow.sample_count <= 0) return null;
 
   const avgArr = uidRow.coach_avg_pct;
@@ -345,9 +362,13 @@ function buildEstimateFromUidRow(
       coaches.reduce((acc, c) => acc + c.loadingPct, 0) / coaches.length,
     );
     return {
-      coaches,
-      wholeTrainPct: null,
-      summaryPct,
+      estimate: {
+        coaches,
+        wholeTrainPct: null,
+        summaryPct,
+      },
+      samples: uidRow.sample_count,
+      coachSamples: uidRow.sample_count,
     };
   }
 
@@ -356,9 +377,54 @@ function buildEstimateFromUidRow(
   }
   const clampedWholePct = clampPct(Number(uidRow.avg_pct) * multiplier);
   return {
-    coaches: [],
-    wholeTrainPct: clampedWholePct,
-    summaryPct: clampedWholePct,
+    estimate: {
+      coaches: [],
+      wholeTrainPct: clampedWholePct,
+      summaryPct: clampedWholePct,
+    },
+    samples: uidRow.sample_count,
+    coachSamples: 0,
+  };
+}
+
+function projectCoachProfileOntoWholeTrain(
+  primaryWhole: ScopedEstimate,
+  donor: ScopedEstimate,
+): HistoricalCrowdingEstimate {
+  const primaryPct =
+    primaryWhole.estimate.summaryPct ?? primaryWhole.estimate.wholeTrainPct ?? 0;
+  const donorCoaches = donor.estimate.coaches;
+  const donorMean =
+    donorCoaches.reduce((acc, c) => acc + c.loadingPct, 0) / donorCoaches.length;
+  const nP = Math.max(1, primaryWhole.samples);
+  const nD = Math.max(1, donor.coachSamples || donor.samples);
+  const w = nP / (nP + Math.min(CREDIBILITY_K, nD));
+  const targetMean = w * primaryPct + (1 - w) * donorMean;
+
+  const coaches: LiveCoachReading[] =
+    donorMean >= 3
+      ? (() => {
+          const ratio = Math.max(0.4, Math.min(2.5, targetMean / donorMean));
+          return donorCoaches.map((c) => ({
+            ...c,
+            loadingPct: clampPct(c.loadingPct * ratio),
+          }));
+        })()
+      : (() => {
+          const delta = targetMean - donorMean;
+          return donorCoaches.map((c) => ({
+            ...c,
+            loadingPct: clampPct(c.loadingPct + delta),
+          }));
+        })();
+
+  const summaryPct = clampPct(
+    coaches.reduce((acc, c) => acc + c.loadingPct, 0) / coaches.length,
+  );
+  return {
+    coaches,
+    wholeTrainPct: null,
+    summaryPct,
   };
 }
 
@@ -410,7 +476,7 @@ export function computeBlendedHistoricalEstimate(
   const tryScope = (
     pred: (r: HistoricalRollupRow) => boolean,
     extraMultiplier = 1,
-  ): HistoricalCrowdingEstimate | null => {
+  ): ScopedEstimate | null => {
     const mRows = filterRows(sameMonthRows, pred);
     const aRows = filterRows(allYearRows, pred);
     if (!hasAnySamples(mRows) && !hasAnySamples(aRows)) return null;
@@ -423,35 +489,63 @@ export function computeBlendedHistoricalEstimate(
     );
   };
 
+  let wholeFallback: ScopedEstimate | null = null;
+  const accept = (hit: ScopedEstimate | null): HistoricalCrowdingEstimate | null => {
+    if (!hit) return null;
+    if (hit.estimate.coaches.length > 0) {
+      if (!wholeFallback) return hit.estimate;
+      const coachCountCompatible =
+        target.preferredCoachCount == null ||
+        target.preferredCoachCount <= 0 ||
+        hit.estimate.coaches.length === target.preferredCoachCount;
+      if (coachCountCompatible) {
+        return projectCoachProfileOntoWholeTrain(wholeFallback, hit);
+      }
+      return null;
+    }
+    if (!wholeFallback) {
+      wholeFallback = hit;
+    }
+    return null;
+  };
+
   // 1. Exact route_id + exact slot30m
   if (target.routeId != null) {
-    const hit = tryScope(
-      (r) => baseMatch(r, ctx.effectiveDow) && isExactRoute(r) && isExactSlot(r),
+    const hit = accept(
+      tryScope(
+        (r) => baseMatch(r, ctx.effectiveDow) && isExactRoute(r) && isExactSlot(r),
+      ),
     );
     if (hit) return hit;
   }
 
   // 2. Same-direction corridorRouteIds + exact slot30m
   if (corridorSet) {
-    const hit = tryScope(
-      (r) => baseMatch(r, ctx.effectiveDow) && isCorridorRoute(r) && isExactSlot(r),
+    const hit = accept(
+      tryScope(
+        (r) => baseMatch(r, ctx.effectiveDow) && isCorridorRoute(r) && isExactSlot(r),
+      ),
     );
     if (hit) return hit;
   }
 
   // 3. Exact route_id + neighbor slot30m ± 1
   if (target.routeId != null) {
-    const hit = tryScope(
-      (r) => baseMatch(r, ctx.effectiveDow) && isExactRoute(r) && isNeighborSlot(r),
+    const hit = accept(
+      tryScope(
+        (r) => baseMatch(r, ctx.effectiveDow) && isExactRoute(r) && isNeighborSlot(r),
+      ),
     );
     if (hit) return hit;
   }
 
   // 4. Same-direction corridorRouteIds + neighbor slot30m ± 1
   if (corridorSet) {
-    const hit = tryScope(
-      (r) =>
-        baseMatch(r, ctx.effectiveDow) && isCorridorRoute(r) && isNeighborSlot(r),
+    const hit = accept(
+      tryScope(
+        (r) =>
+          baseMatch(r, ctx.effectiveDow) && isCorridorRoute(r) && isNeighborSlot(r),
+      ),
     );
     if (hit) return hit;
   }
@@ -459,16 +553,20 @@ export function computeBlendedHistoricalEstimate(
   // 5. Bank Holiday Sunday->Saturday fallback (for routes with no Sunday timetable)
   if (ctx.effectiveDow === 6) {
     if (target.routeId != null) {
-      const hit = tryScope(
-        (r) => baseMatch(r, 5) && isExactRoute(r) && isExactSlot(r),
-        BANK_HOLIDAY_SAT_FALLBACK_FACTOR,
+      const hit = accept(
+        tryScope(
+          (r) => baseMatch(r, 5) && isExactRoute(r) && isExactSlot(r),
+          BANK_HOLIDAY_SAT_FALLBACK_FACTOR,
+        ),
       );
       if (hit) return hit;
     }
     if (corridorSet) {
-      const hit = tryScope(
-        (r) => baseMatch(r, 5) && isCorridorRoute(r) && isExactSlot(r),
-        BANK_HOLIDAY_SAT_FALLBACK_FACTOR,
+      const hit = accept(
+        tryScope(
+          (r) => baseMatch(r, 5) && isCorridorRoute(r) && isExactSlot(r),
+          BANK_HOLIDAY_SAT_FALLBACK_FACTOR,
+        ),
       );
       if (hit) return hit;
     }
@@ -482,15 +580,23 @@ export function computeBlendedHistoricalEstimate(
     uidRow.tiploc === target.tiploc &&
     uidRow.dow_group === ctx.effectiveDowGroup
   ) {
-    const hit = buildEstimateFromUidRow(uidRow, target.coachMeta, ctx.scaleFactor);
+    const hit = accept(
+      buildEstimateFromUidRow(uidRow, target.coachMeta, ctx.scaleFactor),
+    );
     if (hit) return hit;
+  }
+
+  // Do not allow mixed/opposite-direction Scope 7 to override or donate to a
+  // direction-safe Scope 1–6 whole-train estimate.
+  if (wholeFallback) {
+    return (wholeFallback as ScopedEstimate).estimate;
   }
 
   // 7. Last-resort fallback: station + operator + effectiveDow + exact slot30m
   const lastResort = tryScope(
     (r) => baseMatch(r, ctx.effectiveDow) && isExactSlot(r),
   );
-  if (lastResort) return lastResort;
+  if (lastResort) return lastResort.estimate;
 
   return null;
 }

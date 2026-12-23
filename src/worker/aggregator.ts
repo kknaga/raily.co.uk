@@ -933,6 +933,110 @@ function parsePgTextArray(val: unknown): string[] | null {
   return null;
 }
 
+export interface CrowdingRollupBucket {
+  yearMonth: string;
+  dow: number;
+  slot30m: number;
+  routeId: number;
+  tiploc: string;
+  tocCode: string;
+  coachCount: number;
+  sampleCount: number;
+  sumPct: number;
+  highCount: number;
+  veryHighCount: number;
+  shortFormCount: number;
+  coachLabels: string[] | null;
+  coachSumPct: number[] | null;
+  coachSampleCnt: number[] | null;
+  coachHighCnt: number[] | null;
+}
+
+export function accumulateCrowdingRollupSample(
+  bucket: CrowdingRollupBucket,
+  pct: number,
+  labels: string[] | null,
+  loads: number[] | null,
+): void {
+  bucket.sampleCount += 1;
+  bucket.sumPct += pct;
+  if (pct >= 70) bucket.highCount += 1;
+  if (pct >= 85) bucket.veryHighCount += 1;
+
+  const hasValidCoachLoads = Boolean(
+    loads &&
+      loads.length > 0 &&
+      loads.some((v) => Number.isFinite(v) && v >= 0 && v <= 100),
+  );
+  if (!hasValidCoachLoads || !loads) return;
+
+  if (!bucket.coachSumPct || !bucket.coachSampleCnt || !bucket.coachHighCnt) {
+    bucket.coachSumPct = new Array<number>(loads.length).fill(0);
+    bucket.coachSampleCnt = new Array<number>(loads.length).fill(0);
+    bucket.coachHighCnt = new Array<number>(loads.length).fill(0);
+  }
+  if (bucket.coachSumPct.length !== loads.length) return;
+
+  if (!bucket.coachLabels && labels && labels.length === loads.length) {
+    bucket.coachLabels = labels;
+  }
+  for (let i = 0; i < loads.length; i++) {
+    const cPct = loads[i];
+    if (Number.isFinite(cPct) && cPct >= 0 && cPct <= 100) {
+      bucket.coachSumPct[i] += cPct;
+      bucket.coachSampleCnt[i] += 1;
+      if (cPct >= 70) bucket.coachHighCnt[i] += 1;
+    }
+  }
+}
+
+export interface UidCrowdingBucket {
+  uid: string;
+  tiploc: string;
+  dowGroup: "weekday" | "sat" | "sun";
+  tocCode: string;
+  coachCount: number;
+  pcts: number[];
+  coachLabels: string[] | null;
+  coachLists: number[][];
+}
+
+export function accumulateUidCrowdingSample(
+  bucket: UidCrowdingBucket,
+  pct: number,
+  coachCount: number,
+  labels: string[] | null,
+  loads: number[] | null,
+): void {
+  bucket.pcts.push(pct);
+  if (bucket.coachCount === 0 && coachCount > 0) {
+    bucket.coachCount = coachCount;
+  }
+
+  const hasValidCoachLoads = Boolean(
+    loads &&
+      loads.length > 0 &&
+      loads.some((v) => Number.isFinite(v) && v >= 0 && v <= 100),
+  );
+  if (!hasValidCoachLoads || !loads) return;
+
+  if (bucket.coachLists.length === 0) {
+    bucket.coachLists = loads.map(() => []);
+    bucket.coachCount = loads.length;
+  }
+  if (bucket.coachLists.length !== loads.length) return;
+
+  if (!bucket.coachLabels && labels && labels.length === loads.length) {
+    bucket.coachLabels = labels;
+  }
+  for (let i = 0; i < loads.length; i++) {
+    const cPct = loads[i];
+    if (Number.isFinite(cPct) && cPct >= 0 && cPct <= 100) {
+      bucket.coachLists[i].push(cPct);
+    }
+  }
+}
+
 /**
  * Rolls up observed stop-level & per-carriage loading readings into permanent
  * multi-dimensional crowding tables (`crowding_stop_rollups`, `station_crowding_profiles`)
@@ -959,26 +1063,7 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
     const monthEndExclusive =
       nextMonthDate < tomorrowUk ? nextMonthDate : tomorrowUk;
 
-    type RollupBucket = {
-      yearMonth: string;
-      dow: number;
-      slot30m: number;
-      routeId: number;
-      tiploc: string;
-      tocCode: string;
-      coachCount: number;
-      sampleCount: number;
-      sumPct: number;
-      highCount: number;
-      veryHighCount: number;
-      shortFormCount: number;
-      coachLabels: string[] | null;
-      coachSumPct: number[] | null;
-      coachSampleCnt: number[] | null;
-      coachHighCnt: number[] | null;
-    };
-
-    const rollupMap = new Map<string, RollupBucket>();
+    const rollupMap = new Map<string, CrowdingRollupBucket>();
     const darwinTocsSet = new Set<string>();
     const stationMap = new Map<
       string,
@@ -1064,40 +1149,16 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
           highCount: 0,
           veryHighCount: 0,
           shortFormCount: 0,
-          coachLabels: labels && labels.length > 0 ? labels : null,
-          coachSumPct: loads && loads.length > 0 ? new Array(loads.length).fill(0) : null,
-          coachSampleCnt: loads && loads.length > 0 ? new Array(loads.length).fill(0) : null,
-          coachHighCnt: loads && loads.length > 0 ? new Array(loads.length).fill(0) : null,
+          coachLabels: null,
+          coachSumPct: null,
+          coachSampleCnt: null,
+          coachHighCnt: null,
         };
         rollupMap.set(rKey, bucket);
         darwinTocsSet.add(tocCode);
       }
 
-      bucket.sampleCount += 1;
-      bucket.sumPct += pct;
-      if (pct >= 70) bucket.highCount += 1;
-      if (pct >= 85) bucket.veryHighCount += 1;
-
-      if (loads && loads.length > 0) {
-        if (!bucket.coachLabels && labels && labels.length === loads.length) {
-          bucket.coachLabels = labels;
-        }
-        if (
-          bucket.coachSumPct &&
-          bucket.coachSampleCnt &&
-          bucket.coachHighCnt &&
-          bucket.coachSumPct.length === loads.length
-        ) {
-          for (let i = 0; i < loads.length; i++) {
-            const cPct = loads[i];
-            if (Number.isFinite(cPct) && cPct >= 0 && cPct <= 100) {
-              bucket.coachSumPct[i] += cPct;
-              bucket.coachSampleCnt[i] += 1;
-              if (cPct >= 70) bucket.coachHighCnt[i] += 1;
-            }
-          }
-        }
-      }
+      accumulateCrowdingRollupSample(bucket, pct, labels, loads);
 
       const dowGrp = dowToGroup(dow);
       const sKey = `${effectiveYm}|${dowGrp}|${slot15m}|${tiploc}`;
@@ -1269,19 +1330,8 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
     .map((r) => String(r.toc_code ?? "").trim())
     .filter(Boolean);
 
-  type UidBucket = {
-    uid: string;
-    tiploc: string;
-    dowGroup: "weekday" | "sat" | "sun";
-    tocCode: string;
-    coachCount: number;
-    pcts: number[];
-    coachLabels: string[] | null;
-    coachLists: number[][];
-  };
-
   for (const activeToc of activeTocs) {
-    const uidMap = new Map<string, UidBucket>();
+    const uidMap = new Map<string, UidCrowdingBucket>();
     for (
       let chunkStart = cutoff90d;
       chunkStart <= todayUk;
@@ -1347,22 +1397,12 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
         tocCode,
         coachCount,
         pcts: [],
-        coachLabels: labels && labels.length > 0 ? labels : null,
-        coachLists: loads && loads.length > 0 ? loads.map(() => []) : [],
+        coachLabels: null,
+        coachLists: [],
       };
       uidMap.set(key, b);
     }
-    b.pcts.push(pct);
-    if (loads && loads.length > 0 && b.coachLists.length === loads.length) {
-      if (!b.coachLabels && labels && labels.length === loads.length) {
-        b.coachLabels = labels;
-      }
-      for (let i = 0; i < loads.length; i++) {
-        if (Number.isFinite(loads[i]) && loads[i] >= 0 && loads[i] <= 100) {
-          b.coachLists[i].push(loads[i]);
-        }
-      }
-    }
+    accumulateUidCrowdingSample(b, pct, coachCount, labels, loads);
     }
     await new Promise<void>((r) => setImmediate(r));
   }
@@ -1378,13 +1418,13 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
         ? b.coachLists.map((list) =>
             list.length > 0
               ? Math.round(list.reduce((acc, v) => acc + v, 0) / list.length)
-              : 0,
+              : avgPct,
           )
         : null;
     const coachP90Pct =
       b.coachLists.length > 0
         ? b.coachLists.map((list) => {
-            if (list.length === 0) return 0;
+            if (list.length === 0) return p90Pct;
             const s = [...list].sort((a, c) => a - c);
             return s[Math.min(s.length - 1, Math.floor(s.length * 0.9))];
           })

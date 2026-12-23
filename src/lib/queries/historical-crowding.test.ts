@@ -199,3 +199,250 @@ test("computeBlendedHistoricalEstimate blocks UID leak on bank holidays and supp
   );
   assert.equal(satFallback?.wholeTrainPct, 48);
 });
+
+test("computeBlendedHistoricalEstimate borrows corridor 9-coach shape for single whole-train-only sample (W20726 scenario)", () => {
+  // 2026-12-23 is Wednesday (dow=2) in Christmas week (AM peak scale = 0.82)
+  const target = makeTarget({
+    serviceDate: "2026-12-23",
+    slot30m: 16,
+    routeId: 2360,
+    uid: "W20726",
+    corridorRouteIds: [2307, 2376],
+    preferredCoachCount: 9,
+  });
+  const ctx = getHistoricalDemandContext(target.serviceDate, target.slot30m);
+  const labels = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+  const coachAvg = [40, 52, 54, 50, 46, 50, 52, 50, 38];
+
+  const est = computeBlendedHistoricalEstimate(
+    target,
+    ctx,
+    [makeRollup({ route_id: 2360, dow: 2, slot_30m: 16, sample_count: 1, sum_pct: 76 })],
+    [
+      makeRollup({ route_id: 2360, dow: 2, slot_30m: 16, sample_count: 1, sum_pct: 76 }),
+      makeRollup({
+        route_id: 2307,
+        dow: 2,
+        slot_30m: 16,
+        coach_count: 9,
+        sample_count: 100,
+        sum_pct: 100 * 48,
+        coach_labels: labels,
+        coach_sum_pct: coachAvg.map((v) => v * 100),
+        coach_sample_cnt: new Array(9).fill(100),
+      }),
+    ],
+    null,
+  );
+
+  assert.ok(est);
+  assert.equal(est.wholeTrainPct, null);
+  assert.equal(est.coaches.length, 9);
+  assert.deepEqual(
+    est.coaches.map((c) => c.coachNumber),
+    labels,
+  );
+  // Primary: 76 * 0.82 = 62 (n=2 in mRows+aRows); donor scaled by 0.82 has mean ~39 (n=100, capped at K=6)
+  // w = 2 / 8 = 0.25 -> targetMean ≈ 0.25 * 62 + 0.75 * 39 ≈ 45
+  assert.ok(est.summaryPct != null && est.summaryPct >= 42 && est.summaryPct <= 49);
+  assert.ok(est.coaches[2].loadingPct > est.coaches[8].loadingPct);
+});
+
+test("computeBlendedHistoricalEstimate preserves high overall level when projecting donor coach shape", () => {
+  const target = makeTarget({
+    routeId: 10,
+    corridorRouteIds: [11],
+    preferredCoachCount: 9,
+  });
+  const ctx = getHistoricalDemandContext(target.serviceDate, target.slot30m);
+  const labels = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+  const donorCoachAvg = [24, 38, 44, 42, 40, 44, 48, 44, 36]; // mean = 40
+
+  const est = computeBlendedHistoricalEstimate(
+    target,
+    ctx,
+    [],
+    [
+      makeRollup({ route_id: 10, sample_count: 30, sum_pct: 30 * 80 }),
+      makeRollup({
+        route_id: 11,
+        coach_count: 9,
+        sample_count: 100,
+        sum_pct: 100 * 40,
+        coach_labels: labels,
+        coach_sum_pct: donorCoachAvg.map((v) => v * 100),
+        coach_sample_cnt: new Array(9).fill(100),
+      }),
+    ],
+    null,
+  );
+
+  assert.ok(est);
+  assert.equal(est.wholeTrainPct, null);
+  assert.equal(est.coaches.length, 9);
+  // w = 30 / (30 + 6) = 0.833 -> targetMean = 73.3%
+  assert.ok(est.summaryPct != null && est.summaryPct >= 72 && est.summaryPct <= 75);
+  assert.ok(est.coaches[6].loadingPct > est.coaches[0].loadingPct);
+});
+
+test("computeBlendedHistoricalEstimate falls through to neighbor slot and UID coaches (respecting bank holidays)", () => {
+  const labels = ["1", "2", "3", "4"];
+  const neighborCoaches = [20, 40, 50, 30];
+
+  // Normal Tuesday without corridorRouteIds -> exact route neighbor slot30m ± 1 donates coaches
+  const normalTarget = makeTarget({
+    routeId: 10,
+    corridorRouteIds: undefined,
+    preferredCoachCount: 4,
+    slot30m: 16,
+  });
+  const normalCtx = getHistoricalDemandContext(
+    normalTarget.serviceDate,
+    normalTarget.slot30m,
+  );
+  const fromNeighbor = computeBlendedHistoricalEstimate(
+    normalTarget,
+    normalCtx,
+    [],
+    [
+      makeRollup({ route_id: 10, slot_30m: 16, coach_count: 4, sample_count: 10, sum_pct: 10 * 50 }),
+      makeRollup({
+        route_id: 10,
+        slot_30m: 17,
+        coach_count: 4,
+        sample_count: 20,
+        sum_pct: 20 * 35,
+        coach_labels: labels,
+        coach_sum_pct: neighborCoaches.map((v) => v * 20),
+        coach_sample_cnt: new Array(4).fill(20),
+      }),
+    ],
+    null,
+  );
+  assert.ok(fromNeighbor);
+  assert.equal(fromNeighbor.wholeTrainPct, null);
+  assert.equal(fromNeighbor.coaches.length, 4);
+  assert.ok(fromNeighbor.coaches[2].loadingPct > fromNeighbor.coaches[0].loadingPct);
+
+  // Normal Tuesday without corridor or neighbor coaches -> UID coaches donate shape
+  const uidRow: HistoricalUidRow = {
+    uid: "W12345",
+    tiploc: "STHALL",
+    dow_group: "weekday",
+    toc_code: "XR",
+    coach_count: 4,
+    sample_count: 10,
+    avg_pct: 40,
+    coach_labels: labels,
+    coach_avg_pct: [20, 40, 60, 40],
+  };
+  const fromUid = computeBlendedHistoricalEstimate(
+    normalTarget,
+    normalCtx,
+    [],
+    [makeRollup({ route_id: 10, slot_30m: 16, coach_count: 4, sample_count: 10, sum_pct: 10 * 50 })],
+    uidRow,
+  );
+  assert.ok(fromUid);
+  assert.equal(fromUid.wholeTrainPct, null);
+  assert.equal(fromUid.coaches.length, 4);
+  assert.ok(fromUid.coaches[2].loadingPct > fromUid.coaches[0].loadingPct);
+
+  // Bank holiday -> UID coaches stay blocked even with whole-train route match
+  const bhTarget = makeTarget({
+    serviceDate: "2026-04-06", // Easter Monday, effectiveDow = 6, allowUidProfile = false
+    routeId: 10,
+    corridorRouteIds: undefined,
+    preferredCoachCount: 4,
+    slot30m: 16,
+  });
+  const bhCtx = getHistoricalDemandContext(bhTarget.serviceDate, bhTarget.slot30m);
+  const bhResult = computeBlendedHistoricalEstimate(
+    bhTarget,
+    bhCtx,
+    [],
+    [
+      makeRollup({
+        route_id: 10,
+        dow: 6,
+        slot_30m: 16,
+        coach_count: 4,
+        sample_count: 10,
+        sum_pct: 10 * 40,
+      }),
+    ],
+    uidRow,
+  );
+  assert.equal(bhResult?.wholeTrainPct, 38); // 40 * 0.95
+  assert.deepEqual(bhResult?.coaches, []);
+});
+
+test("computeBlendedHistoricalEstimate rejects incompatible donor coach counts", () => {
+  const target = makeTarget({
+    routeId: 10,
+    corridorRouteIds: [11],
+    preferredCoachCount: 5,
+  });
+  const ctx = getHistoricalDemandContext(target.serviceDate, target.slot30m);
+  const est = computeBlendedHistoricalEstimate(
+    target,
+    ctx,
+    [],
+    [
+      makeRollup({
+        route_id: 10,
+        coach_count: 5,
+        sample_count: 8,
+        sum_pct: 8 * 54,
+      }),
+      makeRollup({
+        route_id: 11,
+        coach_count: 9,
+        sample_count: 100,
+        sum_pct: 100 * 45,
+        coach_labels: ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+        coach_sum_pct: new Array(9).fill(4500),
+        coach_sample_cnt: new Array(9).fill(100),
+      }),
+    ],
+    null,
+  );
+
+  assert.equal(est?.wholeTrainPct, 54);
+  assert.deepEqual(est?.coaches, []);
+});
+
+test("computeBlendedHistoricalEstimate does not borrow opposite-direction Scope 7 coaches for Scope 1 whole-train hit", () => {
+  const target = makeTarget({
+    routeId: 10,
+    corridorRouteIds: undefined,
+    preferredCoachCount: 9,
+  });
+  const ctx = getHistoricalDemandContext(target.serviceDate, target.slot30m);
+  const est = computeBlendedHistoricalEstimate(
+    target,
+    ctx,
+    [],
+    [
+      makeRollup({
+        route_id: 10,
+        coach_count: 9,
+        sample_count: 6,
+        sum_pct: 6 * 68,
+      }),
+      makeRollup({
+        route_id: 99, // Opposite direction / unrelated route at same station
+        coach_count: 9,
+        sample_count: 200,
+        sum_pct: 200 * 20,
+        coach_labels: ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+        coach_sum_pct: [10, 15, 25, 25, 20, 20, 25, 25, 15].map((v) => v * 200),
+        coach_sample_cnt: new Array(9).fill(200),
+      }),
+    ],
+    null,
+  );
+
+  assert.equal(est?.wholeTrainPct, 68);
+  assert.deepEqual(est?.coaches, []);
+});
