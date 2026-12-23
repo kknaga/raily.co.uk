@@ -1,6 +1,14 @@
 "use client";
 
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   buildCorridorTimeSlots,
@@ -92,6 +100,18 @@ export function CorridorTimeBarChart({
   nowMs,
   referenceMs = null,
   loading = false,
+  onLoadEarlier,
+  onLoadLater,
+  loadingEarlier = false,
+  loadingLater = false,
+  canLoadEarlier = false,
+  canLoadLater = false,
+  canAutoLoadEarlier = false,
+  canAutoLoadLater = false,
+  earlierNote = null,
+  laterNote = null,
+  initialScrollTop = null,
+  onScrollTopChange,
   rightSlot,
 }: {
   todayUk: string;
@@ -112,6 +132,18 @@ export function CorridorTimeBarChart({
   nowMs: number;
   referenceMs?: number | null;
   loading?: boolean;
+  onLoadEarlier?: () => void;
+  onLoadLater?: () => void;
+  loadingEarlier?: boolean;
+  loadingLater?: boolean;
+  canLoadEarlier?: boolean;
+  canLoadLater?: boolean;
+  canAutoLoadEarlier?: boolean;
+  canAutoLoadLater?: boolean;
+  earlierNote?: string | null;
+  laterNote?: string | null;
+  initialScrollTop?: number | null;
+  onScrollTopChange?: (scrollTop: number) => void;
   rightSlot?: ReactNode;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -128,8 +160,15 @@ export function CorridorTimeBarChart({
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const topStripRef = useRef<HTMLDivElement>(null);
+  const bottomStripRef = useRef<HTMLDivElement>(null);
   const barElMapRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const hasCenteredForSeqRef = useRef<number | null>(null);
+  const hasConsumedInitialScrollTopRef = useRef(false);
+  const isProgrammaticScrollRef = useRef(false);
+  const lastScrollTopRef = useRef(0);
+  const autoLoadCooldownUntilRef = useRef(0);
+  const programmaticRafRef = useRef<number | null>(null);
   const prevLayoutRef = useRef<{
     scrollResetSeq: number;
     barKeysSig: string;
@@ -141,6 +180,15 @@ export function CorridorTimeBarChart({
   const pickerId = useId();
   const dateInputId = useId();
   const timeInputId = useId();
+
+  useEffect(() => {
+    return () => {
+      if (programmaticRafRef.current != null) {
+        cancelAnimationFrame(programmaticRafRef.current);
+        programmaticRafRef.current = null;
+      }
+    };
+  }, []);
 
   const selectedBar = useMemo(
     () =>
@@ -265,8 +313,9 @@ export function CorridorTimeBarChart({
     [slots],
   );
 
-  // Center the chart only on initial load and explicit block navigation (`scrollResetSeq`).
-  // On live updates, preserve the user's vertical scroll position and anchor it if bars shift.
+  // Center the chart only on initial load and explicit block navigation (`scrollResetSeq`),
+  // or restore an exact persisted scrollTop when returning from a trip.
+  // On live updates and continuous edge loads, anchor the vertical scroll position so visible rows stay pinned.
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || bars.length === 0) {
@@ -274,38 +323,76 @@ export function CorridorTimeBarChart({
       return;
     }
 
+    const setProgrammaticScrollTop = (rawTop: number) => {
+      const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const clamped = Math.max(0, Math.min(maxScroll, rawTop));
+      isProgrammaticScrollRef.current = true;
+      scroller.scrollTop = clamped;
+      lastScrollTopRef.current = scroller.scrollTop;
+      onScrollTopChange?.(scroller.scrollTop);
+      if (programmaticRafRef.current != null) {
+        cancelAnimationFrame(programmaticRafRef.current);
+      }
+      programmaticRafRef.current = requestAnimationFrame(() => {
+        programmaticRafRef.current = null;
+        isProgrammaticScrollRef.current = false;
+      });
+    };
+
+    const scrollerRect = scroller.getBoundingClientRect();
+    const measureRelTop = (el: HTMLElement) =>
+      el.getBoundingClientRect().top - scrollerRect.top + scroller.scrollTop;
+
     const currentOffsets = new Map<string, number>();
     for (const bar of bars) {
       const el = barElMapRef.current.get(bar.key);
       if (el) {
-        currentOffsets.set(bar.key, el.offsetTop);
+        currentOffsets.set(bar.key, measureRelTop(el));
       }
     }
 
     const needsCenter = hasCenteredForSeqRef.current !== scrollResetSeq;
     if (needsCenter) {
-      if (scroller.scrollHeight > scroller.clientHeight + 2) {
+      if (
+        scrollResetSeq === 0 &&
+        initialScrollTop != null &&
+        !hasConsumedInitialScrollTopRef.current
+      ) {
+        hasConsumedInitialScrollTopRef.current = true;
+        setProgrammaticScrollTop(initialScrollTop);
+      } else if (scroller.scrollHeight > scroller.clientHeight + 2) {
+        const trackOffsetTop = trackRef.current ? measureRelTop(trackRef.current) : 0;
         const selectedEl = selectedBarKey
           ? barElMapRef.current.get(selectedBarKey)
           : undefined;
+        let targetTop: number;
         if (selectedEl) {
-          const targetTop =
-            selectedEl.offsetTop +
+          targetTop =
+            measureRelTop(selectedEl) +
             selectedEl.offsetHeight / 2 -
             scroller.clientHeight / 2;
-          scroller.scrollTop = Math.max(0, targetTop);
         } else if (layout.nowYPx != null) {
-          const targetTop = layout.nowYPx - scroller.clientHeight / 2;
-          scroller.scrollTop = Math.max(0, targetTop);
+          targetTop = trackOffsetTop + layout.nowYPx - scroller.clientHeight / 2;
         } else if (layout.referenceYPx != null) {
-          const targetTop = layout.referenceYPx - scroller.clientHeight / 2;
-          scroller.scrollTop = Math.max(0, targetTop);
+          targetTop =
+            trackOffsetTop + layout.referenceYPx - scroller.clientHeight / 2;
         } else {
-          const targetTop = scroller.scrollHeight / 2 - scroller.clientHeight / 2;
-          scroller.scrollTop = Math.max(0, targetTop);
+          targetTop =
+            trackOffsetTop + layout.totalHeightPx / 2 - scroller.clientHeight / 2;
         }
+
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        const topStripHeight = topStripRef.current?.offsetHeight ?? 0;
+        const bottomStripHeight = bottomStripRef.current?.offsetHeight ?? 0;
+        if (canLoadEarlier && maxScroll >= topStripHeight * 2) {
+          const minAllowed = topStripHeight;
+          const maxAllowed = Math.max(minAllowed, maxScroll - bottomStripHeight);
+          targetTop = Math.max(minAllowed, Math.min(maxAllowed, targetTop));
+        }
+
+        setProgrammaticScrollTop(targetTop);
       } else {
-        scroller.scrollTop = 0;
+        setProgrammaticScrollTop(0);
       }
       hasCenteredForSeqRef.current = scrollResetSeq;
     } else if (
@@ -318,16 +405,15 @@ export function CorridorTimeBarChart({
       const selectedEl = barElMapRef.current.get(selectedBarKey);
       if (selectedEl) {
         const pad = 24;
-        const elTop = selectedEl.offsetTop;
+        const elTop = measureRelTop(selectedEl);
         const elBottom = elTop + selectedEl.offsetHeight;
         const viewTop = scroller.scrollTop;
         const viewBottom = viewTop + scroller.clientHeight;
         if (elTop < viewTop + pad) {
-          scroller.scrollTop = Math.max(0, elTop - pad);
+          setProgrammaticScrollTop(Math.max(0, elTop - pad));
         } else if (elBottom > viewBottom - pad) {
-          scroller.scrollTop = Math.max(
-            0,
-            elBottom - scroller.clientHeight + pad,
+          setProgrammaticScrollTop(
+            Math.max(0, elBottom - scroller.clientHeight + pad),
           );
         }
       }
@@ -347,7 +433,7 @@ export function CorridorTimeBarChart({
         anchoredTop != null &&
         Math.abs(anchoredTop - scroller.scrollTop) > 0.5
       ) {
-        scroller.scrollTop = anchoredTop;
+        setProgrammaticScrollTop(anchoredTop);
       }
     }
 
@@ -362,8 +448,12 @@ export function CorridorTimeBarChart({
   }, [
     barKeysSig,
     bars,
+    canLoadEarlier,
+    initialScrollTop,
     layout.nowYPx,
     layout.referenceYPx,
+    layout.totalHeightPx,
+    onScrollTopChange,
     scrollResetSeq,
     selectedBarKey,
     windowRangeSig,
@@ -373,6 +463,16 @@ export function CorridorTimeBarChart({
   const topTime = selectedBar ? selectedBar.depTimeHm : selectedTime;
   const dayPrefix = formatCorridorDayPrefix(topDate, todayUk);
   const tomorrowUk = addCalendarDays(todayUk, 1);
+  const startEdgePrefix =
+    windowStartDate && windowStartDate !== todayUk
+      ? formatCorridorDayPrefix(windowStartDate, todayUk)
+      : "";
+  const endEdgePrefix =
+    windowEndDate && windowEndDate !== todayUk
+      ? formatCorridorDayPrefix(windowEndDate, todayUk)
+      : "";
+  const showTopStrip = Boolean(canLoadEarlier || loadingEarlier || earlierNote);
+  const showBottomStrip = Boolean(canLoadLater || loadingLater || laterNote);
 
   const windowRangeText = useMemo(() => {
     if (!windowStartHm || !windowEndHm) return `${selectedTime}`;
@@ -797,16 +897,94 @@ export function CorridorTimeBarChart({
             <div
               ref={scrollRef}
               onScroll={(e) => {
+                const scroller = e.currentTarget;
+                const nextTop = scroller.scrollTop;
+                const maxScroll = Math.max(
+                  0,
+                  scroller.scrollHeight - scroller.clientHeight,
+                );
                 if (prevLayoutRef.current) {
-                  prevLayoutRef.current.scrollTop = e.currentTarget.scrollTop;
+                  prevLayoutRef.current.scrollTop = nextTop;
+                }
+                onScrollTopChange?.(nextTop);
+
+                const prevTop = lastScrollTopRef.current;
+                lastScrollTopRef.current = nextTop;
+
+                if (
+                  isProgrammaticScrollRef.current ||
+                  hasCenteredForSeqRef.current !== scrollResetSeq ||
+                  maxScroll <= 8
+                ) {
+                  return;
+                }
+                const now = Date.now();
+                if (now < autoLoadCooldownUntilRef.current) {
+                  return;
+                }
+
+                const threshold =
+                  maxScroll > 160
+                    ? 48
+                    : Math.min(28, Math.max(8, Math.floor(maxScroll * 0.35)));
+
+                if (
+                  nextTop < prevTop &&
+                  nextTop <= threshold &&
+                  canAutoLoadEarlier &&
+                  !loading &&
+                  !loadingEarlier &&
+                  onLoadEarlier
+                ) {
+                  autoLoadCooldownUntilRef.current = now + 350;
+                  onLoadEarlier();
+                } else if (
+                  nextTop > prevTop &&
+                  maxScroll - nextTop <= threshold &&
+                  canAutoLoadLater &&
+                  !loading &&
+                  !loadingLater &&
+                  onLoadLater
+                ) {
+                  autoLoadCooldownUntilRef.current = now + 350;
+                  onLoadLater();
                 }
               }}
               onMouseLeave={() => {
                 setHoveredBarKey(null);
                 setHoveredCoach(null);
               }}
-              className="max-h-[480px] overflow-y-auto"
+              className="raily-chart-scroller max-h-[340px] overflow-y-auto sm:max-h-[380px]"
             >
+              {showTopStrip ? (
+                <div
+                  ref={topStripRef}
+                  className="flex h-9 items-center gap-2 pl-[52px] pr-14 font-mono text-[11px] text-[var(--text-muted)] sm:pl-[56px]"
+                >
+                  {loadingEarlier ? (
+                    <span aria-live="polite">Loading earlier…</span>
+                  ) : canLoadEarlier && onLoadEarlier ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onLoadEarlier}
+                        disabled={loading}
+                        className="cursor-pointer whitespace-nowrap transition-colors hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-50"
+                      >
+                        {windowStartHm
+                          ? `↑ Earlier before ${startEdgePrefix}${windowStartHm}`
+                          : "↑ Earlier departures"}
+                      </button>
+                      {earlierNote ? (
+                        <span className="truncate opacity-80">· {earlierNote}</span>
+                      ) : null}
+                    </>
+                  ) : earlierNote ? (
+                    <span className="truncate">{earlierNote}</span>
+                  ) : null}
+                </div>
+              ) : null}
+
               <div
                 ref={trackRef}
                 className="relative flex w-full"
@@ -1110,6 +1288,35 @@ export function CorridorTimeBarChart({
                   })}
                 </div>
               </div>
+
+              {showBottomStrip ? (
+                <div
+                  ref={bottomStripRef}
+                  className="flex h-9 items-center gap-2 pl-[52px] pr-14 font-mono text-[11px] text-[var(--text-muted)] sm:pl-[56px]"
+                >
+                  {loadingLater ? (
+                    <span aria-live="polite">Loading later…</span>
+                  ) : canLoadLater && onLoadLater ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onLoadLater}
+                        disabled={loading}
+                        className="cursor-pointer whitespace-nowrap transition-colors hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-50"
+                      >
+                        {windowEndHm
+                          ? `↓ Later from ${endEdgePrefix}${windowEndHm}`
+                          : "↓ Later departures"}
+                      </button>
+                      {laterNote ? (
+                        <span className="truncate opacity-80">· {laterNote}</span>
+                      ) : null}
+                    </>
+                  ) : laterNote ? (
+                    <span className="truncate">{laterNote}</span>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
             {/* Quiet 1-line micro-legend showing only active states in this window */}

@@ -13,12 +13,15 @@ import {
   getTripLiveMaxCapacityPct,
   getTripMaxCapacityPct,
   getTripTypicalMaxCapacityPct,
+  isTimeWithinWindow,
   mergeCorridorTrips,
   mergeSelectedBarIfMissing,
+  patchCorridorTripsInPlace,
   resolveBarCarriageDisplay,
   resolveCorridorStep,
   resolveTripCarriageDisplay,
   selectVisibleBlockTrips,
+  VERTICAL_COMFORT_BAR_PITCH_PX,
   VERTICAL_MIN_BAR_PITCH_PX,
 } from "./corridor-timeline";
 import type { LiveTripSnapshot } from "./queries/live-trips";
@@ -741,15 +744,15 @@ test("buildCorridorTimeSlots expands onto a linear 1-minute grid with empty slot
   assert.equal(noWindow[0].bar?.key, barBusy.key);
   assert.equal(noWindow[15].bar?.key, barLater.key);
 
-  // Caps at 720 slots (12h) for oversized ranges
+  // Caps at 1440 slots (24h) for oversized ranges
   const capped = buildCorridorTimeSlots(
     [],
     Date.parse("2026-12-21T00:00:00.000Z"),
-    Date.parse("2026-12-22T00:00:00.000Z"),
+    Date.parse("2026-12-22T12:00:00.000Z"),
   );
-  assert.equal(capped.length, 720);
+  assert.equal(capped.length, 1440);
   assert.equal(capped[0].depTimeHm, "00:00");
-  assert.equal(capped[719].depTimeHm, "11:59");
+  assert.equal(capped[1439].depTimeHm, "23:59");
 });
 
 test("findNowSlotRatio maps nowMs linearly inside the slot axis", () => {
@@ -1500,4 +1503,154 @@ test("computeVerticalTimelineLayout preserves linear time proportions, avoids co
   });
   assert.deepEqual(emptyLayout.rows, []);
   assert.deepEqual(emptyLayout.ticks, []);
+});
+
+test("patchCorridorTripsInPlace updates matches, preserves older viewed trips, and only inserts strictly in-window trips", () => {
+  const viewedEarly = makeTrip({
+    uid: "E1",
+    rid: "R-E1",
+    depTimeHm: "17:00",
+    scheduledDeparture: "2026-12-23T17:00:00.000Z",
+    status: "live",
+    liveWholeTrainPct: 60,
+  });
+  const viewedMid = makeTrip({
+    uid: "M1",
+    rid: "R-M1",
+    depTimeHm: "17:15",
+    scheduledDeparture: "2026-12-23T17:15:00.000Z",
+    status: "scheduled",
+  });
+  const viewedNoRid = makeTrip({
+    uid: "N1",
+    rid: null,
+    depTimeHm: "17:20",
+    scheduledDeparture: "2026-12-23T17:20:00.000Z",
+    status: "scheduled",
+  });
+
+  const liveMidUpdated = makeTrip({
+    uid: "M1",
+    rid: "R-M1",
+    depTimeHm: "17:15",
+    scheduledDeparture: "2026-12-23T17:15:00.000Z",
+    status: "live",
+    liveWholeTrainPct: 78,
+  });
+  const liveNoRidUpdated = makeTrip({
+    uid: "N1",
+    rid: "R-N1-NEW",
+    depTimeHm: "17:20",
+    scheduledDeparture: "2026-12-23T17:20:00.000Z",
+    status: "running",
+  });
+  const liveNewInside = makeTrip({
+    uid: "I1",
+    rid: "R-I1",
+    depTimeHm: "17:10",
+    scheduledDeparture: "2026-12-23T17:10:00.000Z",
+    status: "scheduled",
+  });
+  const liveFutureOutside = makeTrip({
+    uid: "F1",
+    rid: "R-F1",
+    depTimeHm: "18:00",
+    scheduledDeparture: "2026-12-23T18:00:00.000Z",
+    status: "scheduled",
+  });
+  const livePastOutside = makeTrip({
+    uid: "P1",
+    rid: "R-P1",
+    depTimeHm: "16:30",
+    scheduledDeparture: "2026-12-23T16:30:00.000Z",
+    status: "completed",
+  });
+
+  const wStart = Date.parse("2026-12-23T17:00:00.000Z");
+  const wEnd = Date.parse("2026-12-23T17:30:00.000Z");
+
+  // With window bounds: keeps viewedEarly (dropped by sliding live window), updates mid & no-rid, inserts 17:10, rejects 16:30 & 18:00
+  const patched = patchCorridorTripsInPlace(
+    [viewedEarly, viewedMid, viewedNoRid],
+    [livePastOutside, liveNewInside, liveMidUpdated, liveNoRidUpdated, liveFutureOutside],
+    wStart,
+    wEnd,
+  );
+  assert.deepEqual(
+    patched.map((t) => `${t.depTimeHm}|${t.uid}`),
+    ["17:00|E1", "17:10|I1", "17:15|M1", "17:20|N1"],
+  );
+  assert.equal(patched[0].liveWholeTrainPct, 60);
+  assert.equal(patched[2].liveWholeTrainPct, 78);
+  assert.equal(patched[3].status, "running");
+
+  // Without window bounds: only patches matches in place, never appends unmatched trips
+  const patchedNoBounds = patchCorridorTripsInPlace(
+    [viewedEarly, viewedMid],
+    [liveNewInside, liveMidUpdated, liveFutureOutside],
+  );
+  assert.deepEqual(
+    patchedNoBounds.map((t) => t.uid),
+    ["E1", "M1"],
+  );
+  assert.equal(patchedNoBounds[1].liveWholeTrainPct, 78);
+
+  // Empty liveTrips returns shallow copy of currentTrips
+  assert.deepEqual(
+    patchCorridorTripsInPlace([viewedEarly], []).map((t) => t.uid),
+    ["E1"],
+  );
+});
+
+test("isTimeWithinWindow checks inclusive bounds and rejects invalid values", () => {
+  const start = Date.parse("2026-12-23T17:00:00.000Z");
+  const end = Date.parse("2026-12-23T18:00:00.000Z");
+  assert.equal(isTimeWithinWindow(start, start, end), true);
+  assert.equal(isTimeWithinWindow(end, start, end), true);
+  assert.equal(isTimeWithinWindow(start + 15_000, start, end), true);
+  assert.equal(isTimeWithinWindow(start - 1, start, end), false);
+  assert.equal(isTimeWithinWindow(end + 1, start, end), false);
+  assert.equal(isTimeWithinWindow(start, null, end), false);
+  assert.equal(isTimeWithinWindow(start, start, undefined), false);
+  assert.equal(isTimeWithinWindow(Number.NaN, start, end), false);
+});
+
+test("computeVerticalTimelineLayout scales multi-block height linearly without squishing", () => {
+  const makeMultiBlock = (count: number, spanMin: number) => {
+    const startMs = Date.parse("2026-12-23T08:00:00.000Z");
+    const endMs = startMs + spanMin * 60_000;
+    const trips = Array.from({ length: count }, (_, idx) => {
+      const depMs = startMs + Math.round((idx * spanMin) / count) * 60_000;
+      const iso = new Date(depMs).toISOString();
+      return makeTrip({
+        uid: `B${idx}`,
+        depTimeHm: iso.slice(11, 16),
+        scheduledDeparture: iso,
+      });
+    });
+    const bars = buildCorridorTimeBars(trips);
+    const slots = buildCorridorTimeSlots(bars, startMs, endMs);
+    return computeVerticalTimelineLayout({
+      slots,
+      selectedBarKey: null,
+      nowSlotRatio: null,
+      referenceSlotRatio: null,
+    });
+  };
+
+  const layout24 = makeMultiBlock(24, 60);
+  const layout36 = makeMultiBlock(36, 90);
+
+  assert.equal(layout24.plotHeightPx, 24 * VERTICAL_COMFORT_BAR_PITCH_PX);
+  assert.equal(layout36.plotHeightPx, 36 * VERTICAL_COMFORT_BAR_PITCH_PX);
+  assert.ok(layout36.plotHeightPx > layout24.plotHeightPx);
+
+  for (const layout of [layout24, layout36]) {
+    for (let i = 1; i < layout.rows.length; i++) {
+      const prev = layout.rows[i - 1];
+      const cur = layout.rows[i];
+      assert.ok(cur.yPx - prev.yPx >= VERTICAL_MIN_BAR_PITCH_PX - 1e-9);
+      assert.ok(prev.hitTopPx + prev.hitHeightPx <= cur.hitTopPx + 1e-9);
+    }
+  }
 });

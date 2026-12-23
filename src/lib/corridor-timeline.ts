@@ -165,6 +165,114 @@ export function mergeCorridorTrips(
   });
 }
 
+function getTripIdentityKeys(trip: LiveTripSnapshot): {
+  rid: string;
+  key: string;
+  uidHm: string;
+} {
+  return {
+    rid: trip.rid?.trim() ?? "",
+    key: `${trip.serviceDate}|${trip.tripKey}`,
+    uidHm: `${trip.serviceDate}|${trip.uid.trim().toUpperCase()}|${trip.depTimeHm.trim()}`,
+  };
+}
+
+/**
+ * Patches matching trips in `currentTrips` with fresher snapshots from `liveTrips`
+ * without ever dropping older/viewed entries when a live sliding window moves on.
+ * Only appends unmatched live trips when both window bounds are finite and the
+ * trip's departure falls strictly inside `[windowStartMs, windowEndMs)`.
+ */
+export function patchCorridorTripsInPlace(
+  currentTrips: ReadonlyArray<LiveTripSnapshot>,
+  liveTrips: ReadonlyArray<LiveTripSnapshot>,
+  windowStartMs?: number | null,
+  windowEndMs?: number | null,
+): LiveTripSnapshot[] {
+  if (liveTrips.length === 0) return [...currentTrips];
+
+  const byRid = new Map<string, number>();
+  const byKey = new Map<string, number>();
+  const byUidHm = new Map<string, number>();
+
+  for (let i = 0; i < liveTrips.length; i++) {
+    const ids = getTripIdentityKeys(liveTrips[i]);
+    if (ids.rid && !byRid.has(ids.rid)) byRid.set(ids.rid, i);
+    if (!byKey.has(ids.key)) byKey.set(ids.key, i);
+    if (!byUidHm.has(ids.uidHm)) byUidHm.set(ids.uidHm, i);
+  }
+
+  const matchedLiveIndices = new Set<number>();
+  const updated = currentTrips.map((trip) => {
+    const ids = getTripIdentityKeys(trip);
+    const matchIdx =
+      (ids.rid ? byRid.get(ids.rid) : undefined) ??
+      byKey.get(ids.key) ??
+      byUidHm.get(ids.uidHm);
+    if (matchIdx === undefined) return trip;
+    matchedLiveIndices.add(matchIdx);
+    return liveTrips[matchIdx];
+  });
+
+  const canInsert =
+    windowStartMs != null &&
+    windowEndMs != null &&
+    Number.isFinite(windowStartMs) &&
+    Number.isFinite(windowEndMs) &&
+    windowEndMs > windowStartMs;
+
+  if (!canInsert) return updated;
+
+  const added: LiveTripSnapshot[] = [];
+  for (let i = 0; i < liveTrips.length; i++) {
+    if (matchedLiveIndices.has(i)) continue;
+    const candidate = liveTrips[i];
+    const depMs = getTripDepMs(candidate);
+    if (
+      Number.isFinite(depMs) &&
+      depMs >= windowStartMs! &&
+      depMs < windowEndMs!
+    ) {
+      added.push(candidate);
+    }
+  }
+
+  if (added.length === 0) return updated;
+
+  return [...updated, ...added].sort((a, b) => {
+    const aMs = getTripDepMs(a);
+    const bMs = getTripDepMs(b);
+    const aOk = Number.isFinite(aMs);
+    const bOk = Number.isFinite(bMs);
+    if (aOk && bOk && aMs !== bMs) return aMs - bMs;
+    if (aOk && !bOk) return -1;
+    if (!aOk && bOk) return 1;
+    const aFallback = `${a.serviceDate}|${a.depTimeHm}|${a.uid}`;
+    const bFallback = `${b.serviceDate}|${b.depTimeHm}|${b.uid}`;
+    return aFallback.localeCompare(bFallback);
+  });
+}
+
+/**
+ * Returns true iff `nowMs` falls inclusively inside valid `[windowStartMs, windowEndMs]`.
+ */
+export function isTimeWithinWindow(
+  nowMs: number,
+  windowStartMs?: number | null,
+  windowEndMs?: number | null,
+): boolean {
+  if (
+    !Number.isFinite(nowMs) ||
+    windowStartMs == null ||
+    windowEndMs == null ||
+    !Number.isFinite(windowStartMs) ||
+    !Number.isFinite(windowEndMs)
+  ) {
+    return false;
+  }
+  return nowMs >= windowStartMs && nowMs <= windowEndMs;
+}
+
 function formatUkDateAndHm(
   iso: string | null | undefined,
   fallbackDate: string,
@@ -899,12 +1007,12 @@ export function resolveCorridorStep({
   };
 }
 
-const MAX_TIME_SLOTS = 720;
+const MAX_TIME_SLOTS = 1440;
 
 /**
  * Expands departure bars onto a linear 1-minute grid covering the window (and any
  * bar falling outside it, such as an aged-out selected fallback bar), capped at
- * 720 slots (12 hours). Minutes with no departure produce empty slots (`bar: null`).
+ * 1440 slots (24 hours). Minutes with no departure produce empty slots (`bar: null`).
  */
 export function buildCorridorTimeSlots(
   bars: ReadonlyArray<CorridorTimeBar>,
@@ -1068,6 +1176,7 @@ export function computeTimeSlotTicks(
 
 export const VERTICAL_BAR_HEIGHT_PX = 10;
 export const VERTICAL_MIN_BAR_PITCH_PX = 20;
+export const VERTICAL_COMFORT_BAR_PITCH_PX = 28;
 
 export interface CorridorVerticalBarLayout {
   bar: CorridorTimeBar;
@@ -1136,7 +1245,7 @@ export function computeVerticalTimelineLayout({
   const baseHeight =
     barEntries.length <= 4
       ? 180
-      : Math.max(240, Math.min(380, barEntries.length * 22));
+      : Math.max(240, barEntries.length * VERTICAL_COMFORT_BAR_PITCH_PX);
   const denseWindowBonus =
     slotCount <= 35 && barEntries.length >= 6
       ? Math.min(360, slotCount * VERTICAL_MIN_BAR_PITCH_PX)

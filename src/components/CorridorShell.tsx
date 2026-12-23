@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { CrowdingLegendPopover } from "./CrowdingLegendPopover";
+import { replaceHistoryStatePreservingCustom } from "@/lib/corridor-view-state";
 import { CorridorReliabilityBodySkeleton } from "./PageSkeletons";
 import { PinButton } from "./PinButton";
 import { RecordVisit } from "./RecordVisit";
@@ -71,7 +72,10 @@ export function CorridorShell({
     const url = new URL(window.location.href);
     if (url.searchParams.has("tab")) {
       url.searchParams.delete("tab");
-      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      replaceHistoryStatePreservingCustom(
+        undefined,
+        url.pathname + url.search + url.hash,
+      );
     }
   }, []);
 
@@ -80,7 +84,10 @@ export function CorridorShell({
     const url = new URL(window.location.href);
     if (url.searchParams.get("tab") !== nextTab) {
       url.searchParams.set("tab", nextTab);
-      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      replaceHistoryStatePreservingCustom(
+        undefined,
+        url.pathname + url.search + url.hash,
+      );
     }
   }, []);
 

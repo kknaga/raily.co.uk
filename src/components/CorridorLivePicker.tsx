@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -28,12 +30,27 @@ import {
 import {
   buildCorridorTimeBars,
   formatCorridorDayPrefix,
+  isTimeWithinWindow,
   mergeCorridorTrips,
   mergeSelectedBarIfMissing,
+  patchCorridorTripsInPlace,
   selectVisibleBlockTrips,
-  type CorridorTimeBar,
 } from "@/lib/corridor-timeline";
-import { getTripAnchorId } from "@/lib/live-trip-display";
+import {
+  CORRIDOR_HISTORY_KEY_FIELD,
+  ensureCurrentHistoryCorridorKey,
+  loadCorridorViewSnapshot,
+  readCurrentHistoryCorridorKey,
+  readUrlDateAndAt,
+  replaceHistoryStatePreservingCustom,
+  saveCorridorViewSnapshot,
+  type CorridorViewModel,
+  type CorridorWindowCursor,
+} from "@/lib/corridor-view-state";
+import {
+  computeScrollAnchorDelta,
+  getTripAnchorId,
+} from "@/lib/live-trip-display";
 import { LiveStickyBar, useTripListScrollAnchor } from "./LiveStickyBar";
 import { LiveTripCard } from "./LiveTrainView";
 import {
@@ -42,6 +59,66 @@ import {
 } from "./CorridorTimeBarChart";
 import { CorridorPeakSummary } from "./CorridorPeakSummary";
 import { useLiveStream } from "./useLiveStream";
+
+const subscribeHydrated = () => () => {};
+
+function computeInitialTargetMs(
+  corridor: CorridorLiveTripsResult,
+  isNowMode: boolean,
+): number | null {
+  if (isNowMode) {
+    const serverNow = Date.parse(corridor.nowIso);
+    return Number.isFinite(serverNow) ? serverNow : null;
+  }
+  if (corridor.targetIso) {
+    const parsedTarget = Date.parse(corridor.targetIso);
+    if (Number.isFinite(parsedTarget)) {
+      return parsedTarget;
+    }
+  }
+  if (corridor.windowStartIso && corridor.windowEndIso) {
+    const ws = Date.parse(corridor.windowStartIso);
+    const we = Date.parse(corridor.windowEndIso);
+    if (Number.isFinite(ws) && Number.isFinite(we)) {
+      return Math.round((ws + we) / 2);
+    }
+  }
+  const serverNow = Date.parse(corridor.nowIso);
+  return Number.isFinite(serverNow) ? serverNow : null;
+}
+
+function captureWindowScrollAnchor(
+  listEl: HTMLElement | null,
+  stickyEl: HTMLElement | null,
+): {
+  scrollY: number;
+  anchorTripId: string | null;
+  anchorTripTop: number | null;
+} {
+  if (typeof window === "undefined") {
+    return { scrollY: 0, anchorTripId: null, anchorTripTop: null };
+  }
+  const scrollY = window.scrollY;
+  if (!listEl || scrollY <= 40) {
+    return { scrollY, anchorTripId: null, anchorTripTop: null };
+  }
+  const minTop = Math.max(0, stickyEl?.getBoundingClientRect().bottom ?? 0);
+  const listTop = listEl.getBoundingClientRect().top;
+  if (listTop >= minTop - 8) {
+    return { scrollY, anchorTripId: null, anchorTripTop: null };
+  }
+  const cards = listEl.querySelectorAll<HTMLElement>("[data-trip-anchor]");
+  for (const card of cards) {
+    const rect = card.getBoundingClientRect();
+    if (rect.bottom > minTop + 12) {
+      const id = card.dataset.tripAnchor;
+      if (id) {
+        return { scrollY, anchorTripId: id, anchorTripTop: rect.top };
+      }
+    }
+  }
+  return { scrollY, anchorTripId: null, anchorTripTop: null };
+}
 
 function shouldStreamLiveTrips(
   trips: ReadonlyArray<LiveTripSnapshot>,
@@ -115,10 +192,74 @@ export function CorridorLivePicker({
   const tripsListRef = useRef<HTMLDivElement>(null);
   const reqSeqRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const earlierFetchAbortRef = useRef<AbortController | null>(null);
   const laterFetchAbortRef = useRef<AbortController | null>(null);
+  const historyKeyRef = useRef<string | null>(null);
+  const latestChartScrollTopRef = useRef<number | null>(null);
+  const latestWindowScrollYRef = useRef(0);
+  const latestAnchorTripRef = useRef<{
+    id: string | null;
+    top: number | null;
+  }>({ id: null, top: null });
+  const hasSeededRefsFromSnapshotRef = useRef(false);
+  const hasRestoredWindowScrollRef = useRef(false);
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const earlierListId = useId();
-  const [corridor, setCorridor] =
-    useState<CorridorLiveTripsResult>(initialCorridor);
+
+  const isClient = useSyncExternalStore(
+    subscribeHydrated,
+    () => true,
+    () => false,
+  );
+  const corridorPair = `${initialCorridor.from.code}:${initialCorridor.to.code}`;
+
+  const defaultView = useMemo<CorridorViewModel>(() => {
+    const defaultIsNow = !initialDate && !initialAtTime;
+    return {
+      corridor: initialCorridor,
+      isNowMode: defaultIsNow,
+      anchorTargetMs: computeInitialTargetMs(initialCorridor, defaultIsNow),
+      extraEarlierTrips: [],
+      earlierCursor: null,
+      extraLaterTrips: [],
+      laterCursor: null,
+      selectedBarKey: null,
+      selectedFallbackBar: null,
+      visibleCount: 12,
+      showEarlier: false,
+    };
+  }, [initialAtTime, initialCorridor, initialDate]);
+
+  const restoredSnapshot = useMemo(() => {
+    if (!isClient) return null;
+    const key = readCurrentHistoryCorridorKey();
+    const { urlDate, urlAt } = readUrlDateAndAt();
+    return loadCorridorViewSnapshot({
+      key,
+      corridorPair,
+      urlDate,
+      urlAt,
+    });
+  }, [isClient, corridorPair]);
+
+  const [localView, setLocalView] = useState<CorridorViewModel | null>(null);
+  const view = localView ?? restoredSnapshot?.view ?? defaultView;
+  const latestViewRef = useRef<CorridorViewModel>(defaultView);
+
+  const updateView = useCallback(
+    (updater: (cur: CorridorViewModel) => CorridorViewModel) => {
+      setLocalView((prev) =>
+        updater(prev ?? restoredSnapshot?.view ?? defaultView),
+      );
+    },
+    [defaultView, restoredSnapshot],
+  );
+
+  const corridor = view.corridor;
+  const isNowMode = view.isNowMode;
+  const visibleCount = view.visibleCount;
+  const showEarlier = view.showEarlier;
+
   const [loading, setLoading] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [manualFreshness, setManualFreshness] = useState<{
@@ -126,24 +267,13 @@ export function CorridorLivePicker({
     checkedAtMs: number;
     updatedAtMs: number | null;
   } | null>(null);
-  const [isNowMode, setIsNowMode] = useState(!initialDate && !initialAtTime);
-  const [selectedBarState, setSelectedBarState] = useState<{
-    key: string;
-    fallbackBar: CorridorTimeBar;
-  } | null>(null);
   const [scrollResetSeq, setScrollResetSeq] = useState(0);
-  const [visibleCount, setVisibleCount] = useState(12);
-  const [showEarlier, setShowEarlier] = useState(false);
-  const [extraLaterTrips, setExtraLaterTrips] = useState<LiveTripSnapshot[]>(
-    [],
-  );
-  const [laterCursor, setLaterCursor] = useState<{
-    date: string;
-    hm: string;
-    iso?: string;
-  } | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [earlierEmptyNote, setEarlierEmptyNote] = useState<string | null>(null);
+  const [earlierAutoPaused, setEarlierAutoPaused] = useState(false);
   const [loadingLater, setLoadingLater] = useState(false);
   const [laterEmptyNote, setLaterEmptyNote] = useState<string | null>(null);
+  const [laterAutoPaused, setLaterAutoPaused] = useState(false);
   const initialCorridorNowMs = useMemo(() => {
     const parsed = Date.parse(initialCorridor.nowIso);
     return Number.isFinite(parsed) ? parsed : undefined;
@@ -155,10 +285,117 @@ export function CorridorLivePicker({
     hash: string;
   } | null>(null);
 
+  const persistSnapshotNow = useCallback(() => {
+    if (persistTimerRef.current != null) {
+      clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    if (typeof window === "undefined") return;
+    const key = historyKeyRef.current ?? ensureCurrentHistoryCorridorKey();
+    historyKeyRef.current = key;
+    const { urlDate, urlAt } = readUrlDateAndAt();
+    const currentView = latestViewRef.current;
+    saveCorridorViewSnapshot({
+      key,
+      corridorPair: `${currentView.corridor.from.code}:${currentView.corridor.to.code}`,
+      urlDate,
+      urlAt,
+      savedAtMs: Date.now(),
+      view: currentView,
+      chartScrollTop: latestChartScrollTopRef.current,
+      windowScrollY: latestWindowScrollYRef.current,
+      anchorTripId: latestAnchorTripRef.current.id,
+      anchorTripTop: latestAnchorTripRef.current.top,
+    });
+  }, []);
+
+  const schedulePersist = useCallback(() => {
+    if (persistTimerRef.current != null) {
+      clearTimeout(persistTimerRef.current);
+    }
+    persistTimerRef.current = setTimeout(() => {
+      persistTimerRef.current = null;
+      persistSnapshotNow();
+    }, 150);
+  }, [persistSnapshotNow]);
+
+  const handleChartScrollTopChange = useCallback(
+    (scrollTop: number) => {
+      latestChartScrollTopRef.current = scrollTop;
+      schedulePersist();
+    },
+    [schedulePersist],
+  );
+
+  // Seed history key & persisted scroll refs before the view-persist effect runs
+  useEffect(() => {
+    if (!isClient) return;
+    historyKeyRef.current =
+      restoredSnapshot?.key ?? ensureCurrentHistoryCorridorKey();
+    if (restoredSnapshot && !hasSeededRefsFromSnapshotRef.current) {
+      hasSeededRefsFromSnapshotRef.current = true;
+      latestChartScrollTopRef.current = restoredSnapshot.chartScrollTop;
+      latestWindowScrollYRef.current = restoredSnapshot.windowScrollY;
+      latestAnchorTripRef.current = {
+        id: restoredSnapshot.anchorTripId,
+        top: restoredSnapshot.anchorTripTop,
+      };
+    }
+  }, [isClient, restoredSnapshot]);
+
+  useEffect(() => {
+    latestViewRef.current = view;
+    if (!isClient) return;
+    persistSnapshotNow();
+  }, [isClient, persistSnapshotNow, view]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let rafId: number | null = null;
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        const snap = captureWindowScrollAnchor(
+          tripsListRef.current,
+          stickyBarRef.current,
+        );
+        latestWindowScrollYRef.current = snap.scrollY;
+        latestAnchorTripRef.current = {
+          id: snap.anchorTripId,
+          top: snap.anchorTripTop,
+        };
+        schedulePersist();
+      });
+    };
+    const onPageHide = () => {
+      persistSnapshotNow();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        persistSnapshotNow();
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", onPageHide);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      persistSnapshotNow();
+    };
+  }, [persistSnapshotNow, schedulePersist]);
+
   useEffect(() => {
     return () => {
       fetchAbortRef.current?.abort();
       fetchAbortRef.current = null;
+      earlierFetchAbortRef.current?.abort();
+      earlierFetchAbortRef.current = null;
       laterFetchAbortRef.current?.abort();
       laterFetchAbortRef.current = null;
     };
@@ -170,10 +407,74 @@ export function CorridorLivePicker({
     getServerSavedStateSnapshot,
   );
 
+  const useEarlierCursor = useMemo(() => {
+    if (!view.earlierCursor) return false;
+    if (!corridor.windowStartIso) return true;
+    if (!view.earlierCursor.iso) return false;
+    const baseStartMs = Date.parse(corridor.windowStartIso);
+    const cursorStartMs = Date.parse(view.earlierCursor.iso);
+    return (
+      Number.isFinite(cursorStartMs) &&
+      (!Number.isFinite(baseStartMs) || cursorStartMs < baseStartMs)
+    );
+  }, [corridor.windowStartIso, view.earlierCursor]);
+
+  const effectiveWindowStartDate = useEarlierCursor
+    ? view.earlierCursor!.date
+    : corridor.windowStartDate;
+  const effectiveWindowStartHm = useEarlierCursor
+    ? view.earlierCursor!.hm
+    : corridor.windowStartHm;
+  const effectiveWindowStartIso = useEarlierCursor
+    ? (view.earlierCursor!.iso ?? corridor.windowStartIso)
+    : corridor.windowStartIso;
+  const effectiveWindowStartMs = useMemo(() => {
+    if (!effectiveWindowStartIso) return null;
+    const parsed = Date.parse(effectiveWindowStartIso);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [effectiveWindowStartIso]);
+
+  const useLaterCursor = useMemo(() => {
+    if (!view.laterCursor) return false;
+    if (!corridor.windowEndIso) return true;
+    if (!view.laterCursor.iso) return false;
+    const baseEndMs = Date.parse(corridor.windowEndIso);
+    const cursorEndMs = Date.parse(view.laterCursor.iso);
+    return (
+      Number.isFinite(cursorEndMs) &&
+      (!Number.isFinite(baseEndMs) || cursorEndMs > baseEndMs)
+    );
+  }, [corridor.windowEndIso, view.laterCursor]);
+
+  const effectiveWindowEndDate = useLaterCursor
+    ? view.laterCursor!.date
+    : corridor.windowEndDate;
+  const effectiveWindowEndHm = useLaterCursor
+    ? view.laterCursor!.hm
+    : corridor.windowEndHm;
+  const effectiveWindowEndIso = useLaterCursor
+    ? (view.laterCursor!.iso ?? corridor.windowEndIso)
+    : corridor.windowEndIso;
+  const effectiveWindowEndMs = useMemo(() => {
+    if (!effectiveWindowEndIso) return null;
+    const parsed = Date.parse(effectiveWindowEndIso);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [effectiveWindowEndIso]);
+
+  const baseMergedTrips = useMemo(() => {
+    const withEarlier = mergeCorridorTrips(
+      corridor.trips,
+      view.extraEarlierTrips,
+    );
+    return mergeCorridorTrips(withEarlier, view.extraLaterTrips);
+  }, [corridor.trips, view.extraEarlierTrips, view.extraLaterTrips]);
+
   const shouldStream =
     isNowMode &&
     corridor.date === corridor.todayUk &&
-    corridor.trips.some(
+    (effectiveWindowEndMs == null ||
+      mountTimeMs <= effectiveWindowEndMs + 30 * 60_000) &&
+    baseMergedTrips.some(
       (t) =>
         t.status === "live" ||
         t.status === "running" ||
@@ -194,7 +495,6 @@ export function CorridorLivePicker({
     nowMs: corridorNowMs,
     lastCheckedAtMs: corridorCheckedAtMs,
     lastUpdatedAtMs: corridorUpdatedAtMs,
-    refresh,
   } = useLiveStream<{ corridor: CorridorLiveTripsResult; hash: string }>({
     url: `/api/live/stream?corridor=${encodeURIComponent(
       `${corridor.from.code}:${corridor.to.code}`,
@@ -206,49 +506,8 @@ export function CorridorLivePicker({
     containerRef,
   });
 
-  const activeCorridor = isNowMode
-    ? livePayload.corridor ?? corridor
-    : corridor;
-
+  const activeCorridor = corridor;
   const isViewingToday = activeCorridor.date === activeCorridor.todayUk;
-
-  const activeWindowStartMs = useMemo(() => {
-    if (!activeCorridor.windowStartIso) return null;
-    const parsed = Date.parse(activeCorridor.windowStartIso);
-    return Number.isFinite(parsed) ? parsed : null;
-  }, [activeCorridor.windowStartIso]);
-
-  const mergedTrips = useMemo(
-    () =>
-      mergeCorridorTrips(
-        activeCorridor.trips,
-        extraLaterTrips,
-        activeWindowStartMs,
-      ),
-    [activeCorridor.trips, activeWindowStartMs, extraLaterTrips],
-  );
-
-  const useLaterCursor = useMemo(() => {
-    if (!laterCursor) return false;
-    if (!activeCorridor.windowEndIso) return true;
-    if (!laterCursor.iso) return false;
-    const baseEndMs = Date.parse(activeCorridor.windowEndIso);
-    const cursorEndMs = Date.parse(laterCursor.iso);
-    return (
-      Number.isFinite(cursorEndMs) &&
-      (!Number.isFinite(baseEndMs) || cursorEndMs > baseEndMs)
-    );
-  }, [activeCorridor.windowEndIso, laterCursor]);
-
-  const effectiveWindowEndDate = useLaterCursor
-    ? laterCursor!.date
-    : activeCorridor.windowEndDate;
-  const effectiveWindowEndHm = useLaterCursor
-    ? laterCursor!.hm
-    : activeCorridor.windowEndHm;
-  const effectiveWindowEndIso = useLaterCursor
-    ? (laterCursor!.iso ?? activeCorridor.windowEndIso)
-    : activeCorridor.windowEndIso;
 
   const routePinnedSpecs = useMemo<SavedTripSpec[]>(() => {
     if (store.mounted) {
@@ -284,13 +543,13 @@ export function CorridorLivePicker({
   const inWindowMatches = useMemo(() => {
     const matched = new Map<string, LiveTripSnapshot>();
     for (const spec of routePinnedSpecs) {
-      const hit = matchTripInList(spec, mergedTrips);
+      const hit = matchTripInList(spec, baseMergedTrips);
       if (hit) {
         matched.set(savedTripKey(spec), hit);
       }
     }
     return matched;
-  }, [mergedTrips, routePinnedSpecs]);
+  }, [baseMergedTrips, routePinnedSpecs]);
 
   const missingSpecs = useMemo(
     () =>
@@ -416,6 +675,54 @@ export function CorridorLivePicker({
     containerRef,
   });
 
+  const anyStreamEnabled = shouldStream || shouldStreamPinned;
+  const anyConnected = connected || pinnedConnected;
+  const anyPolling = !anyConnected && (polling || pinnedPolling);
+  const anyPaused = !anyConnected && !anyPolling && (paused || pinnedPaused);
+  const anyRefreshing = refreshing || pinnedRefreshing || manualRefreshing;
+  const nowMs = Math.max(corridorNowMs, pinnedNowMs);
+
+  const isNowWindowActive =
+    isNowMode &&
+    (effectiveWindowStartMs != null && effectiveWindowEndMs != null
+      ? isTimeWithinWindow(nowMs, effectiveWindowStartMs, effectiveWindowEndMs)
+      : activeCorridor.date === activeCorridor.todayUk);
+
+  const isStreamInRange =
+    isNowMode &&
+    activeCorridor.date === activeCorridor.todayUk &&
+    (effectiveWindowEndMs == null ||
+      nowMs <= effectiveWindowEndMs + 30 * 60_000) &&
+    baseMergedTrips.some(
+      (t) =>
+        t.status === "live" ||
+        t.status === "running" ||
+        t.status === "scheduled",
+    );
+
+  const mergedTrips = useMemo(() => {
+    if (
+      isStreamInRange &&
+      livePayload.corridor &&
+      livePayload.corridor.hash !== corridor.hash
+    ) {
+      return patchCorridorTripsInPlace(
+        baseMergedTrips,
+        livePayload.corridor.trips,
+        effectiveWindowStartMs,
+        effectiveWindowEndMs,
+      );
+    }
+    return baseMergedTrips;
+  }, [
+    baseMergedTrips,
+    corridor.hash,
+    effectiveWindowEndMs,
+    effectiveWindowStartMs,
+    isStreamInRange,
+    livePayload.corridor,
+  ]);
+
   const pinnedRouteTrips = useMemo(() => {
     if (routePinnedSpecs.length === 0) return [];
     const seen = new Set<string>();
@@ -428,8 +735,9 @@ export function CorridorLivePicker({
       combined.push(trip);
     };
 
-    for (const hit of inWindowMatches.values()) {
-      pushTrip(hit);
+    for (const spec of routePinnedSpecs) {
+      const hit = matchTripInList(spec, mergedTrips);
+      if (hit) pushTrip(hit);
     }
     if (isViewingToday && serializedMissing) {
       const offWindow = livePinnedPayload.trips ?? hydratedMissingTrips;
@@ -443,11 +751,11 @@ export function CorridorLivePicker({
     return sortPinnedTrips(combined);
   }, [
     hydratedMissingTrips,
-    inWindowMatches,
     isViewingToday,
     livePinnedPayload.trips,
+    mergedTrips,
     missingSpecs,
-    routePinnedSpecs.length,
+    routePinnedSpecs,
     serializedMissing,
   ]);
 
@@ -479,23 +787,16 @@ export function CorridorLivePicker({
 
   const freshnessScopeKey = `${corridor.from.code}:${corridor.to.code}:${corridor.date}:${corridor.atTime}:${isNowMode ? "now" : "custom"}`;
 
-  const anyStreamEnabled = shouldStream || shouldStreamPinned;
-  const anyConnected = connected || pinnedConnected;
-  const anyPolling = !anyConnected && (polling || pinnedPolling);
-  const anyPaused = !anyConnected && !anyPolling && (paused || pinnedPaused);
-  const anyRefreshing = refreshing || pinnedRefreshing || manualRefreshing;
-  const nowMs = Math.max(corridorNowMs, pinnedNowMs);
-
   const activeManualFreshness =
     manualFreshness && manualFreshness.scopeKey === freshnessScopeKey
       ? manualFreshness
       : null;
-  const lastCheckedAtMs = isNowMode
+  const lastCheckedAtMs = isNowWindowActive
     ? [corridorCheckedAtMs, pinnedCheckedAtMs, activeManualFreshness?.checkedAtMs]
         .filter((v): v is number => v != null && Number.isFinite(v))
         .reduce<number | null>((max, v) => (max == null || v > max ? v : max), null)
     : activeManualFreshness?.checkedAtMs ?? initialCorridorNowMs ?? null;
-  const lastUpdatedAtMs = isNowMode
+  const lastUpdatedAtMs = isNowWindowActive
     ? [corridorUpdatedAtMs, pinnedUpdatedAtMs]
         .filter((v): v is number => v != null && Number.isFinite(v))
         .reduce<number | null>((max, v) => (max == null || v > max ? v : max), null)
@@ -506,51 +807,19 @@ export function CorridorLivePicker({
     [mergedTrips],
   );
   const bars = useMemo(
-    () =>
-      mergeSelectedBarIfMissing(rawBars, selectedBarState?.fallbackBar ?? null),
-    [rawBars, selectedBarState],
+    () => mergeSelectedBarIfMissing(rawBars, view.selectedFallbackBar),
+    [rawBars, view.selectedFallbackBar],
   );
   const selectedBar = useMemo(
     () =>
-      selectedBarState
-        ? bars.find((b) => b.key === selectedBarState.key) ?? null
+      view.selectedBarKey
+        ? bars.find((b) => b.key === view.selectedBarKey) ?? null
         : null,
-    [bars, selectedBarState],
+    [bars, view.selectedBarKey],
   );
 
   const blockAnchor = activeCorridor.blockAnchor ?? "center";
-  const targetMs = useMemo(() => {
-    if (isNowMode) {
-      const serverNow = Date.parse(activeCorridor.nowIso);
-      return Number.isFinite(nowMs) && nowMs > 0
-        ? nowMs
-        : Number.isFinite(serverNow)
-          ? serverNow
-          : null;
-    }
-    if (activeCorridor.targetIso) {
-      const parsedTarget = Date.parse(activeCorridor.targetIso);
-      if (Number.isFinite(parsedTarget)) {
-        return parsedTarget;
-      }
-    }
-    if (activeCorridor.windowStartIso && activeCorridor.windowEndIso) {
-      const ws = Date.parse(activeCorridor.windowStartIso);
-      const we = Date.parse(activeCorridor.windowEndIso);
-      if (Number.isFinite(ws) && Number.isFinite(we)) {
-        return Math.round((ws + we) / 2);
-      }
-    }
-    const serverNow = Date.parse(activeCorridor.nowIso);
-    return Number.isFinite(serverNow) ? serverNow : null;
-  }, [
-    activeCorridor.nowIso,
-    activeCorridor.targetIso,
-    activeCorridor.windowEndIso,
-    activeCorridor.windowStartIso,
-    isNowMode,
-    nowMs,
-  ]);
+  const targetMs = view.anchorTargetMs;
 
   const { isBarFiltered, showPinnedSection, primaryTrips, earlierTrips } =
     useMemo(
@@ -569,11 +838,27 @@ export function CorridorLivePicker({
     ? primaryTrips
     : primaryTrips.slice(0, visibleCount);
   const hasMorePrimary = !isBarFiltered && primaryTrips.length > visibleCount;
-  const canLoadLater =
+  const canLoadLaterFromList =
     !isBarFiltered &&
     !hasMorePrimary &&
     (visiblePrimaryTrips.length > 0 || earlierTrips.length > 0) &&
     Boolean(effectiveWindowEndDate && effectiveWindowEndHm);
+  const loadedSpanMs =
+    effectiveWindowStartMs != null && effectiveWindowEndMs != null
+      ? Math.max(0, effectiveWindowEndMs - effectiveWindowStartMs)
+      : 0;
+  const withinAutoScrollCap =
+    loadedSpanMs < 12 * 60 * 60_000 && bars.length < 120;
+  const canLoadEarlier = Boolean(
+    effectiveWindowStartDate && effectiveWindowStartHm,
+  );
+  const canAutoLoadEarlier =
+    canLoadEarlier && !earlierAutoPaused && withinAutoScrollCap;
+  const canLoadLaterOnChart = Boolean(
+    effectiveWindowEndDate && effectiveWindowEndHm,
+  );
+  const canAutoLoadLater =
+    canLoadLaterOnChart && !laterAutoPaused && withinAutoScrollCap;
   const earlierLabel =
     earlierTrips.length === 0
       ? ""
@@ -617,43 +902,114 @@ export function CorridorLivePicker({
       listSignature,
     });
 
+  // Restore exact window scroll position (and fine-tune to anchored card) on Back navigation
+  useLayoutEffect(() => {
+    if (!isClient || !restoredSnapshot || hasRestoredWindowScrollRef.current) {
+      return;
+    }
+    hasRestoredWindowScrollRef.current = true;
+    skipNextAdjustment();
+
+    let cancelled = false;
+    const cancel = () => {
+      cancelled = true;
+    };
+
+    const applyWindowRestore = () => {
+      if (cancelled || typeof window === "undefined") return;
+      window.scrollTo({
+        top: restoredSnapshot.windowScrollY,
+        behavior: "instant",
+      });
+      if (
+        restoredSnapshot.anchorTripId &&
+        restoredSnapshot.anchorTripTop != null &&
+        restoredSnapshot.windowScrollY > 40 &&
+        tripsListRef.current
+      ) {
+        const cards =
+          tripsListRef.current.querySelectorAll<HTMLElement>(
+            "[data-trip-anchor]",
+          );
+        for (const card of cards) {
+          if (card.dataset.tripAnchor === restoredSnapshot.anchorTripId) {
+            const delta = computeScrollAnchorDelta(
+              restoredSnapshot.anchorTripTop,
+              card.getBoundingClientRect().top,
+            );
+            if (delta !== 0) {
+              window.scrollBy(0, delta);
+            }
+            break;
+          }
+        }
+      }
+    };
+
+    applyWindowRestore();
+
+    const userEvents = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const evt of userEvents) {
+      window.addEventListener(evt, cancel, { passive: true, once: true });
+    }
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (!cancelled) {
+        applyWindowRestore();
+      }
+      for (const evt of userEvents) {
+        window.removeEventListener(evt, cancel);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      for (const evt of userEvents) {
+        window.removeEventListener(evt, cancel);
+      }
+    };
+  }, [isClient, restoredSnapshot, skipNextAdjustment]);
+
   const customWindowLabel = useMemo(() => {
-    if (activeCorridor.windowStartHm && effectiveWindowEndHm) {
+    if (effectiveWindowStartHm && effectiveWindowEndHm) {
       const startPrefix =
-        activeCorridor.windowStartDate &&
-        activeCorridor.windowStartDate !== activeCorridor.todayUk
+        effectiveWindowStartDate &&
+        effectiveWindowStartDate !== activeCorridor.todayUk
           ? formatCorridorDayPrefix(
-              activeCorridor.windowStartDate,
+              effectiveWindowStartDate,
               activeCorridor.todayUk,
             )
           : "";
-      return `${startPrefix}${activeCorridor.windowStartHm}–${effectiveWindowEndHm}`;
+      return `${startPrefix}${effectiveWindowStartHm}–${effectiveWindowEndHm}`;
     }
     return `${formatCorridorDayPrefix(activeCorridor.date, activeCorridor.todayUk)}${activeCorridor.atTime}`;
   }, [
     activeCorridor.atTime,
     activeCorridor.date,
     activeCorridor.todayUk,
-    activeCorridor.windowStartDate,
-    activeCorridor.windowStartHm,
     effectiveWindowEndHm,
+    effectiveWindowStartDate,
+    effectiveWindowStartHm,
   ]);
 
   async function handleBlockChange(next: CorridorBlockSelection) {
     skipNextAdjustment();
     const seq = ++reqSeqRef.current;
     fetchAbortRef.current?.abort();
+    earlierFetchAbortRef.current?.abort();
+    earlierFetchAbortRef.current = null;
     laterFetchAbortRef.current?.abort();
     laterFetchAbortRef.current = null;
     const ac = new AbortController();
     fetchAbortRef.current = ac;
 
-    setExtraLaterTrips([]);
-    setLaterCursor(null);
+    setLoadingEarlier(false);
+    setEarlierEmptyNote(null);
+    setEarlierAutoPaused(false);
     setLoadingLater(false);
     setLaterEmptyNote(null);
-    setShowEarlier(false);
-    setVisibleCount(12);
+    setLaterAutoPaused(false);
     setLoading(true);
     try {
       const sp = new URLSearchParams({
@@ -677,32 +1033,46 @@ export function CorridorLivePicker({
               ? nextBars[nextBars.length - 1]
               : null;
         const fetchedAt = Date.now();
-        const nextScopeKey = `${json.from.code}:${json.to.code}:${json.date}:${json.atTime}:${next.mode === "now" ? "now" : "custom"}`;
-        setCorridor(json);
-        setIsNowMode(next.mode === "now");
+        const nextIsNow = next.mode === "now";
+        const nextScopeKey = `${json.from.code}:${json.to.code}:${json.date}:${json.atTime}:${nextIsNow ? "now" : "custom"}`;
+        const nextView: CorridorViewModel = {
+          corridor: json,
+          isNowMode: nextIsNow,
+          anchorTargetMs: computeInitialTargetMs(json, nextIsNow),
+          extraEarlierTrips: [],
+          earlierCursor: null,
+          extraLaterTrips: [],
+          laterCursor: null,
+          selectedBarKey: autoSelected?.key ?? null,
+          selectedFallbackBar: autoSelected,
+          visibleCount: 12,
+          showEarlier: false,
+        };
+        latestChartScrollTopRef.current = null;
+        latestViewRef.current = nextView;
+        setLocalView(nextView);
         setManualFreshness({
           scopeKey: nextScopeKey,
           checkedAtMs: fetchedAt,
           updatedAtMs: null,
         });
-        setSelectedBarState(
-          autoSelected
-            ? { key: autoSelected.key, fallbackBar: autoSelected }
-            : null,
-        );
-        setVisibleCount(12);
         setScrollResetSeq((n) => n + 1);
 
         if (typeof window !== "undefined") {
           const url = new URL(window.location.href);
-          if (next.mode === "now") {
+          if (nextIsNow) {
             url.searchParams.delete("date");
             url.searchParams.delete("at");
           } else {
             url.searchParams.set("date", autoSelected?.depDate ?? json.date);
             url.searchParams.set("at", autoSelected?.depTimeHm ?? json.atTime);
           }
-          window.history.replaceState(null, "", url.toString());
+          const key = historyKeyRef.current ?? ensureCurrentHistoryCorridorKey();
+          historyKeyRef.current = key;
+          replaceHistoryStatePreservingCustom(
+            { [CORRIDOR_HISTORY_KEY_FIELD]: key },
+            url.pathname + url.search + url.hash,
+          );
         }
       }
     } catch {
@@ -716,16 +1086,6 @@ export function CorridorLivePicker({
 
   async function handleRefresh() {
     captureScrollAnchor();
-    if (isNowMode) {
-      await Promise.all(
-        [
-          refresh(),
-          isViewingToday && serializedMissing ? refreshPinned() : null,
-        ].filter((p): p is Promise<void> => p !== null),
-      );
-      return;
-    }
-
     const seq = ++reqSeqRef.current;
     fetchAbortRef.current?.abort();
     const ac = new AbortController();
@@ -748,10 +1108,53 @@ export function CorridorLivePicker({
         if (res.ok && !ac.signal.aborted && seq === reqSeqRef.current) {
           const json = (await res.json()) as CorridorLiveTripsResult;
           if (ac.signal.aborted || seq !== reqSeqRef.current) return;
-          const refreshedBars = buildCorridorTimeBars(json.trips);
           const refreshedAt = Date.now();
           const dataChanged = json.hash !== corridor.hash;
-          setCorridor(json);
+          updateView((cur) => {
+            const curStartMs = cur.corridor.windowStartIso
+              ? Date.parse(cur.corridor.windowStartIso)
+              : null;
+            const curEndMs = cur.corridor.windowEndIso
+              ? Date.parse(cur.corridor.windowEndIso)
+              : null;
+            const patchedCorridorTrips = patchCorridorTripsInPlace(
+              cur.corridor.trips,
+              json.trips,
+              curStartMs,
+              curEndMs,
+            );
+            const patchedEarlier = patchCorridorTripsInPlace(
+              cur.extraEarlierTrips,
+              json.trips,
+            );
+            const patchedLater = patchCorridorTripsInPlace(
+              cur.extraLaterTrips,
+              json.trips,
+            );
+            const allRefreshedBars = buildCorridorTimeBars(
+              mergeCorridorTrips(
+                mergeCorridorTrips(patchedCorridorTrips, patchedEarlier),
+                patchedLater,
+              ),
+            );
+            const nextFallback = cur.selectedBarKey
+              ? (allRefreshedBars.find((b) => b.key === cur.selectedBarKey) ??
+                cur.selectedFallbackBar)
+              : null;
+            return {
+              ...cur,
+              corridor: {
+                ...cur.corridor,
+                trips: patchedCorridorTrips,
+                hash: json.hash,
+                nowIso: json.nowIso,
+                dayPeakSummary: json.dayPeakSummary ?? cur.corridor.dayPeakSummary,
+              },
+              extraEarlierTrips: patchedEarlier,
+              extraLaterTrips: patchedLater,
+              selectedFallbackBar: nextFallback,
+            };
+          });
           setManualFreshness((prev) => ({
             scopeKey: freshnessScopeKey,
             checkedAtMs: refreshedAt,
@@ -761,11 +1164,6 @@ export function CorridorLivePicker({
                 ? prev.updatedAtMs
                 : null,
           }));
-          setSelectedBarState((prev) => {
-            if (!prev) return null;
-            const hit = refreshedBars.find((b) => b.key === prev.key);
-            return hit ? { key: hit.key, fallbackBar: hit } : prev;
-          });
         }
       });
       await Promise.all(
@@ -786,14 +1184,144 @@ export function CorridorLivePicker({
   function handleSelectBar(barKey: string | null) {
     skipNextAdjustment();
     if (!barKey) {
-      setSelectedBarState(null);
+      updateView((cur) => ({
+        ...cur,
+        selectedBarKey: null,
+        selectedFallbackBar: null,
+      }));
       return;
     }
     const match = bars.find((b) => b.key === barKey) ?? null;
-    setSelectedBarState(match ? { key: match.key, fallbackBar: match } : null);
+    updateView((cur) => ({
+      ...cur,
+      selectedBarKey: match?.key ?? null,
+      selectedFallbackBar: match,
+    }));
   }
 
-  async function handleLoadLater() {
+  async function handleLoadEarlier() {
+    if (
+      loading ||
+      loadingEarlier ||
+      !effectiveWindowStartDate ||
+      !effectiveWindowStartHm
+    ) {
+      return;
+    }
+    const baseSeq = reqSeqRef.current;
+    earlierFetchAbortRef.current?.abort();
+    const ac = new AbortController();
+    earlierFetchAbortRef.current = ac;
+    setLoadingEarlier(true);
+    setEarlierEmptyNote(null);
+
+    const fetchBefore = async (cursorDate: string, cursorHm: string) => {
+      const sp = new URLSearchParams({
+        from: corridor.from.code,
+        to: corridor.to.code,
+        date: cursorDate,
+        at: cursorHm,
+        mode: "block",
+        anchor: "before",
+      });
+      const res = await fetch(`/api/live/corridor?${sp.toString()}`, {
+        signal: ac.signal,
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as CorridorLiveTripsResult;
+    };
+
+    try {
+      const curMs = effectiveWindowStartIso
+        ? Date.parse(effectiveWindowStartIso)
+        : Number.NaN;
+      let result = await fetchBefore(
+        effectiveWindowStartDate,
+        effectiveWindowStartHm,
+      );
+      if (!result || ac.signal.aborted || baseSeq !== reqSeqRef.current) return;
+
+      if (
+        result.trips.length === 0 &&
+        result.windowStartDate &&
+        result.windowStartHm
+      ) {
+        const nextStartMs = result.windowStartIso
+          ? Date.parse(result.windowStartIso)
+          : Number.NaN;
+        if (
+          Number.isFinite(nextStartMs) &&
+          (!Number.isFinite(curMs) || nextStartMs < curMs)
+        ) {
+          const followUp = await fetchBefore(
+            result.windowStartDate,
+            result.windowStartHm,
+          );
+          if (followUp && !ac.signal.aborted && baseSeq === reqSeqRef.current) {
+            result = followUp;
+          }
+        }
+      }
+
+      if (ac.signal.aborted || baseSeq !== reqSeqRef.current) return;
+
+      const finalStartDate = result.windowStartDate;
+      const finalStartHm = result.windowStartHm;
+      const nextCursor: CorridorWindowCursor | null =
+        finalStartDate && finalStartHm
+          ? {
+              date: finalStartDate,
+              hm: finalStartHm,
+              iso: result.windowStartIso,
+            }
+          : null;
+
+      if (result.trips.length > 0) {
+        updateView((cur) => {
+          const prevMerged = mergeCorridorTrips(
+            cur.corridor.trips,
+            cur.extraEarlierTrips,
+          );
+          const nextExtra = mergeCorridorTrips(
+            result.trips,
+            cur.extraEarlierTrips,
+          );
+          const nextMerged = mergeCorridorTrips(cur.corridor.trips, nextExtra);
+          const addedCount = Math.max(0, nextMerged.length - prevMerged.length);
+          const isCenter = (cur.corridor.blockAnchor ?? "center") === "center";
+          return {
+            ...cur,
+            earlierCursor: nextCursor ?? cur.earlierCursor,
+            extraEarlierTrips: nextExtra,
+            visibleCount: isCenter
+              ? cur.visibleCount
+              : cur.visibleCount + addedCount,
+          };
+        });
+        setEarlierEmptyNote(null);
+        setEarlierAutoPaused(false);
+      } else {
+        if (nextCursor) {
+          updateView((cur) => ({ ...cur, earlierCursor: nextCursor }));
+        }
+        setEarlierEmptyNote(
+          finalStartDate && finalStartHm
+            ? `No earlier departures back to ${formatCorridorDayPrefix(finalStartDate, activeCorridor.todayUk)}${finalStartHm}.`
+            : "No earlier departures found.",
+        );
+        setEarlierAutoPaused(true);
+      }
+    } catch {
+      // Ignore aborted/transient network errors
+    } finally {
+      if (earlierFetchAbortRef.current === ac) {
+        earlierFetchAbortRef.current = null;
+        setLoadingEarlier(false);
+      }
+    }
+  }
+
+  async function handleLoadLater(source: "scroll" | "button" = "button") {
     if (
       loading ||
       loadingLater ||
@@ -862,26 +1390,40 @@ export function CorridorLivePicker({
 
       const finalEndDate = result.windowEndDate;
       const finalEndHm = result.windowEndHm;
-      if (finalEndDate && finalEndHm) {
-        setLaterCursor({
-          date: finalEndDate,
-          hm: finalEndHm,
-          iso: result.windowEndIso,
-        });
-      }
+      const nextCursor: CorridorWindowCursor | null =
+        finalEndDate && finalEndHm
+          ? {
+              date: finalEndDate,
+              hm: finalEndHm,
+              iso: result.windowEndIso,
+            }
+          : null;
 
       if (result.trips.length > 0) {
-        setExtraLaterTrips((prev) =>
-          mergeCorridorTrips(result.trips, prev, activeWindowStartMs),
-        );
-        setVisibleCount((c) => Math.max(c, currentPrimaryCount + 12));
+        updateView((cur) => ({
+          ...cur,
+          laterCursor: nextCursor ?? cur.laterCursor,
+          extraLaterTrips: mergeCorridorTrips(
+            result.trips,
+            cur.extraLaterTrips,
+          ),
+          visibleCount:
+            source === "button"
+              ? Math.max(cur.visibleCount, currentPrimaryCount + 12)
+              : cur.visibleCount,
+        }));
         setLaterEmptyNote(null);
-      } else if (finalEndDate && finalEndHm) {
-        setLaterEmptyNote(
-          `No departures found up to ${formatCorridorDayPrefix(finalEndDate, activeCorridor.todayUk)}${finalEndHm}.`,
-        );
+        setLaterAutoPaused(false);
       } else {
-        setLaterEmptyNote("No later departures found.");
+        if (nextCursor) {
+          updateView((cur) => ({ ...cur, laterCursor: nextCursor }));
+        }
+        setLaterEmptyNote(
+          finalEndDate && finalEndHm
+            ? `No departures found up to ${formatCorridorDayPrefix(finalEndDate, activeCorridor.todayUk)}${finalEndHm}.`
+            : "No later departures found.",
+        );
+        setLaterAutoPaused(true);
       }
     } catch {
       // Ignore aborted/transient network errors
@@ -894,18 +1436,36 @@ export function CorridorLivePicker({
   }
 
   return (
-    <div ref={containerRef} className="space-y-5">
+    <div
+      ref={containerRef}
+      onClickCapture={(e) => {
+        const target = e.target as Element | null;
+        if (target?.closest("a")) {
+          const snap = captureWindowScrollAnchor(
+            tripsListRef.current,
+            stickyBarRef.current,
+          );
+          latestWindowScrollYRef.current = snap.scrollY;
+          latestAnchorTripRef.current = {
+            id: snap.anchorTripId,
+            top: snap.anchorTripTop,
+          };
+          persistSnapshotNow();
+        }
+      }}
+      className="space-y-5"
+    >
       <div className="space-y-2.5">
         <CorridorTimeBarChart
           todayUk={activeCorridor.todayUk}
           selectedDate={activeCorridor.date}
           selectedTime={activeCorridor.atTime}
-          isNowMode={isNowMode}
-          windowStartDate={activeCorridor.windowStartDate}
-          windowStartHm={activeCorridor.windowStartHm}
+          isNowMode={isNowWindowActive}
+          windowStartDate={effectiveWindowStartDate}
+          windowStartHm={effectiveWindowStartHm}
           windowEndDate={effectiveWindowEndDate}
           windowEndHm={effectiveWindowEndHm}
-          windowStartIso={activeCorridor.windowStartIso}
+          windowStartIso={effectiveWindowStartIso}
           windowEndIso={effectiveWindowEndIso}
           bars={bars}
           selectedBarKey={selectedBar?.key ?? null}
@@ -915,6 +1475,18 @@ export function CorridorLivePicker({
           nowMs={nowMs}
           referenceMs={targetMs}
           loading={loading}
+          onLoadEarlier={() => void handleLoadEarlier()}
+          onLoadLater={() => void handleLoadLater("scroll")}
+          loadingEarlier={loadingEarlier}
+          loadingLater={loadingLater}
+          canLoadEarlier={canLoadEarlier}
+          canLoadLater={canLoadLaterOnChart}
+          canAutoLoadEarlier={canAutoLoadEarlier}
+          canAutoLoadLater={canAutoLoadLater}
+          earlierNote={earlierEmptyNote}
+          laterNote={laterEmptyNote}
+          initialScrollTop={restoredSnapshot?.chartScrollTop ?? null}
+          onScrollTopChange={handleChartScrollTopChange}
         />
 
         {activeCorridor.dayPeakSummary ? (
@@ -935,7 +1507,7 @@ export function CorridorLivePicker({
       <div className="space-y-3">
         <LiveStickyBar
           barRef={stickyBarRef}
-          streaming={isNowMode && anyStreamEnabled}
+          streaming={isStreamInRange && anyStreamEnabled}
           connected={anyConnected}
           polling={anyPolling}
           paused={anyPaused}
@@ -943,7 +1515,7 @@ export function CorridorLivePicker({
           lastCheckedAtMs={lastCheckedAtMs}
           lastUpdatedAtMs={lastUpdatedAtMs}
           nowMs={nowMs}
-          idleLabel={!isNowMode ? customWindowLabel : undefined}
+          idleLabel={!isStreamInRange || !isNowWindowActive ? customWindowLabel : undefined}
           contextSlot={
             isBarFiltered && selectedBar ? (
               <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
@@ -1016,7 +1588,10 @@ export function CorridorLivePicker({
                     aria-controls={earlierListId}
                     onClick={() => {
                       skipNextAdjustment();
-                      setShowEarlier((prev) => !prev);
+                      updateView((cur) => ({
+                        ...cur,
+                        showEarlier: !cur.showEarlier,
+                      }));
                     }}
                     className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
                   >
@@ -1117,17 +1692,22 @@ export function CorridorLivePicker({
           {hasMorePrimary ? (
             <button
               type="button"
-              onClick={() => setVisibleCount((c) => c + 12)}
+              onClick={() =>
+                updateView((cur) => ({
+                  ...cur,
+                  visibleCount: cur.visibleCount + 12,
+                }))
+              }
               className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
             >
               Show more ({primaryTrips.length - visibleCount})
             </button>
-          ) : canLoadLater && effectiveWindowEndDate && effectiveWindowEndHm ? (
+          ) : canLoadLaterFromList && effectiveWindowEndDate && effectiveWindowEndHm ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <button
                 type="button"
                 disabled={loadingLater || loading}
-                onClick={() => void handleLoadLater()}
+                onClick={() => void handleLoadLater("button")}
                 className="inline-flex min-h-9 cursor-pointer items-center text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-55"
               >
                 {loadingLater
