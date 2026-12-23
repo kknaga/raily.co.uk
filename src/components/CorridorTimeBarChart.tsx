@@ -1021,21 +1021,19 @@ export function CorridorTimeBarChart({
                             </span>
                           ) : display.kind === "whole_train" &&
                             display.wholeTrainPct != null ? (
-                            <span className="flex h-full w-full items-center">
-                              <span
-                                className={`block h-[6px] w-full rounded-full ${
-                                  isTypicalDisplay ? "border" : ""
-                                } ${
-                                  isCrushLoad(display.wholeTrainPct)
-                                    ? "ring-1 ring-inset ring-[var(--train-ink)]/75"
-                                    : ""
-                                }`}
-                                style={getBlockVisualStyle(
-                                  display.wholeTrainPct,
-                                  display.source,
-                                )}
-                              />
-                            </span>
+                            <span
+                              className={`block h-full w-full rounded-[1.5px] ${
+                                isTypicalDisplay ? "border" : ""
+                              } ${
+                                isCrushLoad(display.wholeTrainPct)
+                                  ? "ring-1 ring-inset ring-[var(--train-ink)]/75"
+                                  : ""
+                              }`}
+                              style={getBlockVisualStyle(
+                                display.wholeTrainPct,
+                                display.source,
+                              )}
+                            />
                           ) : display.kind === "cancelled" ||
                             bar.allCancelled ? (
                             <span className="flex h-full w-full items-center">
@@ -1045,9 +1043,7 @@ export function CorridorTimeBarChart({
                               />
                             </span>
                           ) : (
-                            <span className="flex h-full w-full items-center">
-                              <span className="block h-[8px] w-full rounded-[1.5px] border border-[var(--crowd-nodata-border)] bg-[var(--crowd-nodata-bg)] forced-colors:border-[GrayText]" />
-                            </span>
+                            <span className="block h-full w-full rounded-[1.5px] border border-[var(--crowd-nodata-border)] bg-[var(--crowd-nodata-bg)] forced-colors:border-[GrayText]" />
                           )}
                         </span>
                       </button>
@@ -1154,7 +1150,7 @@ export function CorridorTimeBarChart({
               {hasWholeTrainRow && hasAnyPerCarriage ? (
                 <span className="inline-flex items-center gap-1">
                   <span
-                    className="h-[5px] w-3 rounded-full"
+                    className="h-2 w-4 rounded-[1px]"
                     style={getPastCapacityStyle(40)}
                   />
                   <span>Whole train</span>
