@@ -1,4 +1,21 @@
 import type { ReactNode } from "react";
+import {
+  getCancelledHatchStyle,
+  getCapacityTone,
+  getLiveCapacityStyle,
+  getPastCapacityStyle,
+  getTypicalCapacityStyle,
+  isCrushLoad,
+} from "@/lib/crowding-color";
+
+export {
+  getCancelledHatchStyle,
+  getCapacityTone,
+  getLiveCapacityStyle,
+  getPastCapacityStyle,
+  getTypicalCapacityStyle,
+  isCrushLoad,
+};
 
 export type TrainSilhouetteCoach = {
   coachNumber: string;
@@ -15,75 +32,6 @@ export type TrainSilhouettePalette =
   | "past"
   | "typical";
 export type TrainSilhouetteSize = "xs" | "sm" | "md";
-
-export function getCapacityTone(pct: number): {
-  barVar: string;
-  pastVar: string;
-  tintVar: string;
-  textVar: string;
-  label: string;
-} {
-  if (pct < 50) {
-    return {
-      barVar: "var(--crowd-quiet)",
-      pastVar: "var(--crowd-past-quiet)",
-      tintVar: "var(--crowd-quiet-tint)",
-      textVar: "var(--crowd-quiet)",
-      label: "Seats free",
-    };
-  }
-  if (pct < 75) {
-    return {
-      barVar: "var(--crowd-moderate)",
-      pastVar: "var(--crowd-past-moderate)",
-      tintVar: "var(--crowd-moderate-tint)",
-      textVar: "var(--crowd-moderate)",
-      label: "Moderate",
-    };
-  }
-  if (pct < 90) {
-    return {
-      barVar: "var(--crowd-busy)",
-      pastVar: "var(--crowd-past-busy)",
-      tintVar: "var(--crowd-busy-tint)",
-      textVar: "var(--crowd-busy)",
-      label: "Busy",
-    };
-  }
-  return {
-    barVar: "var(--crowd-very-busy)",
-    pastVar: "var(--crowd-past-very-busy)",
-    tintVar: "var(--crowd-very-busy-tint)",
-    textVar: "var(--crowd-very-busy)",
-    label: "Very crowded",
-  };
-}
-
-export function getPastCapacityStyle(pct: number) {
-  const tone = getCapacityTone(pct);
-  return {
-    backgroundColor: tone.pastVar,
-    forcedColorAdjust: "none" as const,
-  };
-}
-
-export function getTypicalCapacityStyle(pct: number, stripePx = 2, withBorder = false) {
-  const tone = getCapacityTone(pct);
-  return {
-    backgroundColor: tone.tintVar,
-    backgroundImage: `repeating-linear-gradient(-45deg, ${tone.pastVar} 0 ${stripePx}px, transparent ${stripePx}px ${stripePx * 2.5}px)`,
-    ...(withBorder ? { borderColor: tone.pastVar } : {}),
-    forcedColorAdjust: "none" as const,
-  };
-}
-
-export function getCancelledHatchStyle(stripePx = 1.5) {
-  return {
-    backgroundColor: "var(--signal-crimson-tint)",
-    backgroundImage: `repeating-linear-gradient(-45deg, var(--signal-crimson) 0 ${stripePx}px, transparent ${stripePx}px ${stripePx * 4}px)`,
-    forcedColorAdjust: "none" as const,
-  };
-}
 
 function getBorderColorClass(palette: TrainSilhouettePalette): string {
   return palette === "past" || palette === "typical"
@@ -313,10 +261,7 @@ export function TrainSilhouette({
                 height:
                   clamped === 0 ? "0%" : `${Math.max(minFillPct, clamped)}%`,
                 ...(palette === "capacity"
-                  ? {
-                      backgroundColor: tone.barVar,
-                      forcedColorAdjust: "none" as const,
-                    }
+                  ? getLiveCapacityStyle(clamped)
                   : palette === "past"
                     ? getPastCapacityStyle(clamped)
                     : palette === "typical"
@@ -357,19 +302,31 @@ export function TrainSilhouette({
           </div>
         ) : palette === "capacity" ? (
           <div className="flex h-4 items-center justify-center gap-1.5 pt-0.5 font-mono text-xs leading-none tabular-nums">
-            <span className="font-semibold text-[var(--text-primary)]">
+            <span
+              className={
+                tone.isCrush
+                  ? "font-bold text-[var(--crowd-crush)]"
+                  : "font-semibold text-[var(--text-primary)]"
+              }
+            >
               {pctPrefix ? `${pctPrefix} ` : ""}
               {clamped}%
             </span>
             <span
-              className="font-sans text-[11px] font-medium"
+              className={`font-sans text-[11px] ${tone.isCrush ? "font-semibold" : "font-medium"}`}
               style={{ color: tone.textVar }}
             >
               · {tone.label}
             </span>
           </div>
         ) : palette === "past" || palette === "typical" ? (
-          <div className="flex h-4 items-center justify-center pt-0.5 text-center font-mono text-xs font-semibold leading-none tabular-nums text-[var(--text-muted)]">
+          <div
+            className={`flex h-4 items-center justify-center pt-0.5 text-center font-mono text-xs leading-none tabular-nums ${
+              tone.isCrush
+                ? "font-bold text-[var(--crowd-crush)]"
+                : "font-semibold text-[var(--text-muted)]"
+            }`}
+          >
             {pctPrefix ? `${pctPrefix} ` : palette === "typical" ? "~" : ""}
             {clamped}%
           </div>
@@ -523,10 +480,7 @@ export function TrainSilhouette({
                             ? "0%"
                             : `${Math.max(minFillPct, clamped)}%`,
                         ...(palette === "capacity" && tone
-                          ? {
-                              backgroundColor: tone.barVar,
-                              forcedColorAdjust: "none" as const,
-                            }
+                          ? getLiveCapacityStyle(clamped)
                           : palette === "past"
                             ? getPastCapacityStyle(clamped)
                             : palette === "typical"
@@ -603,16 +557,21 @@ export function TrainSilhouette({
             const clamped = hasReading
               ? Math.max(0, Math.min(100, c.loadingPct!))
               : 0;
-            const numColor =
-              !hasReading || palette === "past" || palette === "typical"
-                ? "text-[var(--text-muted)]"
-                : "text-[var(--text-primary)]";
+            const isCoachCrush =
+              hasReading && palette !== "monochrome" && isCrushLoad(clamped);
+            const numColor = !hasReading
+              ? "text-[var(--text-muted)]"
+              : isCoachCrush
+                ? "text-[var(--crowd-crush)]"
+                : palette === "past" || palette === "typical"
+                  ? "text-[var(--text-muted)]"
+                  : "text-[var(--text-primary)]";
             const fontSize =
               palette === "monochrome" ? "text-[11px]" : "text-xs";
             return (
               <span
                 key={`pct-${c.coachNumber}-${idx}`}
-                className={`text-center font-mono ${fontSize} font-semibold leading-none tabular-nums ${numColor}`}
+                className={`text-center font-mono ${fontSize} ${isCoachCrush ? "font-bold" : "font-semibold"} leading-none tabular-nums ${numColor}`}
               >
                 {hasReading ? `${clamped}%` : "—"}
               </span>

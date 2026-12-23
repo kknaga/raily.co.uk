@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { CROWDING_RAMP_GRADIENT, getCapacityTone } from "@/lib/crowding-color";
 import {
   HourlyCrowdingScrubber,
   type CrowdingTimeBar,
@@ -12,10 +13,7 @@ export interface CarriageMatrixColumn extends CrowdingTimeBar {
 }
 
 function cellColorForPct(pct: number): string {
-  if (pct < 50) return "var(--crowd-quiet)";
-  if (pct < 75) return "var(--crowd-moderate)";
-  if (pct < 90) return "var(--crowd-busy)";
-  return "var(--crowd-very-busy)";
+  return getCapacityTone(pct).barVar;
 }
 
 /**
@@ -155,38 +153,29 @@ export function CarriageMatrixView({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2.5 text-[10px]">
+              <div className="flex items-center gap-2 text-[10px]">
+                <span>0%</span>
+                <span
+                  className="h-2 w-16 rounded-full"
+                  style={{
+                    backgroundImage: CROWDING_RAMP_GRADIENT,
+                    forcedColorAdjust: "none",
+                  }}
+                  aria-hidden="true"
+                />
+                <span>99%</span>
                 <span className="inline-flex items-center gap-1">
                   <span
-                    className="h-2 w-2 rounded-[1px]"
-                    style={{ backgroundColor: "var(--crowd-quiet)" }}
+                    className="h-2 w-2 rounded-[1px] ring-1 ring-inset ring-[var(--train-ink)]/75"
+                    style={{
+                      backgroundColor: "var(--crowd-crush)",
+                      forcedColorAdjust: "none",
+                    }}
                     aria-hidden="true"
                   />
-                  &lt;50%
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="h-2 w-2 rounded-[1px]"
-                    style={{ backgroundColor: "var(--crowd-moderate)" }}
-                    aria-hidden="true"
-                  />
-                  50–74%
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="h-2 w-2 rounded-[1px]"
-                    style={{ backgroundColor: "var(--crowd-busy)" }}
-                    aria-hidden="true"
-                  />
-                  75–89%
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="h-2 w-2 rounded-[1px]"
-                    style={{ backgroundColor: "var(--crowd-very-busy)" }}
-                    aria-hidden="true"
-                  />
-                  90%+
+                  <span className="font-semibold text-[var(--crowd-crush)]">
+                    100%
+                  </span>
                 </span>
               </div>
             </div>

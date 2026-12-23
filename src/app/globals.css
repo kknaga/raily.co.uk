@@ -74,6 +74,10 @@
   --crowd-very-busy-dark: #f08083;
   --crowd-very-busy-tint-light: #faeaea;
   --crowd-very-busy-tint-dark: #311c1f;
+  --crowd-crush-light: #7c1118;
+  --crowd-crush-dark: #e53945;
+  --crowd-crush-tint-light: #f4d6d8;
+  --crowd-crush-tint-dark: #3d181c;
 
   /* 4-band muted solid crowding tokens for completed / observed past trains (AA >= 4:1) */
   --crowd-past-quiet-light: #4e7c63;
@@ -84,6 +88,8 @@
   --crowd-past-busy-dark: #b06c45;
   --crowd-past-very-busy-light: #9e494f;
   --crowd-past-very-busy-dark: #b35c62;
+  --crowd-past-crush-light: #72252b;
+  --crowd-past-crush-dark: #c94750;
 
   /* Solid neutral track tokens for trains with no crowding data (AA >= 3.7:1) */
   --crowd-nodata-bg-light: #e7e3d9;
@@ -138,10 +144,13 @@
   --crowd-busy-tint: var(--crowd-busy-tint-light);
   --crowd-very-busy: var(--crowd-very-busy-light);
   --crowd-very-busy-tint: var(--crowd-very-busy-tint-light);
+  --crowd-crush: var(--crowd-crush-light);
+  --crowd-crush-tint: var(--crowd-crush-tint-light);
   --crowd-past-quiet: var(--crowd-past-quiet-light);
   --crowd-past-moderate: var(--crowd-past-moderate-light);
   --crowd-past-busy: var(--crowd-past-busy-light);
   --crowd-past-very-busy: var(--crowd-past-very-busy-light);
+  --crowd-past-crush: var(--crowd-past-crush-light);
   --crowd-nodata-bg: var(--crowd-nodata-bg-light);
   --crowd-nodata-border: var(--crowd-nodata-border-light);
   --train-ink: var(--train-ink-light);
@@ -183,10 +192,13 @@
     --crowd-busy-tint: var(--crowd-busy-tint-dark);
     --crowd-very-busy: var(--crowd-very-busy-dark);
     --crowd-very-busy-tint: var(--crowd-very-busy-tint-dark);
+    --crowd-crush: var(--crowd-crush-dark);
+    --crowd-crush-tint: var(--crowd-crush-tint-dark);
     --crowd-past-quiet: var(--crowd-past-quiet-dark);
     --crowd-past-moderate: var(--crowd-past-moderate-dark);
     --crowd-past-busy: var(--crowd-past-busy-dark);
     --crowd-past-very-busy: var(--crowd-past-very-busy-dark);
+    --crowd-past-crush: var(--crowd-past-crush-dark);
     --crowd-nodata-bg: var(--crowd-nodata-bg-dark);
     --crowd-nodata-border: var(--crowd-nodata-border-dark);
     --train-ink: var(--train-ink-dark);
@@ -229,10 +241,13 @@
     --crowd-busy-tint: light-dark(var(--crowd-busy-tint-light), var(--crowd-busy-tint-dark));
     --crowd-very-busy: light-dark(var(--crowd-very-busy-light), var(--crowd-very-busy-dark));
     --crowd-very-busy-tint: light-dark(var(--crowd-very-busy-tint-light), var(--crowd-very-busy-tint-dark));
+    --crowd-crush: light-dark(var(--crowd-crush-light), var(--crowd-crush-dark));
+    --crowd-crush-tint: light-dark(var(--crowd-crush-tint-light), var(--crowd-crush-tint-dark));
     --crowd-past-quiet: light-dark(var(--crowd-past-quiet-light), var(--crowd-past-quiet-dark));
     --crowd-past-moderate: light-dark(var(--crowd-past-moderate-light), var(--crowd-past-moderate-dark));
     --crowd-past-busy: light-dark(var(--crowd-past-busy-light), var(--crowd-past-busy-dark));
     --crowd-past-very-busy: light-dark(var(--crowd-past-very-busy-light), var(--crowd-past-very-busy-dark));
+    --crowd-past-crush: light-dark(var(--crowd-past-crush-light), var(--crowd-past-crush-dark));
     --crowd-nodata-bg: light-dark(var(--crowd-nodata-bg-light), var(--crowd-nodata-bg-dark));
     --crowd-nodata-border: light-dark(var(--crowd-nodata-border-light), var(--crowd-nodata-border-dark));
     --train-ink: light-dark(var(--train-ink-light), var(--train-ink-dark));

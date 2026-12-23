@@ -3,10 +3,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { HelpCircle } from "lucide-react";
 import {
+  CROWDING_RAMP_GRADIENT,
   getCancelledHatchStyle,
   getPastCapacityStyle,
   getTypicalCapacityStyle,
-} from "./TrainSilhouette";
+} from "@/lib/crowding-color";
 
 /**
  * Compact help popover explaining live indicators, capacity bands, and train direction.
@@ -141,12 +142,31 @@ export function CrowdingLegendPopover() {
               </span>
             </li>
             <li className="flex items-start gap-2">
-              <span className="mt-0.5 shrink-0 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
-                %
+              <span
+                className="mt-1.5 inline-flex shrink-0 items-center gap-1"
+                aria-hidden="true"
+              >
+                <span
+                  className="h-2 w-7 rounded-full"
+                  style={{
+                    backgroundImage: CROWDING_RAMP_GRADIENT,
+                    forcedColorAdjust: "none",
+                  }}
+                />
+                <span
+                  className="h-2 w-2 rounded-[1px] ring-1 ring-inset ring-[var(--train-ink)]/75"
+                  style={{
+                    backgroundColor: "var(--crowd-crush)",
+                    forcedColorAdjust: "none",
+                  }}
+                />
               </span>
               <span>
-                &lt;50% seats free, 50–74% moderate, 75–89% busy, 90%+ very
-                crowded.
+                0% quiet → 99% squeeze ·{" "}
+                <strong className="font-semibold text-[var(--crowd-crush)]">
+                  100%
+                </strong>{" "}
+                crush load.
               </span>
             </li>
           </ul>

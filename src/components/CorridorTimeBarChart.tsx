@@ -17,9 +17,11 @@ import { addCalendarDays } from "@/lib/rail/operators";
 import {
   getCancelledHatchStyle,
   getCapacityTone,
+  getLiveCapacityStyle,
   getPastCapacityStyle,
   getTypicalCapacityStyle,
-} from "./TrainSilhouette";
+  isCrushLoad,
+} from "@/lib/crowding-color";
 
 export interface CorridorBlockSelection {
   date: string;
@@ -63,10 +65,7 @@ function getBlockVisualStyle(
   source: CorridorTimeBar["carriageDisplay"]["source"],
 ) {
   if (source === "live") {
-    return {
-      backgroundColor: getCapacityTone(pct).barVar,
-      forcedColorAdjust: "none" as const,
-    };
+    return getLiveCapacityStyle(pct);
   }
   if (source === "completed") {
     return getPastCapacityStyle(pct);
@@ -228,6 +227,18 @@ export function CorridorTimeBarChart({
   );
   const hasCancelledRow = useMemo(
     () => bars.some((b) => b.carriageDisplay.kind === "cancelled" || b.allCancelled),
+    [bars],
+  );
+  const hasCrushRow = useMemo(
+    () =>
+      bars.some((b) => {
+        const d = b.carriageDisplay;
+        if (d.kind === "coaches" && d.maxPct != null) return isCrushLoad(d.maxPct);
+        if (d.kind === "whole_train" && d.wholeTrainPct != null) {
+          return isCrushLoad(d.wholeTrainPct);
+        }
+        return false;
+      }),
     [bars],
   );
 
@@ -995,6 +1006,10 @@ export function CorridorTimeBarChart({
                                     }
                                     className={`block h-full rounded-[1.5px] ${
                                       isTypicalDisplay ? "border" : ""
+                                    } ${
+                                      isCrushLoad(coach.loadingPct)
+                                        ? "ring-1 ring-inset ring-[var(--train-ink)]/75"
+                                        : ""
                                     }`}
                                     style={getBlockVisualStyle(
                                       coach.loadingPct,
@@ -1010,6 +1025,10 @@ export function CorridorTimeBarChart({
                               <span
                                 className={`block h-[6px] w-full rounded-full ${
                                   isTypicalDisplay ? "border" : ""
+                                } ${
+                                  isCrushLoad(display.wholeTrainPct)
+                                    ? "ring-1 ring-inset ring-[var(--train-ink)]/75"
+                                    : ""
                                 }`}
                                 style={getBlockVisualStyle(
                                   display.wholeTrainPct,
@@ -1078,9 +1097,11 @@ export function CorridorTimeBarChart({
                         ) : pctVal != null ? (
                           <span
                             className={
-                              isLive
-                                ? "font-semibold text-[var(--text-primary)]"
-                                : "text-[var(--text-muted)]"
+                              isCrushLoad(pctVal)
+                                ? "font-bold text-[var(--crowd-crush)]"
+                                : isLive
+                                  ? "font-semibold text-[var(--text-primary)]"
+                                  : "text-[var(--text-muted)]"
                             }
                           >
                             {display.source === "typical" ? `~${pctVal}%` : `${pctVal}%`}
@@ -1152,6 +1173,20 @@ export function CorridorTimeBarChart({
                     style={getCancelledHatchStyle(1.5)}
                   />
                   <span>Cancelled</span>
+                </span>
+              ) : null}
+              {hasCrushRow ? (
+                <span className="inline-flex items-center gap-1">
+                  <span
+                    className="h-2 w-2.5 rounded-[1px] ring-1 ring-inset ring-[var(--train-ink)]/75"
+                    style={{
+                      backgroundColor: "var(--crowd-crush)",
+                      forcedColorAdjust: "none",
+                    }}
+                  />
+                  <span className="font-semibold text-[var(--crowd-crush)]">
+                    100% Crush
+                  </span>
                 </span>
               ) : null}
             </div>
