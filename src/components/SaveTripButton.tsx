@@ -43,7 +43,7 @@ export function SaveTripButton({
     getServerSavedStateSnapshot,
   );
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLSpanElement>(null);
   const rawId = useId();
   const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
   const tooltipId = `pin-tip-${safeId}`;
@@ -182,11 +182,11 @@ export function SaveTripButton({
           aria-hidden="true"
         />
       </button>
-      <div
+      <span
         ref={popoverRef}
         id={tooltipId}
         role="tooltip"
-        {...({ popover: "hint" } as unknown as HTMLAttributes<HTMLDivElement>)}
+        {...({ popover: "hint" } as unknown as HTMLAttributes<HTMLSpanElement>)}
         style={anchorStyle}
         className="raily-pin-popover"
       >
@@ -205,7 +205,7 @@ export function SaveTripButton({
           </span>{" "}
           {tooltip.targetSuffix}
         </span>
-      </div>
+      </span>
     </span>
   );
 }

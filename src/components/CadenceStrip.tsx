@@ -33,9 +33,9 @@ export function CadenceStrip({
 }) {
   const isToday = selectedDate === todayUk;
   const isFutureDate = selectedDate > todayUk;
-  const nowDate = nowIso ? new Date(nowIso) : undefined;
+  const nowDate = nowIso ? new Date(nowIso) : null;
   const countdown =
-    isToday && nextTrain
+    isToday && nextTrain && nowDate && !Number.isNaN(nowDate.getTime())
       ? formatMinutesUntil(nextTrain.scheduledDeparture, nowDate)
       : null;
 

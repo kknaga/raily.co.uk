@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Source_Serif_4 } from "next/font/google";
 import { GoogleTagManager } from "@next/third-parties/google";
 import { PwaRegister } from "@/components/PwaRegister";
@@ -117,18 +118,22 @@ export default function RootLayout({
         ) : null}
         <script dangerouslySetInnerHTML={{ __html: FOUC_SCRIPT }} />
         {adsenseClient ? (
-          <>
-            <meta name="google-adsense-account" content={adsenseClient} />
-            <script
-              async
-              src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adsenseClient}`}
-              crossOrigin="anonymous"
-            />
-          </>
+          <meta name="google-adsense-account" content={adsenseClient} />
         ) : null}
       </head>
       {gtmId ? <GoogleTagManager gtmId={gtmId} /> : null}
-      <body className="flex min-h-screen flex-col">
+      <body
+        className="flex min-h-screen flex-col"
+        suppressHydrationWarning
+      >
+        {adsenseClient ? (
+          <Script
+            id="raily-adsense"
+            src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adsenseClient}`}
+            crossOrigin="anonymous"
+            strategy="afterInteractive"
+          />
+        ) : null}
         <NavigationProgress />
         <PwaRegister />
         <SiteHeader />

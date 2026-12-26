@@ -19,11 +19,10 @@ export function formatRelativeUpdated(
   iso: string | null | undefined,
   nowMs?: number,
 ): string | null {
-  if (!iso) return null;
+  if (!iso || nowMs == null || !Number.isFinite(nowMs)) return null;
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return null;
-  const ref = nowMs ?? Date.now();
-  const diffSec = Math.max(0, Math.round((ref - ts) / 1000));
+  const diffSec = Math.max(0, Math.round((nowMs - ts) / 1000));
   if (diffSec < 45) return "Updated just now";
   const diffMin = Math.round(diffSec / 60);
   if (diffMin < 60) return `Updated ${diffMin}m ago`;
@@ -42,11 +41,10 @@ function formatMinutesUntilDep(
   depIso: string | null,
   nowMs?: number,
 ): string | null {
-  if (!depIso) return null;
+  if (!depIso || nowMs == null || !Number.isFinite(nowMs)) return null;
   const ts = Date.parse(depIso);
   if (Number.isNaN(ts)) return null;
-  const ref = nowMs ?? Date.now();
-  const diffMin = Math.round((ts - ref) / 60_000);
+  const diffMin = Math.round((ts - nowMs) / 60_000);
   if (diffMin <= 0 || diffMin > 120) return null;
   return `in ${diffMin}m`;
 }
