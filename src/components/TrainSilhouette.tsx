@@ -137,7 +137,9 @@ export function TrainSilhouette({
   const fillBgClass =
     palette === "monochrome"
       ? "bg-[var(--train-fill)] forced-colors:bg-[Highlight]"
-      : "";
+      : palette === "past" || palette === "typical"
+        ? "bg-[var(--train-muted-fill)] forced-colors:bg-[GrayText]"
+        : "";
 
   const defaultTopLabel =
     topLabel ??
@@ -262,11 +264,7 @@ export function TrainSilhouette({
                   clamped === 0 ? "0%" : `${Math.max(minFillPct, clamped)}%`,
                 ...(palette === "capacity"
                   ? getLiveCapacityStyle(clamped)
-                  : palette === "past"
-                    ? getPastCapacityStyle(clamped)
-                    : palette === "typical"
-                      ? getTypicalCapacityStyle(clamped, 2.5)
-                      : {}),
+                  : {}),
               }}
             />
             {palette !== "past" &&
@@ -321,10 +319,8 @@ export function TrainSilhouette({
           </div>
         ) : palette === "past" || palette === "typical" ? (
           <div
-            className={`flex h-4 items-center justify-center pt-0.5 text-center font-mono text-xs leading-none tabular-nums ${
-              tone.isCrush
-                ? "font-bold text-[var(--crowd-crush)]"
-                : "font-semibold text-[var(--text-muted)]"
+            className={`flex h-4 items-center justify-center pt-0.5 text-center font-mono text-xs leading-none tabular-nums text-[var(--text-muted)] ${
+              tone.isCrush ? "font-bold" : "font-semibold"
             }`}
           >
             {pctPrefix ? `${pctPrefix} ` : palette === "typical" ? "~" : ""}
@@ -481,11 +477,7 @@ export function TrainSilhouette({
                             : `${Math.max(minFillPct, clamped)}%`,
                         ...(palette === "capacity" && tone
                           ? getLiveCapacityStyle(clamped)
-                          : palette === "past"
-                            ? getPastCapacityStyle(clamped)
-                            : palette === "typical"
-                              ? getTypicalCapacityStyle(clamped, 2.5)
-                              : {}),
+                          : {}),
                       }}
                     />
                   ) : null}
@@ -561,7 +553,7 @@ export function TrainSilhouette({
               hasReading && palette !== "monochrome" && isCrushLoad(clamped);
             const numColor = !hasReading
               ? "text-[var(--text-muted)]"
-              : isCoachCrush
+              : palette === "capacity" && isCoachCrush
                 ? "text-[var(--crowd-crush)]"
                 : palette === "past" || palette === "typical"
                   ? "text-[var(--text-muted)]"

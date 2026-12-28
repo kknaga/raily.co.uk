@@ -78,7 +78,7 @@ function getBlockVisualStyle(
   if (source === "completed") {
     return getPastCapacityStyle(pct);
   }
-  return getTypicalCapacityStyle(pct, 2, true);
+  return getTypicalCapacityStyle(pct);
 }
 
 export function CorridorTimeBarChart({
@@ -1086,7 +1086,6 @@ export function CorridorTimeBarChart({
                             ? "cancelled"
                             : "no capacity data";
 
-                    const isTypicalDisplay = display.source === "typical";
                     const visualTopPx =
                       row.yPx - row.hitTopPx - VERTICAL_BAR_HEIGHT_PX / 2;
                     const stripStateClass = isSelected
@@ -1183,8 +1182,6 @@ export function CorridorTimeBarChart({
                                       })
                                     }
                                     className={`block h-full rounded-[1.5px] ${
-                                      isTypicalDisplay ? "border" : ""
-                                    } ${
                                       isCrushLoad(coach.loadingPct)
                                         ? "ring-1 ring-inset ring-[var(--train-ink)]/75"
                                         : ""
@@ -1201,8 +1198,6 @@ export function CorridorTimeBarChart({
                             display.wholeTrainPct != null ? (
                             <span
                               className={`block h-full w-full rounded-[1.5px] ${
-                                isTypicalDisplay ? "border" : ""
-                              } ${
                                 isCrushLoad(display.wholeTrainPct)
                                   ? "ring-1 ring-inset ring-[var(--train-ink)]/75"
                                   : ""
@@ -1336,29 +1331,26 @@ export function CorridorTimeBarChart({
                   <span>Live</span>
                 </span>
               ) : null}
-              {hasTypicalRow ? (
-                <span className="inline-flex items-center gap-1">
-                  <span
-                    className="h-2 w-2.5 rounded-[1px] border"
-                    style={getTypicalCapacityStyle(40, 2, true)}
-                  />
-                  <span>Typical</span>
-                </span>
-              ) : null}
-              {hasCompletedRow ? (
+              {hasTypicalRow || hasCompletedRow ? (
                 <span className="inline-flex items-center gap-1">
                   <span
                     className="h-2 w-2.5 rounded-[1px]"
-                    style={getPastCapacityStyle(40)}
+                    style={{
+                      backgroundColor: "var(--train-muted-fill)",
+                      forcedColorAdjust: "none",
+                    }}
                   />
-                  <span>Ran today</span>
+                  <span>Not live (past / est.)</span>
                 </span>
               ) : null}
               {hasWholeTrainRow && hasAnyPerCarriage ? (
                 <span className="inline-flex items-center gap-1">
                   <span
                     className="h-2 w-4 rounded-[1px]"
-                    style={getPastCapacityStyle(40)}
+                    style={{
+                      backgroundColor: "var(--train-muted-fill)",
+                      forcedColorAdjust: "none",
+                    }}
                   />
                   <span>Whole train</span>
                 </span>

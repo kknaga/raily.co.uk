@@ -117,14 +117,14 @@ export function getPastCapacityStyle(pct: number) {
 
 export function getTypicalCapacityStyle(
   pct: number,
-  stripePx = 2,
-  withBorder = false,
+  _stripePx = 2,
+  _withBorder = false,
 ) {
+  void _stripePx;
+  void _withBorder;
   const tone = getCapacityTone(pct);
   return {
-    backgroundColor: tone.tintVar,
-    backgroundImage: `repeating-linear-gradient(-45deg, ${tone.pastVar} 0 ${stripePx}px, transparent ${stripePx}px ${stripePx * 2.5}px)`,
-    ...(withBorder ? { borderColor: tone.pastVar } : {}),
+    backgroundColor: tone.pastVar,
     forcedColorAdjust: "none" as const,
   };
 }

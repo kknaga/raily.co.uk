@@ -487,7 +487,11 @@ export function TripLiveAndHistoryView({
                   aria-hidden="true"
                 />
               ) : null}
-              Live status
+              {liveTrip.status === "live" || liveTrip.status === "running"
+                ? "Live status"
+                : liveTrip.status === "completed"
+                  ? "This run"
+                  : "Status"}
             </button>
           ) : null}
 
@@ -546,6 +550,19 @@ export function TripLiveAndHistoryView({
                       lastCheckedAtMs={lastCheckedAtMs}
                       lastUpdatedAtMs={lastUpdatedAtMs}
                       nowMs={nowMs}
+                      activeLabel={
+                        liveTrip.status === "live"
+                          ? "Live"
+                          : liveTrip.status === "running"
+                            ? "Running"
+                            : null
+                      }
+                      activeTone={
+                        liveTrip.status === "live" ||
+                        liveTrip.status === "running"
+                          ? "live"
+                          : "muted"
+                      }
                       idleLabel={
                         liveTrip.status === "completed"
                           ? "Completed"
@@ -557,7 +574,7 @@ export function TripLiveAndHistoryView({
                     <LiveRefreshButton
                       refreshing={refreshing}
                       onRefresh={refresh}
-                      label="Refresh live train status"
+                      label="Refresh train status"
                     />
                   </div>
                 ) : null}
@@ -581,6 +598,19 @@ export function TripLiveAndHistoryView({
                     lastCheckedAtMs={lastCheckedAtMs}
                     lastUpdatedAtMs={lastUpdatedAtMs}
                     nowMs={nowMs}
+                    activeLabel={
+                      liveTrip.status === "live"
+                        ? "Live"
+                        : liveTrip.status === "running"
+                          ? "Running"
+                          : null
+                    }
+                    activeTone={
+                      liveTrip.status === "live" ||
+                      liveTrip.status === "running"
+                        ? "live"
+                        : "muted"
+                    }
                     idleLabel={
                       liveTrip.status === "completed"
                         ? "Completed"
@@ -592,7 +622,7 @@ export function TripLiveAndHistoryView({
                   <LiveRefreshButton
                     refreshing={refreshing}
                     onRefresh={refresh}
-                    label="Refresh live train status"
+                    label="Refresh train status"
                   />
                 </div>
               ) : null}
@@ -653,7 +683,10 @@ export function TripLiveAndHistoryView({
             );
 
             return (
-              <section aria-label="Live calling points" className="space-y-3">
+              <section
+                aria-label={isActiveRun ? "Live calling points" : "Calling points"}
+                className="space-y-3"
+              >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
                     Calling points ({liveTrip.serviceDate})

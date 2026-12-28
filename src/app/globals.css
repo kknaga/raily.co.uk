@@ -79,17 +79,17 @@
   --crowd-crush-tint-light: #f4d6d8;
   --crowd-crush-tint-dark: #3d181c;
 
-  /* 4-band muted solid crowding tokens for completed / observed past trains (AA >= 4:1) */
-  --crowd-past-quiet-light: #4e7c63;
-  --crowd-past-quiet-dark: #4a8667;
-  --crowd-past-moderate-light: #8c6b36;
-  --crowd-past-moderate-dark: #9e8048;
-  --crowd-past-busy-light: #9c5c39;
-  --crowd-past-busy-dark: #b06c45;
-  --crowd-past-very-busy-light: #9e494f;
-  --crowd-past-very-busy-dark: #b35c62;
-  --crowd-past-crush-light: #72252b;
-  --crowd-past-crush-dark: #c94750;
+  /* 4-band neutral monochrome gray crowding tokens for non-live trains */
+  --crowd-past-quiet-light: #c8cdd4;
+  --crowd-past-quiet-dark: #4b5563;
+  --crowd-past-moderate-light: #939ba6;
+  --crowd-past-moderate-dark: #6b7685;
+  --crowd-past-busy-light: #636d7a;
+  --crowd-past-busy-dark: #939eac;
+  --crowd-past-very-busy-light: #3b434e;
+  --crowd-past-very-busy-dark: #bcc5d0;
+  --crowd-past-crush-light: #1a1f26;
+  --crowd-past-crush-dark: #e2e8f0;
 
   /* Solid neutral track tokens for trains with no crowding data (AA >= 3.7:1) */
   --crowd-nodata-bg-light: #e7e3d9;

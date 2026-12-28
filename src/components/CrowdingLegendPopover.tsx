@@ -5,8 +5,6 @@ import { HelpCircle } from "lucide-react";
 import {
   CROWDING_RAMP_GRADIENT,
   getCancelledHatchStyle,
-  getPastCapacityStyle,
-  getTypicalCapacityStyle,
 } from "@/lib/crowding-color";
 
 /**
@@ -79,35 +77,28 @@ export function CrowdingLegendPopover() {
             </li>
             <li className="flex items-start gap-2">
               <span
-                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px] border"
-                style={getTypicalCapacityStyle(40, 2, true)}
+                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
+                style={{
+                  backgroundColor: "var(--train-muted-fill)",
+                  forcedColorAdjust: "none",
+                }}
                 aria-hidden="true"
               />
               <span>
                 <strong className="font-medium text-[var(--text-primary)]">
-                  Estimate (~%)
+                  Not live
                 </strong>{" "}
-                — hatched bars show estimated crowding from past runs, adjusted
-                by live crowding when the train is running.
+                — solid gray bars show past averages, upcoming estimates (~%),
+                or completed runs.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <span
                 className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
-                style={getPastCapacityStyle(60)}
-                aria-hidden="true"
-              />
-              <span>
-                <strong className="font-medium text-[var(--text-primary)]">
-                  Ran today
-                </strong>{" "}
-                — solid muted bars show the peak reached on completed runs.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span
-                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-[1px]"
-                style={getPastCapacityStyle(40)}
+                style={{
+                  backgroundColor: "var(--train-muted-fill)",
+                  forcedColorAdjust: "none",
+                }}
                 aria-hidden="true"
               />
               <span>

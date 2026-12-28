@@ -660,7 +660,7 @@ export function LiveTripCard({
       <Link
         href={tripHref}
         className="absolute inset-0 z-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
-        aria-label={`View live train ${trip.from.name} to ${trip.to.name} at ${dep.scheduledHm}${dep.showStruckScheduled && dep.actualHm ? `, expected ${dep.actualHm}` : ""}${trip.depPlatform ? `, Platform ${trip.depPlatform}` : ""}`}
+        aria-label={`${trip.status === "live" ? "View live train" : "View train"} ${trip.from.name} to ${trip.to.name} at ${dep.scheduledHm}${dep.showStruckScheduled && dep.actualHm ? `, expected ${dep.actualHm}` : ""}${trip.depPlatform ? `, Platform ${trip.depPlatform}` : ""}`}
       />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">

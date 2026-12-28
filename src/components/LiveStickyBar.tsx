@@ -22,6 +22,8 @@ export function LiveStatusReadout({
   lastUpdatedAtMs,
   nowMs,
   idleLabel,
+  activeLabel = "Live",
+  activeTone = "live",
 }: {
   streaming: boolean;
   connected: boolean;
@@ -32,6 +34,8 @@ export function LiveStatusReadout({
   lastUpdatedAtMs: number | null;
   nowMs: number;
   idleLabel?: string | null;
+  activeLabel?: string | null;
+  activeTone?: "live" | "muted";
 }) {
   const freshness = formatLiveFreshness({
     lastCheckedAtMs,
@@ -40,31 +44,36 @@ export function LiveStatusReadout({
   });
 
   if (streaming && (connected || polling)) {
+    const statusPart = refreshing ? "Refreshing…" : freshness;
+    const showDot = Boolean(activeLabel) && activeTone === "live";
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
-        <span
-          className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--live-ink)]"
-          aria-hidden="true"
-        />
-        <span className="shrink-0 font-medium text-[var(--live-ink)]">Live</span>
-        {refreshing ? (
-          <>
-            <span aria-hidden="true" className="text-[var(--text-muted)]">
-              ·
-            </span>
-            <span className="truncate text-[var(--text-muted)]">
-              Refreshing…
-            </span>
-          </>
-        ) : freshness ? (
-          <>
-            <span aria-hidden="true" className="text-[var(--text-muted)]">
-              ·
-            </span>
-            <span className="truncate text-[var(--text-muted)]">
-              {freshness}
-            </span>
-          </>
+        {showDot ? (
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--live-ink)]"
+            aria-hidden="true"
+          />
+        ) : null}
+        {activeLabel ? (
+          <span
+            className={`shrink-0 font-medium ${
+              activeTone === "live"
+                ? "text-[var(--live-ink)]"
+                : "text-[var(--text-muted)]"
+            }`}
+          >
+            {activeLabel}
+          </span>
+        ) : null}
+        {activeLabel && statusPart ? (
+          <span aria-hidden="true" className="text-[var(--text-muted)]">
+            ·
+          </span>
+        ) : null}
+        {statusPart ? (
+          <span className="truncate text-[var(--text-muted)]">
+            {statusPart}
+          </span>
         ) : null}
       </span>
     );
