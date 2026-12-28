@@ -209,19 +209,27 @@ export function LiveTrainView({
       previewStop.historicalCoaches &&
       previewStop.historicalCoaches.length > 0
     ) {
+      const isLiveProjected =
+        previewStop.historicalEstimateSource === "live_projected";
+      const basisLabel = isLiveProjected ? "Live + past" : "Past avg";
+      const estStatusText = `Est. at ${previewStop.stationName}`;
+      const estRightText = timeLabel
+        ? `${basisLabel} · ${timeLabel}`
+        : basisLabel;
+      const suffix = `${isLiveProjected ? "est. (live + past)" : "past avg"} at ${previewStop.stationName}`;
       return (
         <div className="space-y-2.5">
           <TrainStatusBar
             dotColor="muted"
-            statusText={`At ${previewStop.stationName} · Typical`}
-            rightText={timeLabel}
+            statusText={estStatusText}
+            rightText={estRightText}
           />
           <TrainSilhouette
             coaches={previewStop.historicalCoaches}
             palette="typical"
             size={size}
-            tooltipSuffix={`at ${previewStop.stationName}`}
-            ariaLabel={`Typical carriage crowding at ${previewStop.stationName} across ${previewStop.historicalCoaches.length} carriages`}
+            tooltipSuffix={suffix}
+            ariaLabel={`Estimated carriage crowding at ${previewStop.stationName} (${basisLabel.toLowerCase()}) across ${previewStop.historicalCoaches.length} carriages`}
           />
         </div>
       );
@@ -233,21 +241,32 @@ export function LiveTrainView({
       previewStop.historicalLoadingPct != null
     ) {
       const pct = Math.max(0, Math.min(100, previewStop.historicalLoadingPct));
+      const isLiveProjected =
+        previewStop.historicalEstimateSource === "live_projected";
+      const basisLabel = isLiveProjected ? "Live + past" : "Past avg";
+      const estStatusText = `Est. at ${previewStop.stationName}`;
+      const estRightText = timeLabel
+        ? `${basisLabel} · ${timeLabel}`
+        : basisLabel;
       return (
         <div className="space-y-2.5">
           <TrainStatusBar
             dotColor="muted"
-            statusText={`At ${previewStop.stationName} · Typical`}
-            rightText={timeLabel}
+            statusText={estStatusText}
+            rightText={estRightText}
           />
           <TrainSilhouette
             coaches={[]}
             overallPct={pct}
             carriageCount={trip.carriageCount}
-            topLabel={`Whole train · ~${pct}%`}
+            topLabel={
+              trip.carriageCount
+                ? `Whole train · ${trip.carriageCount} coaches`
+                : "Whole train"
+            }
             palette="typical"
             size={size}
-            ariaLabel={`At ${previewStop.stationName}, typically ${pct}% full`}
+            ariaLabel={`Estimated crowding at ${previewStop.stationName}, about ${pct}% full (${basisLabel.toLowerCase()})`}
           />
         </div>
       );
@@ -358,26 +377,28 @@ export function LiveTrainView({
           : "Running"
         : hideScheduleSummary
           ? hasHistorical
-            ? "Typical crowding"
+            ? "Est. · Past avg"
             : "Scheduled"
           : depTimeText !== "-"
             ? `Scheduled · Departs ${depTimeText}${inMin ? ` (${inMin})` : ""}${
                 trip.depPlatform ? ` · Plat ${trip.depPlatform}` : ""
-              }${hasHistorical ? " · Typical" : ""}`
-            : hasHistorical
-              ? "Scheduled · Typical"
-              : "Scheduled today";
+              }`
+            : "Scheduled today";
     const rightText =
       trip.status === "running"
         ? hasHistorical
           ? coachCount
-            ? `Typical · ${coachCount} coaches`
-            : "Typical"
+            ? `Past avg · ${coachCount} coaches`
+            : "Past avg"
           : (formatRelativeUpdated(trip.currentLocation?.timeIso, nowMs) ??
             (coachCount ? `${coachCount} coaches` : null))
-        : coachCount
-          ? `${coachCount} coaches`
-          : null;
+        : hasHistorical && !hideScheduleSummary
+          ? coachCount
+            ? `Past avg · ${coachCount} coaches`
+            : "Past avg"
+          : coachCount
+            ? `${coachCount} coaches`
+            : null;
 
     if (trip.historicalCoaches && trip.historicalCoaches.length > 0) {
       return (
@@ -392,7 +413,7 @@ export function LiveTrainView({
             coaches={trip.historicalCoaches}
             palette="typical"
             size={size}
-            ariaLabel={`Typical crowding across ${trip.historicalCoaches.length} carriages`}
+            ariaLabel={`Estimated crowding across ${trip.historicalCoaches.length} carriages based on past runs`}
           />
         </div>
       );
@@ -414,7 +435,7 @@ export function LiveTrainView({
             carriageCount={trip.carriageCount}
             palette="typical"
             size={size}
-            ariaLabel={`Whole train typically ${pct}% full`}
+            ariaLabel={`Whole train estimated ${pct}% full based on past runs`}
           />
         </div>
       );

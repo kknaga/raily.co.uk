@@ -85,9 +85,10 @@ export function CrowdingLegendPopover() {
               />
               <span>
                 <strong className="font-medium text-[var(--text-primary)]">
-                  Typical (~%)
+                  Estimate (~%)
                 </strong>{" "}
-                — hatched bars show historical crowding for this day and time.
+                — hatched bars show estimated crowding from past runs, adjusted
+                by live crowding when the train is running.
               </span>
             </li>
             <li className="flex items-start gap-2">

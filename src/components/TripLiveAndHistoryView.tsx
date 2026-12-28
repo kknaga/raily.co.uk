@@ -636,12 +636,36 @@ export function TripLiveAndHistoryView({
               currentStopIdx >= 0 &&
               currentStopIdx < stops.length - 1 &&
               liveTrip.currentLocation?.state === "departed";
+            const hasAnyHistoricalUpcoming = stops.some(
+              (s) =>
+                !s.isCancelled &&
+                !s.isPassed &&
+                s.liveLoadingPct == null &&
+                s.historicalLoadingPct != null,
+            );
+            const hasLiveProjectedUpcoming = stops.some(
+              (s) =>
+                !s.isCancelled &&
+                !s.isPassed &&
+                s.liveLoadingPct == null &&
+                s.historicalLoadingPct != null &&
+                s.historicalEstimateSource === "live_projected",
+            );
 
             return (
               <section aria-label="Live calling points" className="space-y-3">
-                <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
-                  Calling points ({liveTrip.serviceDate})
-                </h2>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-serif text-lg font-semibold text-[var(--text-primary)]">
+                    Calling points ({liveTrip.serviceDate})
+                  </h2>
+                  {hasAnyHistoricalUpcoming ? (
+                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                      {hasLiveProjectedUpcoming
+                        ? "~% est. (live + past)"
+                        : "~% est. (past avg)"}
+                    </span>
+                  ) : null}
+                </div>
                 <ol
                   onPointerLeave={(e) => {
                     if (e.pointerType === "mouse") setHoveredStopSeq(null);
@@ -690,7 +714,19 @@ export function TripLiveAndHistoryView({
                           <button
                             type="button"
                             aria-pressed={isPreviewing}
-                            aria-label={`Preview crowding at ${st.stationName}${schedHm !== "-" ? ` (${schedHm})` : ""}`}
+                            aria-label={`Preview crowding at ${st.stationName}${schedHm !== "-" ? ` (${schedHm})` : ""}${
+                              st.liveLoadingPct == null &&
+                              !st.isCancelled &&
+                              !st.isPassed &&
+                              st.historicalLoadingPct != null
+                                ? `, estimated ~${st.historicalLoadingPct}%${
+                                    st.historicalEstimateSource ===
+                                    "live_projected"
+                                      ? " from live crowding and past runs"
+                                      : " from past runs"
+                                  }`
+                                : ""
+                            }`}
                             onClick={() =>
                               setSelectedStopSeq((prev) =>
                                 prev === st.stopSeq || (st.isCurrent && !isCompleted)
@@ -821,8 +857,28 @@ export function TripLiveAndHistoryView({
                             ) : !st.isCancelled &&
                               !st.isPassed &&
                               st.historicalLoadingPct != null ? (
-                              <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-[var(--text-muted)]">
-                                {st.historicalLoadingPct}%
+                              <span
+                                className="shrink-0 font-mono text-[11px] font-normal tabular-nums text-[var(--text-muted)]/85"
+                                title={
+                                  st.historicalEstimateSource ===
+                                  "live_projected"
+                                    ? `Estimated ~${st.historicalLoadingPct}% from live crowding and past runs${
+                                        st.historicalBaselinePct != null &&
+                                        st.historicalBaselinePct !==
+                                          st.historicalLoadingPct
+                                          ? ` (past avg ${st.historicalBaselinePct}%)`
+                                          : ""
+                                      }`
+                                    : `Estimated ~${st.historicalLoadingPct}% based on past runs`
+                                }
+                                aria-label={
+                                  st.historicalEstimateSource ===
+                                  "live_projected"
+                                    ? `Estimated ${st.historicalLoadingPct}% from live crowding and past runs`
+                                    : `Estimated ${st.historicalLoadingPct}% based on past runs`
+                                }
+                              >
+                                ~{st.historicalLoadingPct}%
                               </span>
                             ) : null}
                           </div>

@@ -921,3 +921,81 @@ test("selectCorridorBlockWindow selects adaptive span lengths and preserves gap-
     false,
   );
 });
+
+test("computeLiveSnapshotHash changes when stop historicalEstimateSource or historicalCoaches change", () => {
+  const baseStop = {
+    stopSeq: 1,
+    tiploc: "STHALL",
+    crs: "STL",
+    stationName: "Southall",
+    scheduledTime: "2026-12-18T08:23:00.000Z",
+    actualTime: null,
+    platform: "2",
+    delayMin: null,
+    isCancelled: false,
+    isPassed: false,
+    isCurrent: false,
+    isOrigin: true,
+    isDest: true,
+    inUserSegment: true,
+    liveLoadingPct: null,
+    historicalLoadingPct: 45,
+    historicalEstimateSource: "historical" as const,
+    historicalCoaches: [
+      { coachNumber: "1", loadingPct: 40 },
+      { coachNumber: "2", loadingPct: 50 },
+    ],
+  };
+
+  const base: Omit<LiveTripSnapshot, "versionHash"> = {
+    tripKey: "t:STL:LST:08:23:U1",
+    uid: "U1",
+    rid: "R1",
+    serviceDate: "2026-12-18",
+    depTimeHm: "08:23",
+    from: { code: "STL", name: "Southall", crs: "STL" },
+    to: { code: "LST", name: "London Liverpool Street", crs: "LST" },
+    tocCode: "XR",
+    operatorShortName: "Elizabeth line",
+    trainClass: "Class 345",
+    trainOriginName: "Heathrow Terminal 4",
+    trainDestName: "Abbey Wood",
+    scheduledDeparture: "2026-12-18T08:23:00.000Z",
+    actualDeparture: null,
+    scheduledArrival: "2026-12-18T08:52:00.000Z",
+    actualArrival: null,
+    depPlatform: "2",
+    depDelayMin: 0,
+    status: "live",
+    isCancelled: false,
+    isPartCancelled: false,
+    cancelReason: null,
+    carriageCount: 2,
+    currentLocation: null,
+    liveUpdatedAt: "2026-12-18T08:18:10.000Z",
+    liveCoaches: [{ coachNumber: "1", loadingPct: 90 }],
+    liveWholeTrainPct: null,
+    stops: [baseStop],
+  };
+
+  const hBase = computeLiveSnapshotHash(base);
+  const hSourceChanged = computeLiveSnapshotHash({
+    ...base,
+    stops: [{ ...baseStop, historicalEstimateSource: "live_projected" }],
+  });
+  const hCoachChanged = computeLiveSnapshotHash({
+    ...base,
+    stops: [
+      {
+        ...baseStop,
+        historicalCoaches: [
+          { coachNumber: "1", loadingPct: 45 },
+          { coachNumber: "2", loadingPct: 50 },
+        ],
+      },
+    ],
+  });
+
+  assert.notEqual(hBase, hSourceChanged);
+  assert.notEqual(hBase, hCoachChanged);
+});

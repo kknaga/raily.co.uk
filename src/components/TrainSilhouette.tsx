@@ -447,7 +447,7 @@ export function TrainSilhouette({
             const titleText = !hasReading
               ? `Coach ${c.coachNumber}: no reading${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
               : (palette === "capacity" || palette === "past" || palette === "typical") && tone
-                ? `Coach ${c.coachNumber}: ${clamped}% (${tone.label})${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
+                ? `Coach ${c.coachNumber}: ${palette === "typical" ? "~" : ""}${clamped}% (${tone.label})${tooltipSuffix ? ` ${tooltipSuffix}` : ""}`
                 : `Coach ${c.coachNumber}: ${c.loadingPct}%${
                     isTypical
                       ? " usual"

@@ -28,6 +28,8 @@ export interface HistoricalCrowdingEstimate {
   coaches: LiveCoachReading[];
   wholeTrainPct: number | null;
   summaryPct: number | null;
+  sampleCount?: number;
+  isDirectionFallback?: boolean;
 }
 
 export interface HistoricalRollupRow {
@@ -493,13 +495,23 @@ export function computeBlendedHistoricalEstimate(
   const accept = (hit: ScopedEstimate | null): HistoricalCrowdingEstimate | null => {
     if (!hit) return null;
     if (hit.estimate.coaches.length > 0) {
-      if (!wholeFallback) return hit.estimate;
+      if (!wholeFallback) {
+        return {
+          ...hit.estimate,
+          sampleCount: hit.samples,
+          isDirectionFallback: false,
+        };
+      }
       const coachCountCompatible =
         target.preferredCoachCount == null ||
         target.preferredCoachCount <= 0 ||
         hit.estimate.coaches.length === target.preferredCoachCount;
       if (coachCountCompatible) {
-        return projectCoachProfileOntoWholeTrain(wholeFallback, hit);
+        return {
+          ...projectCoachProfileOntoWholeTrain(wholeFallback, hit),
+          sampleCount: Math.max(wholeFallback.samples, hit.samples),
+          isDirectionFallback: false,
+        };
       }
       return null;
     }
@@ -589,14 +601,25 @@ export function computeBlendedHistoricalEstimate(
   // Do not allow mixed/opposite-direction Scope 7 to override or donate to a
   // direction-safe Scope 1–6 whole-train estimate.
   if (wholeFallback) {
-    return (wholeFallback as ScopedEstimate).estimate;
+    const wf = wholeFallback as ScopedEstimate;
+    return {
+      ...wf.estimate,
+      sampleCount: wf.samples,
+      isDirectionFallback: false,
+    };
   }
 
   // 7. Last-resort fallback: station + operator + effectiveDow + exact slot30m
   const lastResort = tryScope(
     (r) => baseMatch(r, ctx.effectiveDow) && isExactSlot(r),
   );
-  if (lastResort) return lastResort.estimate;
+  if (lastResort) {
+    return {
+      ...lastResort.estimate,
+      sampleCount: lastResort.samples,
+      isDirectionFallback: true,
+    };
+  }
 
   return null;
 }

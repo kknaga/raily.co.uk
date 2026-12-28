@@ -445,4 +445,64 @@ test("computeBlendedHistoricalEstimate does not borrow opposite-direction Scope 
 
   assert.equal(est?.wholeTrainPct, 68);
   assert.deepEqual(est?.coaches, []);
+  assert.equal(est?.sampleCount, 6);
+  assert.equal(est?.isDirectionFallback, false);
+});
+
+test("computeBlendedHistoricalEstimate reports sampleCount and isDirectionFallback across Scopes 1-6 vs Scope 7", () => {
+  const target = makeTarget({
+    routeId: 10,
+    corridorRouteIds: [11],
+  });
+  const ctx = getHistoricalDemandContext(target.serviceDate, target.slot30m);
+
+  // Scope 1 (exact route_id) -> isDirectionFallback: false
+  const scope1 = computeBlendedHistoricalEstimate(
+    target,
+    ctx,
+    [makeRollup({ route_id: 10, sample_count: 12, sum_pct: 12 * 50 })],
+    [makeRollup({ route_id: 10, sample_count: 20, sum_pct: 20 * 40 })],
+    null,
+  );
+  assert.equal(scope1?.isDirectionFallback, false);
+  assert.equal(scope1?.sampleCount, 32);
+
+  // Scope 2 (corridor route) -> isDirectionFallback: false
+  const scope2 = computeBlendedHistoricalEstimate(
+    target,
+    ctx,
+    [],
+    [makeRollup({ route_id: 11, sample_count: 7, sum_pct: 7 * 58 })],
+    null,
+  );
+  assert.equal(scope2?.isDirectionFallback, false);
+  assert.equal(scope2?.sampleCount, 7);
+
+  // Scope 6 (UID profile) -> isDirectionFallback: false
+  const uidRow: HistoricalUidRow = {
+    uid: "W12345",
+    tiploc: "STHALL",
+    dow_group: "weekday",
+    toc_code: "XR",
+    coach_count: 0,
+    sample_count: 9,
+    avg_pct: 61,
+    coach_labels: null,
+    coach_avg_pct: null,
+  };
+  const scope6 = computeBlendedHistoricalEstimate(target, ctx, [], [], uidRow);
+  assert.equal(scope6?.isDirectionFallback, false);
+  assert.equal(scope6?.sampleCount, 9);
+
+  // Scope 7 (unmatched route_id, station+operator+dow+slot fallback) -> isDirectionFallback: true
+  const scope7 = computeBlendedHistoricalEstimate(
+    target,
+    ctx,
+    [],
+    [makeRollup({ route_id: 99, sample_count: 14, sum_pct: 14 * 25 })],
+    null,
+  );
+  assert.equal(scope7?.wholeTrainPct, 25);
+  assert.equal(scope7?.isDirectionFallback, true);
+  assert.equal(scope7?.sampleCount, 14);
 });

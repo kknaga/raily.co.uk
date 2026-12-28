@@ -17,6 +17,11 @@ import {
 } from "@/lib/rail/stations";
 import { savedTripKey } from "@/lib/saved-rail";
 import {
+  applyLiveCrowdingProjectionToStops,
+  findLiveAnchorOnStops,
+  type StopHistoricalInput,
+} from "../live-crowding-projection";
+import {
   getCorridorDayPeakSummary,
   type CorridorDayPeakSummary,
 } from "./corridor-peak-summary";
@@ -67,6 +72,8 @@ export interface LiveTripStop {
   liveCoaches?: LiveCoachReading[];
   historicalLoadingPct?: number | null;
   historicalCoaches?: LiveCoachReading[];
+  historicalEstimateSource?: "historical" | "live_projected";
+  historicalBaselinePct?: number | null;
 }
 
 export interface LiveTripSnapshot {
@@ -215,6 +222,8 @@ export function computeLiveSnapshotHash(
       cur: s.isCurrent,
       load: s.liveLoadingPct,
       hist: s.historicalLoadingPct ?? null,
+      histSrc: s.historicalEstimateSource ?? null,
+      histCoaches: s.historicalCoaches?.map((c) => c.loadingPct) ?? null,
     })),
   };
   return crypto
@@ -1268,9 +1277,24 @@ export async function getLiveTripByRidOrUid(
     rawStops[0]?.tiploc ??
     (runRow.origin_tiploc ? String(runRow.origin_tiploc) : null);
 
+  const anchorForHist = snapshot.stops
+    ? findLiveAnchorOnStops(
+        snapshot.stops,
+        snapshot.status,
+        snapshot.liveCoaches,
+        snapshot.liveWholeTrainPct,
+      )
+    : null;
+  const anchorStopIdx = anchorForHist?.stopIndex ?? -1;
+
   if (snapshot.stops) {
-    for (const st of snapshot.stops) {
-      if (st.isCancelled || st.liveLoadingPct != null || (st.liveCoaches && st.liveCoaches.length > 0)) {
+    for (let idx = 0; idx < snapshot.stops.length; idx++) {
+      const st = snapshot.stops[idx];
+      if (st.isCancelled) continue;
+      const hasLive =
+        st.liveLoadingPct != null ||
+        (st.liveCoaches && st.liveCoaches.length > 0);
+      if (hasLive && idx !== anchorStopIdx) {
         continue;
       }
       histTargets.push({
@@ -1309,15 +1333,23 @@ export async function getLiveTripByRidOrUid(
   if (histTargets.length === 0) return snapshot;
 
   const histMap = await resolveHistoricalCrowdingBatch(histTargets);
-  const enrichedStops = snapshot.stops?.map((st) => {
-    const est = histMap.get(`stop:${st.stopSeq}`);
-    if (!est) return st;
-    return {
-      ...st,
-      historicalLoadingPct: est.summaryPct,
-      historicalCoaches: est.coaches,
-    };
-  });
+  const histByStopSeq = new Map<number, StopHistoricalInput>();
+  if (snapshot.stops) {
+    for (const st of snapshot.stops) {
+      const est = histMap.get(`stop:${st.stopSeq}`);
+      if (est) {
+        histByStopSeq.set(st.stopSeq, est);
+      }
+    }
+  }
+  const enrichedStops = snapshot.stops
+    ? applyLiveCrowdingProjectionToStops(snapshot.stops, {
+        histByStopSeq,
+        tripStatus: snapshot.status,
+        tripLiveCoaches: snapshot.liveCoaches,
+        tripLiveWholeTrainPct: snapshot.liveWholeTrainPct,
+      })
+    : undefined;
 
   const boardEst = needBoardHist ? histMap.get(boardStopKey) : undefined;
   const enriched: Omit<LiveTripSnapshot, "versionHash"> = {
