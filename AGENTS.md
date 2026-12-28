@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Knowledge Library (Optional)
+
+Past research, metrics baselines, audits, and dead ends live in `context/` — **optional on-demand**, do not read upfront. Query via `kb search "<topic>" --site raily`, `kb negative --site raily`, or open [context/INDEX.md](context/INDEX.md). Cross-site studies live in `~/kkops/context/` (`kknaga`).
