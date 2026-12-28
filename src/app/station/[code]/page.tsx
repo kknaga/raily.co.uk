@@ -21,7 +21,12 @@ import { getStationProfile } from "@/lib/queries/profiles";
 import { parseDateParam } from "@/lib/rail/cadence";
 import { getTodayUkDateStr } from "@/lib/rail/operators";
 import { resolveStationByCode } from "@/lib/rail/stations";
-import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
+import {
+  absoluteUrl,
+  buildSocialMetadata,
+  formatStationSeoTitle,
+  serializeJsonLd,
+} from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +71,7 @@ export async function generateMetadata({
   if (!profile) return { title: "Station Not Found" };
 
   const codeLabel = profile.station.crs ?? profile.station.tiploc;
-  const title = `${profile.station.name} (${codeLabel}) Station Crowding & Departures`;
+  const title = formatStationSeoTitle(profile.station.name, codeLabel);
   const description = `${profile.station.name} station busyness by time of day, day of week, and season, plus upcoming departures.`;
   const canonical = `/station/${codeLabel}`;
   const shouldNoindex =

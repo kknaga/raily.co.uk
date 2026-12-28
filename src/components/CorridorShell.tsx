@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { CrowdingLegendPopover } from "./CrowdingLegendPopover";
+import { trackEvent } from "@/lib/analytics";
 import { markCorridorReturnHandoff } from "@/lib/corridor-view-state";
 import type { TimeWindow } from "@/lib/queries/leaderboards";
 import { buildPathWithParams, replaceUrlParams } from "@/lib/url-state";
@@ -248,6 +249,10 @@ export function CorridorShell({
                   };
                 }
                 setLocalTab("live");
+                trackEvent("corridor_tab_switch", {
+                  tab: "live",
+                  corridor: corridorSlug,
+                });
                 replaceUrlParams({
                   tab: null,
                   window: null,
@@ -270,6 +275,12 @@ export function CorridorShell({
           ) : (
             <Link
               href={`/crowding/${corridorSlug}/history`}
+              onClick={() =>
+                trackEvent("corridor_tab_switch", {
+                  tab: "history",
+                  corridor: corridorSlug,
+                })
+              }
               className={tabClass(false)}
             >
               Route history
@@ -297,6 +308,10 @@ export function CorridorShell({
                 }
                 setLocalTab("reliability");
                 setReliabilityMounted(true);
+                trackEvent("corridor_tab_switch", {
+                  tab: "reliability",
+                  corridor: corridorSlug,
+                });
                 replaceUrlParams({
                   tab: "reliability",
                   at: null,

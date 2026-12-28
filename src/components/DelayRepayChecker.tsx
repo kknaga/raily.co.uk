@@ -2,7 +2,9 @@
 
 import {
   createContext,
+  startTransition,
   useContext,
+  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -14,6 +16,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, ArrowRight, Calendar, Check, Copy } from "lucide-react";
+import { trackEvent } from "@/lib/analytics";
 import { formatTimeHm } from "@/lib/format";
 import type { JourneyLookupResult, JourneyServiceRow } from "@/lib/queries/journey";
 import {
@@ -268,6 +271,12 @@ export function DelayRepayResults({
               href={r.claimUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                trackEvent("delay_repay_claim_click", {
+                  toc: r.tocCode,
+                  tier: r.delayRepayTier ?? "none",
+                })
+              }
               className="inline-flex min-h-8 items-center rounded-[2px] bg-[var(--train-ink)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bg-page)] hover:opacity-85"
             >
               Claim →
@@ -280,7 +289,9 @@ export function DelayRepayResults({
   ];
 
   function selectTab(next: "claimable" | "all") {
-    setTab(next);
+    startTransition(() => {
+      setTab(next);
+    });
     replaceUrlParams({ view: next });
     onViewChange?.(next);
   }
@@ -362,6 +373,13 @@ export function DelayRepayChecker({
   const fromRef = useRef<HTMLInputElement>(null);
   const toRef = useRef<HTMLInputElement>(null);
   const fareRef = useRef<HTMLInputElement>(null);
+  const fareUrlTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (fareUrlTimerRef.current) clearTimeout(fareUrlTimerRef.current);
+    };
+  }, []);
 
   const isLookupActive = Boolean(lookup || hasActiveLookup);
   const routeUrlSig = `${initialFrom?.code ?? ""}|${initialTo?.code ?? ""}|${initialDate}`;
@@ -411,10 +429,12 @@ export function DelayRepayChecker({
     const n = Number.parseFloat(fareStr);
     return Number.isFinite(n) && n > 0 ? n : null;
   }, [fareStr]);
+  const deferredFare = useDeferredValue(parsedFare);
+  const deferredTicketType = useDeferredValue(ticketType);
 
   const estimateValue = useMemo(
-    () => ({ parsedFare, ticketType }),
-    [parsedFare, ticketType],
+    () => ({ parsedFare: deferredFare, ticketType: deferredTicketType }),
+    [deferredFare, deferredTicketType],
   );
 
   function handleSwap() {
@@ -469,6 +489,11 @@ export function DelayRepayChecker({
       if (fareStr.trim()) sp.set("fare", fareStr.trim());
       if (ticketType !== "single") sp.set("ticket", ticketType);
       const href = `/delay-repay?${sp.toString()}`;
+      trackEvent("delay_repay_check", {
+        from: fromParam,
+        to: toParam,
+        has_fare: Boolean(fareStr.trim()),
+      });
       startNavigationProgress(href);
       router.push(href, { scroll: false });
     } finally {
@@ -605,7 +630,12 @@ export function DelayRepayChecker({
                     const next = e.target.value;
                     setFareStr(next);
                     if (isLookupActive) {
-                      replaceUrlParams({ fare: next.trim() || null });
+                      if (fareUrlTimerRef.current) {
+                        clearTimeout(fareUrlTimerRef.current);
+                      }
+                      fareUrlTimerRef.current = setTimeout(() => {
+                        replaceUrlParams({ fare: next.trim() || null });
+                      }, 250);
                     }
                   }}
                   placeholder="e.g. 24.50"

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { MetricCard } from "@/components/MetricCard";
@@ -25,8 +25,16 @@ import {
 } from "@/lib/queries/profiles";
 import { formatUkDateShort } from "@/lib/rail/cadence";
 import { buildRouteEditorial } from "@/lib/rail/editorial";
-import { buildCorridorSlug } from "@/lib/saved-rail";
-import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
+import {
+  buildCorridorSlug,
+} from "@/lib/saved-rail";
+import { resolveCorridorFromSlug } from "@/lib/queries/crowding";
+import {
+  absoluteUrl,
+  buildRouteRedirectTarget,
+  buildSocialMetadata,
+  serializeJsonLd,
+} from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -36,19 +44,15 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const profile = await getRouteProfile(slug, "30d");
-  if (!profile) {
+  const header = await getRouteHeaderBySlug(slug);
+  if (!header) {
     return { title: "Route Not Found" };
   }
 
-  const title = `${profile.route.originName} to ${profile.route.destName} Trains: Timetable, Delays & Reliability`;
-  const cadenceNote =
-    profile.cadence.totalTrips > 0
-      ? ` ${profile.cadence.cadenceLabel} (${profile.cadence.totalTrips} departures today).`
-      : "";
-  const description = `Punctuality (${profile.summary.ppmPct}% PPM, ${profile.summary.onTime3mPct}% within 3m), average delay (${profile.summary.avgDelayMin}m), cancellation rate (${profile.summary.cancelRatePct}%), Delay Repay eligibility, and live timetable from ${profile.route.originName} to ${profile.route.destName}.${cadenceNote}`;
+  const title = `${header.originName} to ${header.destName} Trains: Timetable, Delays & Reliability`;
+  const description = `Punctuality, average delay, cancellation rate, Delay Repay eligibility, and live timetable from ${header.originName} to ${header.destName}.`;
 
-  const canonical = `/route/${profile.route.slug}`;
+  const canonical = `/route/${header.slug}`;
 
   return {
     title,
@@ -319,13 +323,36 @@ export default async function RouteProfilePage({
     await Promise.all([params, searchParams]);
   const window = parseTimeWindow(rawWindow);
   const header = await getRouteHeaderBySlug(slug);
-  if (!header) notFound();
+  if (!header) {
+    const fallback = resolveCorridorFromSlug(slug);
+    if (fallback) {
+      const fallbackSlug = buildCorridorSlug(
+        fallback.from.name,
+        fallback.to.name,
+      );
+      permanentRedirect(
+        buildRouteRedirectTarget(fallbackSlug, {
+          window: rawWindow,
+          date: rawDate,
+        }),
+      );
+    }
+    notFound();
+  }
 
   const originCode = header.originCrs ?? header.originTiploc;
   const destCode = header.destCrs ?? header.destTiploc;
   const corridorSlug = !header.isCircular
     ? buildCorridorSlug(header.originName, header.destName)
     : null;
+  if (corridorSlug) {
+    permanentRedirect(
+      buildRouteRedirectTarget(corridorSlug, {
+        window: rawWindow,
+        date: rawDate,
+      }),
+    );
+  }
 
   const jsonLd = {
     "@context": "https://schema.org",

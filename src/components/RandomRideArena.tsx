@@ -709,13 +709,12 @@ export function RandomRideArena({
                     </>
                   )}
 
-                  {winner.routeSlug ? (
+                  {winner.changes === 0 && winner.originName !== winner.destName ? (
                     <Link
-                      href={`/route/${encodeURIComponent(winner.routeSlug)}`}
+                      href={`/crowding/${buildCorridorSlug(winner.originName, winner.destName)}?tab=reliability`}
                       className="inline-flex min-h-11 items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                     >
-                      <span>Route Stats</span>
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Route Reliability</span>
                     </Link>
                   ) : null}
 

@@ -13,6 +13,8 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, Pin, Plus, Star, X } from "lucide-react";
+import { trackEvent } from "@/lib/analytics";
+import type { HomeLivePreviewTrain } from "@/lib/queries/crowding";
 import type {
   CorridorLiveTripsResult,
   LiveTripSnapshot,
@@ -48,10 +50,12 @@ import {
   type VisitedRailEntry,
 } from "@/lib/saved-rail";
 import { getTripAnchorId } from "@/lib/live-trip-display";
+import { TrainSilhouette } from "./CarriageStrip";
 import { resolveFirstStationMatch } from "./HomeFinderHero";
 import { LiveStickyBar, useTripListScrollAnchor } from "./LiveStickyBar";
 import { LiveTripCard } from "./LiveTrainView";
 import { startNavigationProgress } from "./NavigationProgress";
+import { OperatorLogo } from "./OperatorLogo";
 import { TripListSkeleton } from "./PageSkeletons";
 import { PinButton } from "./PinButton";
 import { RailyLogo } from "./RailyLogo";
@@ -68,12 +72,20 @@ const QUICK_CORRIDORS = [
     label: "London Bridge → London Charing Cross",
   },
   {
-    slug: "london-paddington-to-london-liverpool-street",
-    label: "London Paddington → London Liverpool Street",
+    slug: "london-paddington-to-reading",
+    label: "London Paddington → Reading",
   },
   {
     slug: "east-croydon-to-london-bridge",
     label: "East Croydon → London Bridge",
+  },
+  {
+    slug: "london-euston-to-manchester-piccadilly",
+    label: "London Euston → Manchester Piccadilly",
+  },
+  {
+    slug: "london-waterloo-to-clapham-junction",
+    label: "London Waterloo → Clapham Junction",
   },
 ];
 
@@ -207,6 +219,7 @@ export function CommuterHomeDashboard({
   initialSelectedCorridorReversed = false,
   initialNowMs,
   initialCityId = ALL_UK_CITY_ID,
+  initialPreviewTrains = [],
 }: {
   initialSpecs: SavedTripSpec[];
   initialTrips: LiveTripSnapshot[];
@@ -217,6 +230,7 @@ export function CommuterHomeDashboard({
   initialSelectedCorridorReversed?: boolean;
   initialNowMs?: number;
   initialCityId?: string;
+  initialPreviewTrains?: HomeLivePreviewTrain[];
 }) {
   const router = useRouter();
   const activeCityId = useSyncExternalStore(
@@ -226,7 +240,6 @@ export function CommuterHomeDashboard({
   );
   const activeCity = getSiteCityById(activeCityId);
   const emptyHeadingId = useId();
-  const howItWorksHeadingId = useId();
   const addRoutePanelId = useId();
   const fromInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
@@ -1104,6 +1117,7 @@ export function CommuterHomeDashboard({
 
     setFromError(null);
     setSearching(true);
+    trackEvent("search_submit", { has_destination: Boolean(rawTo), source: "home" });
     const resetTimer = window.setTimeout(() => setSearching(false), 6000);
     try {
       const rFrom =
@@ -1620,27 +1634,171 @@ export function CommuterHomeDashboard({
         </section>
       ) : (
         <section
-          aria-labelledby={emptyHeadingId}
-          className="space-y-6 border-t border-[var(--border-subtle)] pt-6"
+          aria-labelledby={
+            initialPreviewTrains.length > 0 ? emptyHeadingId : undefined
+          }
+          className="space-y-8 border-t border-[var(--border-subtle)] pt-6"
         >
-          <div className="space-y-4 rounded-[3px] border border-dashed border-[var(--border-control)] bg-[var(--bg-surface)]/75 p-5 sm:p-6">
-            <div className="space-y-1.5">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                Your commute board
-              </p>
-              <h2
-                id={emptyHeadingId}
-                className="font-serif text-lg font-semibold text-[var(--text-primary)] sm:text-xl"
-              >
-                Your frequent routes will appear here
-              </h2>
-              <p className="max-w-2xl text-sm leading-relaxed text-[var(--text-muted)]">
-                As you start checking trains, the routes you use most show up
-                here automatically with upcoming departures and live carriage
-                crowding — or add a route right away.
-              </p>
-            </div>
+          {initialPreviewTrains.length > 0 ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="space-y-0.5">
+                  <h2
+                    id={emptyHeadingId}
+                    className="font-serif text-base font-semibold text-[var(--text-primary)] sm:text-lg"
+                  >
+                    Live carriage crowding right now
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Live carriage sensors on trains running now · tap any train or search your route above.
+                  </p>
+                </div>
+                <Link
+                  href="/crowding"
+                  className="shrink-0 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] hover:underline"
+                >
+                  All operators →
+                </Link>
+              </div>
 
+              <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                {initialPreviewTrains.map((t) => (
+                  <Link
+                    key={t.rid}
+                    href={`/train/${encodeURIComponent(t.rid)}`}
+                    onClick={() =>
+                      trackEvent("home_preview_click", {
+                        corridor: t.corridorSlug,
+                        toc: t.tocCode,
+                      })
+                    }
+                    className="block space-y-2.5 py-4 transition-opacity hover:opacity-85"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <OperatorLogo tocCode={t.tocCode} size="xs" />
+                        <span className="truncate font-medium text-[var(--text-primary)]">
+                          {t.originName} → {t.destName}
+                        </span>
+                        {t.depTimeHm !== "-" ? (
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                            {t.depTimeHm}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 font-mono font-semibold tabular-nums text-[var(--text-primary)]">
+                        {t.liveLoadingPct}%
+                      </span>
+                    </div>
+
+                    <TrainSilhouette
+                      coaches={t.coaches}
+                      overallPct={t.liveLoadingPct}
+                      carriageCount={t.coachCount}
+                      size="sm"
+                    />
+
+                    {(t.weighedAtName || t.quietestCoach) ? (
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+                        {t.weighedAtName ? (
+                          <span className="inline-flex items-center gap-1 font-medium text-[var(--live-ink)]">
+                            <span
+                              className="h-1.5 w-1.5 rounded-full bg-[var(--live-ink)]"
+                              aria-hidden="true"
+                            />
+                            Live · {t.weighedAtName}
+                          </span>
+                        ) : null}
+                        {t.quietestCoach ? (
+                          <span>
+                            {t.weighedAtName ? "· " : ""}
+                            Quietest: Coach {t.quietestCoach.coachNumber} ({t.quietestCoach.loadingPct}%)
+                          </span>
+                        ) : null}
+                      </p>
+                    ) : null}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {recentStationsEmptyState.length > 0 ? (
+            <div className="space-y-2">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                Recent stations
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {recentStationsEmptyState.map(({ item }) => {
+                  if (item.kind !== "station") return null;
+                  return (
+                    <Link
+                      key={savedItemKey(item)}
+                      href={`/station/${encodeURIComponent(item.code)}`}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                    >
+                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                        {item.code}
+                      </span>
+                      <span>{item.name}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              {activeCity ? `${activeCity.label} corridors` : "Popular live corridors"}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {activeCity?.quickCorridors?.length
+                ? activeCity.quickCorridors.map((c) => (
+                    <Link
+                      key={c.slug}
+                      href={`/crowding/${c.slug}`}
+                      onClick={() =>
+                        trackEvent("home_corridor_click", {
+                          corridor: c.slug,
+                        })
+                      }
+                      className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                    >
+                      {c.label}
+                    </Link>
+                  ))
+                : activeCity
+                  ? activeCity.primaryStations.map((st) => (
+                      <Link
+                        key={st.code}
+                        href={`/station/${encodeURIComponent(st.code)}`}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                      >
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                          {st.code}
+                        </span>
+                        <span>{st.name}</span>
+                      </Link>
+                    ))
+                  : QUICK_CORRIDORS.map((c) => (
+                      <Link
+                        key={c.slug}
+                        href={`/crowding/${c.slug}`}
+                        onClick={() =>
+                          trackEvent("home_corridor_click", {
+                            corridor: c.slug,
+                          })
+                        }
+                        className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
+                      >
+                        {c.label}
+                      </Link>
+                    ))}
+            </div>
+          </div>
+
+          <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
             {!showAddRoute ? (
               <div className="flex flex-wrap items-center gap-3">
                 <button
@@ -1649,13 +1807,13 @@ export function CommuterHomeDashboard({
                   aria-expanded={showAddRoute}
                   aria-controls={addRoutePanelId}
                   onClick={handleOpenAddRoute}
-                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-3.5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
+                  className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] underline underline-offset-4 transition-opacity hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
                 >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Add a route</span>
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Pin a regular route to your homepage</span>
                 </button>
                 <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Saved on this device · no account
+                  Saved in this browser · no account
                 </span>
               </div>
             ) : (
@@ -1668,7 +1826,7 @@ export function CommuterHomeDashboard({
                   }
                 }}
                 noValidate
-                className="space-y-3 border-t border-[var(--border-subtle)] pt-4"
+                className="space-y-3"
               >
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)] sm:items-end">
                   <StationCombobox
@@ -1782,131 +1940,6 @@ export function CommuterHomeDashboard({
                 </div>
               </form>
             )}
-          </div>
-
-          <div aria-labelledby={howItWorksHeadingId} className="space-y-3">
-            <h2
-              id={howItWorksHeadingId}
-              className="font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
-            >
-              How it works
-            </h2>
-            <ol className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <li className="space-y-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-                <p
-                  aria-hidden="true"
-                  className="font-mono text-[11px] font-semibold text-[var(--text-muted)]"
-                >
-                  01
-                </p>
-                <h3 className="font-sans text-sm font-semibold tracking-normal text-[var(--text-primary)]">
-                  Search any UK journey
-                </h3>
-                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                  Enter two stations to check upcoming trains on your route, or
-                  just a departure station to open its live board.
-                </p>
-              </li>
-              <li className="space-y-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-                <p
-                  aria-hidden="true"
-                  className="font-mono text-[11px] font-semibold text-[var(--text-muted)]"
-                >
-                  02
-                </p>
-                <h3 className="font-sans text-sm font-semibold tracking-normal text-[var(--text-primary)]">
-                  Read live &amp; typical crowding
-                </h3>
-                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                  <strong className="font-medium text-[var(--live-ink)]">
-                    Green
-                  </strong>{" "}
-                  shows live carriage sensors and real-time train position;
-                  muted gray shows typical crowding for that day and time.
-                </p>
-              </li>
-              <li className="space-y-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-                <p
-                  aria-hidden="true"
-                  className="font-mono text-[11px] font-semibold text-[var(--text-muted)]"
-                >
-                  03
-                </p>
-                <h3 className="font-sans text-sm font-semibold tracking-normal text-[var(--text-primary)]">
-                  Your board builds itself
-                </h3>
-                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                  Routes you check regularly appear here automatically, along
-                  with any route you save or exact service you pin — stored only
-                  in this browser.
-                </p>
-              </li>
-            </ol>
-          </div>
-
-          {recentStationsEmptyState.length > 0 ? (
-            <div className="space-y-2">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                Recent stations
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {recentStationsEmptyState.map(({ item }) => {
-                  if (item.kind !== "station") return null;
-                  return (
-                    <Link
-                      key={savedItemKey(item)}
-                      href={`/station/${encodeURIComponent(item.code)}`}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
-                    >
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                        {item.code}
-                      </span>
-                      <span>{item.name}</span>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          <div className="space-y-2">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-              {activeCity ? `${activeCity.label} quick links` : "Popular live corridors"}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {activeCity?.quickCorridors?.length
-                ? activeCity.quickCorridors.map((c) => (
-                    <Link
-                      key={c.slug}
-                      href={`/crowding/${c.slug}`}
-                      className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
-                    >
-                      {c.label}
-                    </Link>
-                  ))
-                : activeCity
-                  ? activeCity.primaryStations.map((st) => (
-                      <Link
-                        key={st.code}
-                        href={`/station/${encodeURIComponent(st.code)}`}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
-                      >
-                        <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                          {st.code}
-                        </span>
-                        <span>{st.name}</span>
-                      </Link>
-                    ))
-                  : QUICK_CORRIDORS.map((c) => (
-                      <Link
-                        key={c.slug}
-                        href={`/crowding/${c.slug}`}
-                        className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)]"
-                      >
-                        {c.label}
-                      </Link>
-                    ))}
-            </div>
           </div>
         </section>
       )}

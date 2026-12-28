@@ -2591,19 +2591,21 @@ async function getCorridorCanonicalStops(
       const cutoff7d = addCalendarDays(getTodayUkDateStr(), -7);
 
       const repRes = await db.execute(sql`
-        SELECT s1.rid
-        FROM service_stops s1
-        INNER JOIN service_stops s2
-          ON s2.rid = s1.rid
-          AND s2.stop_seq > s1.stop_seq
-          AND s2.service_date = s1.service_date
-        INNER JOIN service_runs sr ON sr.rid = s1.rid
-        WHERE sr.route_id IN (${routeIdSql})
+        SELECT sr.rid
+        FROM service_runs sr
+        INNER JOIN service_stops s1
+          ON s1.rid = sr.rid
           AND s1.tiploc IN (${fromTplSql})
-          AND s2.tiploc IN (${toTplSql})
           AND s1.service_date >= ${cutoff7d}
+        INNER JOIN service_stops s2
+          ON s2.rid = sr.rid
+          AND s2.stop_seq > s1.stop_seq
+          AND s2.tiploc IN (${toTplSql})
+          AND s2.service_date >= ${cutoff7d}
+        WHERE sr.route_id IN (${routeIdSql})
+          AND sr.service_date >= ${cutoff7d}
           AND NOT sr.is_cancelled
-        ORDER BY COALESCE(sr.carriage_count, 0) DESC, s1.service_date DESC
+        ORDER BY COALESCE(sr.carriage_count, 0) DESC, sr.service_date DESC
         LIMIT 1
       `);
       const repRid = (repRes.rows[0] as { rid?: string } | undefined)?.rid;
@@ -2798,7 +2800,19 @@ export async function getCorridorCrowdingHistory({
             )
           : null;
 
-      const [availMonthsRes, slotRes, monthRes, stationRollupRes] =
+      // Per-trip aggregate averages on this corridor (filtered by dowGroup & timeBand)
+      const tripDowGroup =
+        dow === "weekend" || dow === "5" || dow === "6"
+          ? dow === "5"
+            ? "sat"
+            : dow === "6"
+              ? "sun"
+              : "sat"
+          : "weekday";
+      const excludedTocs = sqlExcludedTocs();
+      const cutoff14d = addCalendarDays(getTodayUkDateStr(), -14);
+
+      const [availMonthsRes, slotRes, monthRes, stationRollupRes, tripsRes] =
         await Promise.all([
           db.execute(sql`
             SELECT DISTINCT year_month
@@ -2928,6 +2942,49 @@ export async function getCorridorCrowdingHistory({
                       ${timeWhereSql}
                   `)
             : Promise.resolve({ rows: [] }),
+          db.execute(sql`
+            WITH corridor_uids AS (
+              SELECT DISTINCT ON (sr.uid)
+                sr.uid,
+                sr.rid AS latest_rid,
+                sr.toc_code
+              FROM service_runs sr
+              WHERE sr.route_id IN (${routeIdSql})
+                AND sr.service_date >= ${cutoff14d}
+                AND sr.toc_code NOT IN (${excludedTocs})
+                AND NOT sr.is_cancelled
+              ORDER BY sr.uid, sr.service_date DESC
+            ),
+            matched_uids AS (
+              SELECT
+                cu.uid,
+                cu.latest_rid,
+                cu.toc_code,
+                p.avg_pct,
+                p.p90_pct,
+                p.sample_count
+              FROM corridor_uids cu
+              INNER JOIN crowding_uid_profiles p
+                ON p.uid = cu.uid
+                AND p.tiploc IN (${fromTiplocSql})
+                AND p.dow_group = ${dow === "all" ? "weekday" : tripDowGroup}
+              WHERE p.avg_pct IS NOT NULL
+                AND p.sample_count >= 2
+            )
+            SELECT
+              mu.uid,
+              mu.latest_rid,
+              mu.toc_code,
+              COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_ts,
+              mu.avg_pct,
+              mu.p90_pct,
+              mu.sample_count
+            FROM matched_uids mu
+            INNER JOIN service_stops s1
+              ON s1.rid = mu.latest_rid
+              AND s1.tiploc IN (${fromTiplocSql})
+            ORDER BY dep_ts ASC NULLS LAST
+          `),
         ]);
 
       const availableMonths = (
@@ -3218,58 +3275,6 @@ export async function getCorridorCrowdingHistory({
       }
     : null;
 
-  // Per-trip aggregate averages on this corridor (filtered by dowGroup & timeBand)
-  const tripDowGroup =
-    dow === "weekend" || dow === "5" || dow === "6"
-      ? dow === "5"
-        ? "sat"
-        : dow === "6"
-          ? "sun"
-          : "sat"
-      : "weekday";
-  const toTiplocSql = sql.join(
-    Array.from(toTiplocSet).map((t) => sql`${t}`),
-    sql`, `,
-  );
-  const excludedTocs = sqlExcludedTocs();
-  const tripsRes = await db.execute(sql`
-    WITH corridor_uids AS (
-      SELECT DISTINCT ON (sr.uid)
-        sr.uid,
-        sr.rid AS latest_rid,
-        sr.toc_code,
-        COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_ts
-      FROM service_stops s1
-      INNER JOIN service_stops s2
-        ON s2.rid = s1.rid
-        AND s2.stop_seq > s1.stop_seq
-        AND s2.service_date = s1.service_date
-      INNER JOIN service_runs sr ON sr.rid = s1.rid
-      WHERE s1.tiploc IN (${fromTiplocSql})
-        AND s2.tiploc IN (${toTiplocSql})
-        AND s1.service_date >= ${addCalendarDays(getTodayUkDateStr(), -21)}
-        AND sr.toc_code NOT IN (${excludedTocs})
-        AND NOT sr.is_cancelled
-      ORDER BY sr.uid, s1.service_date DESC
-    )
-    SELECT
-      cu.uid,
-      cu.latest_rid,
-      cu.toc_code,
-      cu.dep_ts,
-      p.avg_pct,
-      p.p90_pct,
-      p.sample_count
-    FROM corridor_uids cu
-    INNER JOIN crowding_uid_profiles p
-      ON p.uid = cu.uid
-      AND p.tiploc IN (${fromTiplocSql})
-      AND p.dow_group = ${dow === "all" ? "weekday" : tripDowGroup}
-    WHERE p.avg_pct IS NOT NULL
-      AND p.sample_count >= 2
-    ORDER BY cu.dep_ts ASC NULLS LAST
-  `);
-
   const tripSeen = new Set<string>();
   const trips: CorridorTripAggregateRow[] = [];
   for (const r of tripsRes.rows as Array<Record<string, unknown>>) {
@@ -3317,7 +3322,7 @@ export async function getCorridorCrowdingHistory({
     destStation,
   };
     },
-    { ttlSec: 300, swrSec: 600 },
+    { ttlSec: 1800, swrSec: 3600 },
   );
 }
 
@@ -3757,6 +3762,230 @@ export async function getCrowdingHubData(cityId?: string | null): Promise<{
       const operatorStats = mapHubOperatorSnapshotRows(snapRows);
 
       return { activePerCarriageTrains, operatorStats };
+    },
+    { ttlSec: 30, swrSec: 120 },
+  );
+}
+
+export interface HomeLivePreviewTrain {
+  rid: string;
+  tocCode: string;
+  operatorShortName: string;
+  originName: string;
+  destName: string;
+  corridorSlug: string;
+  depTimeHm: string;
+  liveLoadingPct: number;
+  coachCount: number;
+  coaches: CoachCrowdingPoint[];
+  weighedAtName: string | null;
+  quietestCoach: { coachNumber: string; loadingPct: number } | null;
+}
+
+export function selectDiversePreviewTrains(
+  candidates: ReadonlyArray<Omit<HomeLivePreviewTrain, "quietestCoach">>,
+  limit = 4,
+): HomeLivePreviewTrain[] {
+  if (candidates.length === 0 || limit <= 0) return [];
+
+  const withQuietest = (
+    c: Omit<HomeLivePreviewTrain, "quietestCoach">,
+  ): HomeLivePreviewTrain => {
+    let quietestCoach: { coachNumber: string; loadingPct: number } | null = null;
+    if (c.coaches.length >= 2) {
+      let min = c.coaches[0];
+      let max = c.coaches[0];
+      for (const coach of c.coaches) {
+        if (coach.loadingPct < min.loadingPct) min = coach;
+        if (coach.loadingPct > max.loadingPct) max = coach;
+      }
+      if (max.loadingPct - min.loadingPct >= 8) {
+        quietestCoach = {
+          coachNumber: min.coachNumber,
+          loadingPct: min.loadingPct,
+        };
+      }
+    }
+    return { ...c, quietestCoach };
+  };
+
+  const hasMultiCoach = (c: Omit<HomeLivePreviewTrain, "quietestCoach">) =>
+    c.coaches.length >= 3;
+
+  const sorted = [...candidates].sort((a, b) => {
+    const aMulti = hasMultiCoach(a) ? 1 : 0;
+    const bMulti = hasMultiCoach(b) ? 1 : 0;
+    if (aMulti !== bMulti) return bMulti - aMulti;
+    return b.coaches.length - a.coaches.length;
+  });
+
+  const picked: HomeLivePreviewTrain[] = [];
+  const pickedRids = new Set<string>();
+  const usedCorridors = new Set<string>();
+  const usedTocs = new Set<string>();
+
+  // Pass 1: unique operator + unique corridor
+  for (const c of sorted) {
+    if (picked.length >= limit) break;
+    const corridorKey = `${c.originName}->${c.destName}`;
+    if (usedCorridors.has(corridorKey) || usedTocs.has(c.tocCode)) continue;
+    picked.push(withQuietest(c));
+    pickedRids.add(c.rid);
+    usedCorridors.add(corridorKey);
+    usedTocs.add(c.tocCode);
+  }
+
+  // Pass 2: unique corridor (allow repeat operator)
+  for (const c of sorted) {
+    if (picked.length >= limit) break;
+    if (pickedRids.has(c.rid)) continue;
+    const corridorKey = `${c.originName}->${c.destName}`;
+    if (usedCorridors.has(corridorKey)) continue;
+    picked.push(withQuietest(c));
+    pickedRids.add(c.rid);
+    usedCorridors.add(corridorKey);
+  }
+
+  // Pass 3: fill remaining if pool is tiny
+  for (const c of sorted) {
+    if (picked.length >= limit) break;
+    if (pickedRids.has(c.rid)) continue;
+    picked.push(withQuietest(c));
+    pickedRids.add(c.rid);
+  }
+
+  return picked;
+}
+
+function formatPreviewDepHm(val: unknown): string {
+  if (!val) return "-";
+  const d = val instanceof Date ? val : new Date(String(val));
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleTimeString("en-GB", {
+    timeZone: "Europe/London",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+export async function getHomeLivePreviewTrains(
+  cityId?: string | null,
+  limit = 4,
+): Promise<HomeLivePreviewTrain[]> {
+  const normalizedCityId = parseSiteCityId(cityId);
+  const safeLimit = Math.max(1, Math.min(8, Math.floor(limit)));
+  const activeCity = getSiteCityById(normalizedCityId);
+
+  return cachedQuery(
+    `home:live-preview:v1:${normalizedCityId}:${safeLimit}`,
+    async () => {
+      const excludedTocs = sqlExcludedTocs();
+      const mapRow = (
+        r: Record<string, unknown>,
+      ): Omit<HomeLivePreviewTrain, "quietestCoach"> => {
+        const toc = String(r.toc_code);
+        const coachesRaw = Array.isArray(r.live_loading_coaches)
+          ? (r.live_loading_coaches as Array<{
+              coachNumber: string;
+              loadingPct: number;
+            }>)
+          : [];
+        const originName = resolveStation(String(r.origin_tiploc)).name;
+        const destName = resolveStation(String(r.dest_tiploc)).name;
+        return {
+          rid: String(r.rid),
+          tocCode: toc,
+          operatorShortName: resolveOperator(toc).shortName,
+          originName,
+          destName,
+          corridorSlug: buildCorridorSlug(originName, destName),
+          depTimeHm: formatPreviewDepHm(
+            r.actual_departure ?? r.scheduled_departure,
+          ),
+          liveLoadingPct: Math.max(
+            0,
+            Math.min(100, Math.round(Number(r.live_loading_pct ?? 0))),
+          ),
+          coachCount: coachesRaw.length || Number(r.carriage_count ?? 0),
+          coaches: coachesRaw.map((c) => ({
+            coachNumber: String(c.coachNumber),
+            loadingPct: Math.max(0, Math.min(100, Math.round(Number(c.loadingPct)))),
+          })),
+          weighedAtName: r.live_loading_tiploc
+            ? resolveStation(String(r.live_loading_tiploc)).name
+            : null,
+        };
+      };
+
+      const fetchCandidates = async (
+        tiplocs: string[] | null,
+        requirePerCarriage: boolean,
+      ): Promise<Array<Omit<HomeLivePreviewTrain, "quietestCoach">>> => {
+        const cityFilterSql =
+          tiplocs && tiplocs.length > 0
+            ? (() => {
+                const arr = sql`ARRAY[${sql.join(
+                  tiplocs.map((t) => sql`${t}`),
+                  sql`, `,
+                )}]::text[]`;
+                return sql`AND (
+                  sr.origin_tiploc = ANY(${arr})
+                  OR sr.dest_tiploc = ANY(${arr})
+                  OR EXISTS (
+                    SELECT 1
+                    FROM service_stops ss
+                    WHERE ss.rid = sr.rid
+                      AND ss.is_cancelled = false
+                      AND ss.tiploc = ANY(${arr})
+                  )
+                )`;
+              })()
+            : sql``;
+        const loadFilterSql = requirePerCarriage
+          ? sql`AND sr.live_loading_coaches IS NOT NULL`
+          : sql`AND sr.live_loading_pct IS NOT NULL`;
+
+        const res = await db.execute(sql`
+          SELECT
+            sr.rid,
+            sr.toc_code,
+            sr.origin_tiploc,
+            sr.dest_tiploc,
+            sr.scheduled_departure,
+            sr.actual_departure,
+            sr.live_loading_pct,
+            sr.live_loading_coaches,
+            sr.live_loading_tiploc,
+            sr.carriage_count
+          FROM service_runs sr
+          WHERE sr.status = 'running'
+            AND sr.is_cancelled = false
+            AND sr.live_loading_updated_at >= NOW() - INTERVAL '30 minutes'
+            AND sr.toc_code NOT IN (${excludedTocs})
+            ${loadFilterSql}
+            ${cityFilterSql}
+          ORDER BY sr.live_loading_updated_at DESC
+          LIMIT 32
+        `);
+        return (res.rows as Array<Record<string, unknown>>).map(mapRow);
+      };
+
+      const cityTiplocs = activeCity ? getCityTiplocs(activeCity) : [];
+      if (activeCity && cityTiplocs.length > 0) {
+        const cityRows = await fetchCandidates(cityTiplocs, true);
+        if (cityRows.length > 0) {
+          return selectDiversePreviewTrains(cityRows, safeLimit);
+        }
+      }
+
+      const nationalCoachRows = await fetchCandidates(null, true);
+      if (nationalCoachRows.length > 0) {
+        return selectDiversePreviewTrains(nationalCoachRows, safeLimit);
+      }
+
+      const nationalTrainRows = await fetchCandidates(null, false);
+      return selectDiversePreviewTrains(nationalTrainRows, safeLimit);
     },
     { ttlSec: 30, swrSec: 120 },
   );

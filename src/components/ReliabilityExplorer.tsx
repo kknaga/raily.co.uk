@@ -12,6 +12,7 @@ import type {
   StationFrequencyRow,
 } from "@/lib/queries/leaderboards";
 import { replaceUrlParams } from "@/lib/url-state";
+import { buildCorridorSlug } from "@/lib/saved-rail";
 import { FormationBadge, StatusBadge } from "./Badges";
 import { StationQuickJumpForm } from "./HomeFinderHero";
 import {
@@ -321,7 +322,11 @@ export function ReliabilityExplorer({
         <div>
           {r.routeSlug ? (
             <Link
-              href={`/route/${r.routeSlug}`}
+              href={
+                r.originName && r.destName && r.originName !== r.destName
+                  ? `/crowding/${buildCorridorSlug(r.originName, r.destName)}?tab=reliability`
+                  : `/route/${r.routeSlug}`
+              }
               className="font-medium text-[var(--text-primary)] hover:underline"
             >
               {r.originName} → {r.destName}

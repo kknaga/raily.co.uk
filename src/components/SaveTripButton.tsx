@@ -10,6 +10,7 @@ import {
   type HTMLAttributes,
 } from "react";
 import { Pin } from "lucide-react";
+import { trackEvent } from "@/lib/analytics";
 import { ensurePinPopoverSupport } from "@/lib/pin-popover-support";
 import {
   formatPinServiceTooltip,
@@ -166,7 +167,8 @@ export function SaveTripButton({
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          toggleSavedTrip({ ...trip, tripKey });
+          const nextPinned = toggleSavedTrip({ ...trip, tripKey });
+          trackEvent("trip_pin", { toc: trip.tocCode, pinned: nextPinned });
         }}
         className={`raily-pin-trigger inline-flex shrink-0 cursor-pointer items-center justify-center rounded-[3px] border-0 bg-transparent transition-[color,opacity] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] forced-colors:opacity-100 ${
           compact ? "h-8 w-8 sm:h-7 sm:w-7" : "h-9 w-9 sm:h-8 sm:w-8"

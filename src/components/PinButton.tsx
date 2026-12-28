@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { Star } from "lucide-react";
+import { trackEvent } from "@/lib/analytics";
 import {
   getClientSavedStateSnapshot,
   getServerSavedStateSnapshot,
@@ -61,6 +62,7 @@ export function PinButton({
       title={saved ? `Saved ${kindWord}` : `Save ${kindWord} to home`}
       onClick={() => {
         const nextSaved = toggleSavedRailItem(item);
+        trackEvent("route_save", { kind: item.kind, saved: nextSaved });
         onToggle?.(nextSaved);
       }}
       className={`inline-flex cursor-pointer items-center justify-center rounded-[3px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${sizeClass} ${

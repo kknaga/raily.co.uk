@@ -23,6 +23,7 @@ import {
   resolveOperator,
 } from "@/lib/rail/operators";
 import { resolveReason } from "@/lib/rail/reasons";
+import { buildCorridorSlug } from "@/lib/saved-rail";
 import {
   displayStationName,
   isClosedStationCrs,
@@ -2453,7 +2454,10 @@ export async function getPopularQuickLinks(): Promise<
           );
           links.push({
             label: `${originName} to ${destName}`,
-            href: `/route/${r.slug}`,
+            href:
+              originName !== destName
+                ? `/crowding/${buildCorridorSlug(originName, destName)}`
+                : `/route/${r.slug}`,
           });
         }
         for (const s of topStations.rows as Array<Record<string, unknown>>) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { trackEvent } from "@/lib/analytics";
 import type {
   CorridorHistoryResult,
   SegmentStopCrowding,
@@ -99,6 +100,12 @@ export function CorridorCrowdingHistory({
       setDow(nextDow);
       setTimeBand(nextTimeBand);
       setYear(nextYear);
+      trackEvent("crowding_filter_change", {
+        corridor: `${data.from.code}:${data.to.code}`,
+        dow: nextDow,
+        time_band: nextTimeBand,
+        month: nextYear,
+      });
       replaceUrlParams({
         dow: nextDow !== "all" ? nextDow : null,
         timeBand: nextTimeBand !== "all" ? nextTimeBand : null,
@@ -422,6 +429,10 @@ export function CorridorCrowdingHistory({
                   type="button"
                   onClick={() => {
                     setView(opt.id);
+                    trackEvent("crowding_filter_change", {
+                      corridor: `${data.from.code}:${data.to.code}`,
+                      view: opt.id,
+                    });
                     replaceUrlParams({ view: opt.id !== "day" ? opt.id : null });
                   }}
                   aria-pressed={active}

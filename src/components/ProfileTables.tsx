@@ -8,6 +8,7 @@ import type {
   TrainProfileData,
 } from "@/lib/queries/profiles";
 import { formatDuration, formatTimeHm, trainClassToSlug } from "@/lib/format";
+import { buildCorridorSlug } from "@/lib/saved-rail";
 import { DelayRepayBadge, StatusBadge } from "./Badges";
 import { OperatorLogo } from "./OperatorLogo";
 import { SaveTripButton } from "./SaveTripButton";
@@ -370,7 +371,11 @@ export function StationCallsTable({ calls }: { calls: StationCall[] }) {
         <div>
           {c.routeSlug ? (
             <Link
-              href={`/route/${c.routeSlug}`}
+              href={
+                c.originName && c.destName && c.originName !== c.destName
+                  ? `/crowding/${buildCorridorSlug(c.originName, c.destName)}`
+                  : `/route/${c.routeSlug}`
+              }
               className="font-medium text-[var(--text-primary)] hover:underline"
             >
               {c.originName} → {c.destName}
@@ -496,7 +501,11 @@ export function TrainClassRunsTable({ runs }: { runs: ClassRun[] }) {
         <div>
           {r.routeSlug ? (
             <Link
-              href={`/route/${r.routeSlug}`}
+              href={
+                r.originName && r.destName && r.originName !== r.destName
+                  ? `/crowding/${buildCorridorSlug(r.originName, r.destName)}`
+                  : `/route/${r.routeSlug}`
+              }
               className="font-medium text-[var(--text-primary)] hover:underline"
             >
               {r.originName} → {r.destName}

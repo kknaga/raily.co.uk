@@ -380,8 +380,19 @@ export function RandomRideBodySkeleton() {
       aria-hidden="true"
       inert
     >
-      <div className="raily-skeleton-block h-12 w-full" />
-      <div className="raily-skeleton-block h-64 w-full" />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="raily-skeleton-block h-11 w-44" />
+        <div className="raily-skeleton-block h-11 w-32" />
+      </div>
+      <div className="overflow-hidden rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="raily-skeleton-bar h-11 w-full rounded-none" />
+        <div className="border-t border-[var(--border-subtle)] px-4 py-3 sm:px-6">
+          <div className="raily-skeleton-block mx-auto h-11 w-56 max-w-full" />
+        </div>
+        <div className="min-h-[420px] p-4 sm:p-6">
+          <div className="raily-skeleton-block h-[360px] w-full" />
+        </div>
+      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { CommuterHomeDashboard } from "@/components/CommuterHomeDashboard";
 import { HomeReturningSkeleton } from "@/components/PageSkeletons";
+import { getHomeLivePreviewTrains, type HomeLivePreviewTrain } from "@/lib/queries/crowding";
 import {
   computeBatchHash,
   getCorridorLiveOnlyTrips,
@@ -241,6 +242,14 @@ export default async function HomePage() {
   };
 
   const hasSavedState = initialSpecs.length > 0 || Boolean(initialCorridorSpec);
+  let initialPreviewTrains: HomeLivePreviewTrain[] = [];
+  if (!hasSavedState) {
+    try {
+      initialPreviewTrains = await getHomeLivePreviewTrains(initialCityId, 4);
+    } catch {
+      initialPreviewTrains = [];
+    }
+  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-12 pt-4 sm:px-6 sm:pt-8">
@@ -279,6 +288,7 @@ export default async function HomePage() {
           initialSelectedCorridorReversed={initialSelectedCorridorReversed}
           initialNowMs={serverNowMs}
           initialCityId={initialCityId}
+          initialPreviewTrains={initialPreviewTrains}
         />
       )}
     </div>

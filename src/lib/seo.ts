@@ -10,6 +10,28 @@ export function serializeJsonLd(data: unknown): string {
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
+export function buildRouteRedirectTarget(
+  corridorSlug: string,
+  opts?: { window?: string; date?: string },
+): string {
+  const base = `/crowding/${corridorSlug}`;
+  const sp = new URLSearchParams();
+  const win = opts?.window?.trim();
+  const date = opts?.date?.trim();
+  if (win || date) {
+    sp.set("tab", "reliability");
+    if (win) sp.set("window", win);
+    if (date) sp.set("date", date);
+    return `${base}?${sp.toString()}`;
+  }
+  return base;
+}
+
+export function formatStationSeoTitle(name: string, codeLabel: string): string {
+  const stationLabel = /\bstation\b/i.test(name) ? name : `${name} Railway Station`;
+  return `${stationLabel} (${codeLabel}) Crowding & Departures`;
+}
+
 export function buildSocialMetadata({
   title,
   description,

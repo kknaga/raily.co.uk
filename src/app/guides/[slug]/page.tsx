@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { TrackedLink } from "@/components/TrackedLink";
 import { getGuideBySlug, RAIL_GUIDES } from "@/lib/rail/guides";
 import { absoluteUrl, buildSocialMetadata, serializeJsonLd } from "@/lib/seo";
 
@@ -119,6 +120,26 @@ export default async function GuideDetailPage({
         </p>
       </header>
 
+      {guide.relatedLinks[0] ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-5 text-sm">
+          <span className="text-[var(--text-muted)]">
+            {guide.relatedLinks[0].description}
+          </span>
+          <TrackedLink
+            href={guide.relatedLinks[0].href}
+            eventName="guide_cta_click"
+            eventParams={{
+              guide: guide.slug,
+              target: guide.relatedLinks[0].href,
+              placement: "top",
+            }}
+            className="shrink-0 font-medium text-[var(--text-primary)] underline underline-offset-4 transition-opacity hover:opacity-75"
+          >
+            {guide.relatedLinks[0].label} →
+          </TrackedLink>
+        </div>
+      ) : null}
+
       <div className="space-y-7">
         {guide.sections.map((section) => (
           <section key={section.heading} className="space-y-3">
@@ -151,9 +172,15 @@ export default async function GuideDetailPage({
           </h2>
           <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
             {guide.relatedLinks.map((link) => (
-              <Link
+              <TrackedLink
                 key={link.href}
                 href={link.href}
+                eventName="guide_cta_click"
+                eventParams={{
+                  guide: guide.slug,
+                  target: link.href,
+                  placement: "bottom",
+                }}
                 className="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm transition-opacity hover:opacity-75"
               >
                 <span className="font-medium text-[var(--text-primary)] underline underline-offset-4">
@@ -162,7 +189,7 @@ export default async function GuideDetailPage({
                 <span className="text-xs text-[var(--text-muted)]">
                   {link.description}
                 </span>
-              </Link>
+              </TrackedLink>
             ))}
           </div>
         </section>

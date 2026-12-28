@@ -12,6 +12,7 @@ import {
   mapHubOperatorSnapshotRows,
   pickPreferredStationProfileSource,
   resolveCorridorFromSlug,
+  selectDiversePreviewTrains,
   type RollupSlotRow,
 } from "./crowding";
 
@@ -325,4 +326,59 @@ test("pickPreferredStationProfileSource falls back from low-peak tfl_baseline to
     }),
     "darwin_stops",
   );
+});
+
+test("selectDiversePreviewTrains deduplicates corridors, diversifies operators, and flags quietest coach when spread >= 8", () => {
+  const base = (
+    rid: string,
+    tocCode: string,
+    originName: string,
+    destName: string,
+    coachLoads: number[],
+  ) => ({
+    rid,
+    tocCode,
+    operatorShortName: tocCode,
+    originName,
+    destName,
+    corridorSlug: buildCorridorSlug(originName, destName),
+    depTimeHm: "08:15",
+    liveLoadingPct: Math.round(
+      coachLoads.reduce((a, b) => a + b, 0) / Math.max(1, coachLoads.length),
+    ),
+    coachCount: coachLoads.length,
+    coaches: coachLoads.map((loadingPct, i) => ({
+      coachNumber: String(i + 1),
+      loadingPct,
+    })),
+    weighedAtName: originName,
+  });
+
+  const picked = selectDiversePreviewTrains(
+    [
+      base("1", "XR", "Abbey Wood", "Reading", [72, 48, 30]), // spread 42 -> coach 3 quietest
+      base("2", "XR", "Abbey Wood", "Reading", [55, 50, 45]), // duplicate corridor
+      base("3", "SE", "London Bridge", "Dartford", [40, 42, 44]), // spread 4 -> null quietest
+      base("4", "TL", "Brighton", "Bedford", [80, 60, 50, 40]), // 4 coaches, sorted ahead
+      base("5", "GN", "Cambridge", "London King's Cross", [35, 25]), // only 2 coaches
+      base("6", "SN", "East Croydon", "London Victoria", [65, 55, 45]),
+    ],
+    4,
+  );
+
+  assert.equal(picked.length, 4);
+  assert.deepEqual(
+    picked.map((t) => t.rid),
+    ["4", "1", "3", "6"],
+  );
+  assert.deepEqual(picked[0].quietestCoach, {
+    coachNumber: "4",
+    loadingPct: 40,
+  });
+  assert.deepEqual(picked[1].quietestCoach, {
+    coachNumber: "3",
+    loadingPct: 30,
+  });
+  assert.equal(picked[2].quietestCoach, null);
+  assert.deepEqual(selectDiversePreviewTrains([], 4), []);
 });

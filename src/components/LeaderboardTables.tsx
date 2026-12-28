@@ -22,6 +22,7 @@ import {
   formatFormationSeats,
 } from "@/lib/rail/formations";
 import { resolveOperator } from "@/lib/rail/operators";
+import { buildCorridorSlug } from "@/lib/saved-rail";
 import {
   DelayRepayBadge,
   StatusBadge,
@@ -86,7 +87,11 @@ export function RouteLeaderboardTable({
       render: (r) => (
         <div className="md:min-w-[200px]">
           <Link
-            href={`/route/${r.slug}`}
+            href={
+              !r.isCircular && r.originName && r.destName && r.originName !== r.destName
+                ? `/crowding/${buildCorridorSlug(r.originName, r.destName)}?tab=reliability`
+                : `/route/${r.slug}`
+            }
             className="font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
           >
             {r.originName} → {r.destName}
@@ -438,7 +443,11 @@ export function DelayedServicesTable({
         <div>
           {r.routeSlug ? (
             <Link
-              href={`/route/${r.routeSlug}`}
+              href={
+                r.originName && r.destName && r.originName !== r.destName
+                  ? `/crowding/${buildCorridorSlug(r.originName, r.destName)}?tab=reliability`
+                  : `/route/${r.routeSlug}`
+              }
               className="font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
             >
               {r.originName} → {r.destName}
@@ -536,7 +545,11 @@ export function JourneyDurationTable({
       render: (r) => (
         <div>
           <Link
-            href={`/route/${r.slug}`}
+            href={
+              r.originName && r.destName && r.originName !== r.destName
+                ? `/crowding/${buildCorridorSlug(r.originName, r.destName)}?tab=reliability`
+                : `/route/${r.slug}`
+            }
             className="font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
           >
             {r.originName} → {r.destName}
@@ -654,7 +667,11 @@ export function TrainSizeTable({
         <div>
           {r.routeSlug ? (
             <Link
-              href={`/route/${r.routeSlug}`}
+              href={
+                r.originName && r.destName && r.originName !== r.destName
+                  ? `/crowding/${buildCorridorSlug(r.originName, r.destName)}?tab=reliability`
+                  : `/route/${r.routeSlug}`
+              }
               className="block font-medium text-[var(--text-primary)] hover:underline underline-offset-2"
             >
               {r.originName} → {r.destName}
