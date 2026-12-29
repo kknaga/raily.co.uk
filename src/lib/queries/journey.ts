@@ -407,63 +407,7 @@ async function loadJourneyLookup(
     sql`, `,
   );
   try {
-    const [routeRes, callsRes, aggRes] = await Promise.all([
-      db.execute(sql`
-        SELECT slug
-        FROM routes
-        WHERE origin_tiploc IN (${fromTiplocSql})
-          AND dest_tiploc IN (${toTiplocSql})
-        ORDER BY id ASC
-        LIMIT 1
-      `),
-      db.execute(sql`
-        WITH matched AS (
-          SELECT DISTINCT ON (sr.rid)
-            sr.rid,
-            sr.uid,
-            sr.headcode,
-            sr.service_date,
-            sr.toc_code,
-            sr.origin_tiploc,
-            sr.dest_tiploc,
-            sr.is_cancelled AS run_cancelled,
-            sr.is_part_cancelled,
-            sr.cancel_reason_code,
-            sr.late_reason_code,
-            sr.carriage_count,
-            sr.total_seats,
-            sr.train_class,
-            sr.status,
-            r.slug AS route_slug,
-            r.origin_name AS route_origin_name,
-            r.dest_name AS route_dest_name,
-            COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_scheduled,
-            COALESCE(s1.actual_dep, s1.actual_arr) AS dep_actual,
-            s1.platform AS dep_platform,
-            s1.is_cancelled AS dep_cancelled,
-            COALESCE(s2.scheduled_arr, s2.scheduled_dep) AS arr_scheduled,
-            COALESCE(s2.actual_arr, s2.actual_dep) AS arr_actual,
-            s2.delay_arr_min AS arr_delay_min,
-            s2.delay_dep_min AS arr_fallback_delay_min,
-            s2.platform AS arr_platform,
-            s2.is_cancelled AS arr_cancelled
-          FROM service_stops s1
-          INNER JOIN service_stops s2
-            ON s2.rid = s1.rid
-            AND s2.stop_seq > s1.stop_seq
-            AND s2.service_date = s1.service_date
-          INNER JOIN service_runs sr ON sr.rid = s1.rid
-          LEFT JOIN routes r ON r.id = sr.route_id
-          WHERE s1.tiploc IN (${fromTiplocSql})
-            AND s2.tiploc IN (${toTiplocSql})
-            AND ${dateFilterSql}
-            AND sr.toc_code NOT IN (${excludedTocs})
-          ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
-        )
-        SELECT *
-        FROM matched
-        ${orderLimitSql}
-      `),
+    const runAggQuery = () =>
       db.execute(sql`
         WITH matched AS (
           SELECT DISTINCT ON (sr.rid)
@@ -544,8 +488,72 @@ async function loadJourneyLookup(
           COUNT(*) FILTER (WHERE arr_scheduled IS NOT NULL AND dep_scheduled IS NOT NULL AND arr_scheduled > dep_scheduled)::int AS sched_dur_cnt
         FROM matched
         GROUP BY toc_code
+      `);
+
+    const [routeRes, callsRes, initialAggRes] = await Promise.all([
+      db.execute(sql`
+        SELECT slug
+        FROM routes
+        WHERE origin_tiploc IN (${fromTiplocSql})
+          AND dest_tiploc IN (${toTiplocSql})
+        ORDER BY id ASC
+        LIMIT 1
       `),
+      db.execute(sql`
+        WITH matched AS (
+          SELECT DISTINCT ON (sr.rid)
+            sr.rid,
+            sr.uid,
+            sr.headcode,
+            sr.service_date,
+            sr.toc_code,
+            sr.origin_tiploc,
+            sr.dest_tiploc,
+            sr.is_cancelled AS run_cancelled,
+            sr.is_part_cancelled,
+            sr.cancel_reason_code,
+            sr.late_reason_code,
+            sr.carriage_count,
+            sr.total_seats,
+            sr.train_class,
+            sr.status,
+            r.slug AS route_slug,
+            r.origin_name AS route_origin_name,
+            r.dest_name AS route_dest_name,
+            COALESCE(s1.scheduled_dep, s1.scheduled_arr) AS dep_scheduled,
+            COALESCE(s1.actual_dep, s1.actual_arr) AS dep_actual,
+            s1.platform AS dep_platform,
+            s1.is_cancelled AS dep_cancelled,
+            COALESCE(s2.scheduled_arr, s2.scheduled_dep) AS arr_scheduled,
+            COALESCE(s2.actual_arr, s2.actual_dep) AS arr_actual,
+            s2.delay_arr_min AS arr_delay_min,
+            s2.delay_dep_min AS arr_fallback_delay_min,
+            s2.platform AS arr_platform,
+            s2.is_cancelled AS arr_cancelled
+          FROM service_stops s1
+          INNER JOIN service_stops s2
+            ON s2.rid = s1.rid
+            AND s2.stop_seq > s1.stop_seq
+            AND s2.service_date = s1.service_date
+          INNER JOIN service_runs sr ON sr.rid = s1.rid
+          LEFT JOIN routes r ON r.id = sr.route_id
+          WHERE s1.tiploc IN (${fromTiplocSql})
+            AND s2.tiploc IN (${toTiplocSql})
+            AND ${dateFilterSql}
+            AND sr.toc_code NOT IN (${excludedTocs})
+          ORDER BY sr.rid, s1.stop_seq ASC, s2.stop_seq ASC
+        )
+        SELECT *
+        FROM matched
+        ${orderLimitSql}
+      `),
+      // Day mode usually has <500 rows, so summarize from callsRes to avoid a duplicate self-join
+      effectiveMode === "window" ? runAggQuery() : Promise.resolve(null),
     ]);
+
+    const aggRes =
+      initialAggRes ??
+      (callsRes.rows.length >= 500 ? await runAggQuery() : { rows: [] });
 
     exactRouteSlug =
       (routeRes.rows[0] as { slug?: string } | undefined)?.slug ?? null;

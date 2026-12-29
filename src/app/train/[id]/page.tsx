@@ -22,65 +22,7 @@ import { buildSocialMetadata } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-const TRAIN_PROFILE_TTL_MS = 120_000;
-const TRIP_HISTORY_TTL_MS = 300_000;
-const MAX_CACHE_ENTRIES = 500;
-
-function getServerNowMs(): number {
-  return Date.now();
-}
-
-type CacheBox<T> = { value: T; expiresAt: number };
-const gTrain = globalThis as unknown as {
-  __railyTrainProfileCache?: Map<
-    string,
-    CacheBox<Awaited<ReturnType<typeof getTrainProfile>>>
-  >;
-  __railyTripHistoryCache?: Map<
-    string,
-    CacheBox<Awaited<ReturnType<typeof getTripCrowdingHistory>>>
-  >;
-};
-
-function pruneMap<T>(map: Map<string, CacheBox<T>>) {
-  if (map.size <= MAX_CACHE_ENTRIES) return;
-  const now = Date.now();
-  for (const [k, v] of map) {
-    if (v.expiresAt <= now) map.delete(k);
-  }
-  while (map.size > MAX_CACHE_ENTRIES) {
-    const first = map.keys().next().value;
-    if (first === undefined) break;
-    map.delete(first);
-  }
-}
-
-async function getCachedTrainProfile(
-  id: string,
-): Promise<Awaited<ReturnType<typeof getTrainProfile>>> {
-  const map = (gTrain.__railyTrainProfileCache ||= new Map());
-  const now = Date.now();
-  const hit = map.get(id);
-  if (hit && hit.expiresAt > now) return hit.value;
-  const value = await getTrainProfile(id);
-  pruneMap(map);
-  map.set(id, { value, expiresAt: now + TRAIN_PROFILE_TTL_MS });
-  return value;
-}
-
-async function getCachedTripHistory(
-  args: Parameters<typeof getTripCrowdingHistory>[0],
-): Promise<Awaited<ReturnType<typeof getTripCrowdingHistory>>> {
-  const map = (gTrain.__railyTripHistoryCache ||= new Map());
-  const key = `${args.uid}|${args.fromCode}|${args.toCode}|${args.depTimeHm}|${args.dow ?? "all"}|${args.year ?? "all"}`;
-  const now = Date.now();
-  const hit = map.get(key);
-  if (hit && hit.expiresAt > now) return hit.value;
-  const value = await getTripCrowdingHistory(args);
-  pruneMap(map);
-  map.set(key, { value, expiresAt: now + TRIP_HISTORY_TTL_MS });
-  return value;
-}
+const getServerNowMs = () => Date.now();
 
 export async function generateMetadata({
   params,
@@ -88,13 +30,13 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const profile = await getCachedTrainProfile(id);
-  if (!profile) return { title: "Train Service Not Found" };
+  const header = await getTrainHeaderById(id);
+  if (!header) return { title: "Train Service Not Found" };
 
-  const depTime = formatTimeHm(profile.latestRun.scheduledDeparture);
+  const depTime = formatTimeHm(header.scheduledDeparture);
   const label = depTime !== "-" ? `${depTime} ` : "";
-  const title = `${label}${profile.originName} to ${profile.destName} Live & History`;
-  const description = `${profile.operator.name} service from ${profile.originName} to ${profile.destName}: live carriage crowding, train location, and historical per-carriage trends.`;
+  const title = `${label}${header.originName} to ${header.destName} Live & History`;
+  const description = `${header.operator.name} service from ${header.originName} to ${header.destName}: live carriage crowding, train location, and historical per-carriage trends.`;
   const canonical = `/train/${encodeURIComponent(id)}`;
   return {
     title,
@@ -155,12 +97,12 @@ async function TrainLiveAndHistorySection({
   if (wantHistoryFirst) {
     [liveTrip, tripHistory] = await Promise.all([
       getLiveTripByRidOrUid(id, { fromCode, toCode }),
-      getCachedTripHistory(historyArgs),
+      getTripCrowdingHistory(historyArgs),
     ]);
   } else {
     liveTrip = await getLiveTripByRidOrUid(id, { fromCode, toCode });
     if (!liveTrip) {
-      tripHistory = await getCachedTripHistory(historyArgs);
+      tripHistory = await getTripCrowdingHistory(historyArgs);
     }
   }
 
@@ -189,7 +131,7 @@ async function TrainLiveAndHistorySection({
 }
 
 async function TrainTechnicalDetailsSection({ id }: { id: string }) {
-  const profile = await getCachedTrainProfile(id);
+  const profile = await getTrainProfile(id);
   if (!profile) return null;
 
   const { latestRun, consistDefects } = profile;

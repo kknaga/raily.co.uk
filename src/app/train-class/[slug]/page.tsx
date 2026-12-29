@@ -16,6 +16,7 @@ import {
   type TimeWindow,
 } from "@/lib/queries/leaderboards";
 import {
+  getTrainClassMetadataSummary,
   getTrainClassProfile,
   resolveTrainClassSlug,
 } from "@/lib/queries/profiles";
@@ -39,11 +40,11 @@ export async function generateMetadata({
     params,
     searchParams,
   ]);
-  const profile = await getTrainClassProfile(slug, "30d");
-  if (!profile) return { title: "Rolling Stock Not Found" };
+  const summary = await getTrainClassMetadataSummary(slug);
+  if (!summary) return { title: "Rolling Stock Not Found" };
 
-  const title = `${profile.trainClass} Reliability, Seating & Routes`;
-  const description = `${profile.trainClass} performance across UK rail: ${profile.summary.ppmPct}% PPM (${profile.summary.onTime3mPct}% within 3m), ${profile.summary.avgDelayMin}m average delay, carriage capacity, and routes served.`;
+  const title = `${summary.trainClass} Reliability, Seating & Routes`;
+  const description = `${summary.trainClass} performance across UK rail: ${summary.ppmPct}% PPM (${summary.onTime3mPct}% within 3m), ${summary.avgDelayMin}m average delay, carriage capacity, and routes served.`;
   const canonical = `/train-class/${encodeURIComponent(slug)}`;
   return {
     title,

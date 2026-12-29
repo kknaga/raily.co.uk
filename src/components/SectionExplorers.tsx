@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import type {
   FleetReliabilityRow,
   TrainSizeRow,
@@ -75,7 +75,8 @@ export function TrainsExplorer({
     });
   }
 
-  const q = query.trim().toLowerCase();
+  const deferredQuery = useDeferredValue(query);
+  const q = deferredQuery.trim().toLowerCase();
   const operatorOptions = useMemo(() => {
     const items: Array<{ tocCode: string; label: string }> = [];
     for (const f of fleet) {
@@ -223,6 +224,7 @@ export function TrainsExplorer({
           rows={filteredFleet}
           emptyMessage="No rolling stock classes matched your filters."
           persistKey="trains-fleet"
+          initialLimit={30}
         />
       </section>
 

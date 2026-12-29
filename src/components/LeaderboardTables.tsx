@@ -785,11 +785,13 @@ export function FleetReliabilityTable({
   rows,
   emptyMessage,
   persistKey,
+  initialLimit,
 }: {
   caption: string;
   rows: FleetReliabilityRow[];
   emptyMessage?: string;
   persistKey?: string;
+  initialLimit?: number;
 }) {
   const columns: SortableColumn<FleetReliabilityRow>[] = [
     {
@@ -1005,6 +1007,7 @@ export function FleetReliabilityTable({
       pinLast={(r) => Boolean(r.isLowSample)}
       emptyMessage={emptyMessage}
       persistKey={persistKey ?? "fleet-reliability"}
+      initialLimit={initialLimit}
     />
   );
 }

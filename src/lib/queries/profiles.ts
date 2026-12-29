@@ -1912,6 +1912,81 @@ export interface TrainClassProfileData {
   }>;
 }
 
+export interface TrainClassMetadataSummary {
+  trainClass: string;
+  slug: string;
+  ppmPct: number;
+  onTime3mPct: number;
+  avgDelayMin: number;
+}
+
+/**
+ * Lightweight metadata summary sourced solely from `daily_fleet_stats` so
+ * `/train-class/[slug]` does not block streaming on `service_runs` or
+ * `consist_allocations` scans.
+ */
+export async function getTrainClassMetadataSummary(
+  slug: string,
+): Promise<TrainClassMetadataSummary | null> {
+  const cleanSlug = decodeURIComponent(slug).trim().toLowerCase();
+  if (!cleanSlug) return null;
+  const today = getTodayUkDateStr();
+  const cutoff = getCutoffDateStr("30d");
+
+  return cachedQuery(
+    `meta:class:${cleanSlug}:${today}`,
+    async () => {
+      try {
+        const resolved = await resolveTrainClassSlug(cleanSlug);
+        if (!resolved) return null;
+
+        const aggRes = await db.execute(sql`
+          SELECT
+            SUM(total_runs)::int AS total_runs,
+            SUM(evaluated_runs)::int AS evaluated_runs,
+            SUM(completed_runs)::int AS completed_runs,
+            SUM(on_time_1m_runs)::int AS on_time_1m_runs,
+            SUM(on_time_3m_runs)::int AS on_time_3m_runs,
+            SUM(ppm_runs)::int AS ppm_runs,
+            SUM(total_delay_min)::int AS total_delay_min,
+            SUM(cancelled_runs)::int AS cancelled_runs,
+            SUM(part_cancelled_runs)::int AS part_cancelled_runs,
+            SUM(dr15_runs)::int AS dr15_runs
+          FROM daily_fleet_stats
+          WHERE train_class = ${resolved.trainClass}
+            AND stat_date >= ${cutoff}
+            AND stat_date <= ${today}
+        `);
+        const agg = aggRes.rows[0] as Record<string, unknown> | undefined;
+        const metrics = computeRollupMetrics({
+          totalRuns: Number(agg?.total_runs ?? 0),
+          evaluatedRuns: Number(agg?.evaluated_runs ?? 0),
+          completedRuns: Number(agg?.completed_runs ?? 0),
+          onTime1mRuns: Number(agg?.on_time_1m_runs ?? 0),
+          onTime3mRuns: Number(agg?.on_time_3m_runs ?? 0),
+          onTime5mRuns: 0,
+          ppmRuns: Number(agg?.ppm_runs ?? 0),
+          totalDelayMin: Number(agg?.total_delay_min ?? 0),
+          cancelledRuns: Number(agg?.cancelled_runs ?? 0),
+          partCancelledRuns: Number(agg?.part_cancelled_runs ?? 0),
+          drEligibleRuns: Number(agg?.dr15_runs ?? 0),
+        });
+
+        return {
+          trainClass: resolved.trainClass,
+          slug: resolved.slug,
+          ppmPct: metrics.ppmPct,
+          onTime3mPct: metrics.onTime3mPct,
+          avgDelayMin: metrics.avgDelayMin,
+        };
+      } catch {
+        return null;
+      }
+    },
+    { ttlSec: 180, swrSec: 600, shouldCache: (v) => v !== null },
+  );
+}
+
 export async function getTrainClassProfile(
   slug: string,
   window: TimeWindow,
@@ -1926,20 +2001,9 @@ export async function getTrainClassProfile(
     `profile:class:${cleanSlug}:${window}:${today}`,
     async () => {
   try {
-    const classNamesRes = await db.execute(sql`
-      SELECT DISTINCT train_class
-      FROM daily_fleet_stats
-    `);
-    const allClasses = (
-      classNamesRes.rows as Array<{ train_class: string }>
-    ).map((r) => r.train_class);
-
-    const matchedClass = allClasses.find(
-      (c) =>
-        trainClassToSlug(c) === cleanSlug ||
-        c.toLowerCase() === cleanSlug,
-    );
-    if (!matchedClass) return null;
+    const resolvedClass = await resolveTrainClassSlug(cleanSlug);
+    if (!resolvedClass) return null;
+    const matchedClass = resolvedClass.trainClass;
 
     const longDistSql = sql.join(
       LONG_DISTANCE_TOC_CODES.map((c) => sql`${c}`),

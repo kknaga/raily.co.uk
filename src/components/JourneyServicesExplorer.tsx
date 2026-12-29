@@ -461,6 +461,7 @@ export function JourneyServicesExplorer({
         columns={columns}
         rowKey={(r) => r.rid}
         persistKey="journey-services"
+        initialLimit={40}
         emptyMessage={
           activeFilter === "upcoming"
             ? "No more direct departures remaining today."

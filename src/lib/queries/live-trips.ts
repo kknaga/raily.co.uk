@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import type { CoachMetaEntry } from "@/db/schema";
+import { cachedQuery } from "@/lib/cache";
 import { parseDarwinTime } from "@/lib/feeds/darwin-parser";
 import {
   addCalendarDays,
@@ -1522,15 +1523,61 @@ export async function getCorridorLiveOnlyTrips({
   const toCode = toResolved.crs ?? toResolved.tiploc;
   const now = new Date();
   const todayUk = getTodayUkDateStr(now);
-  const effectiveDate =
-    date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : todayUk;
+  const trimmedDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : null;
+  const trimmedAtTime = atTime && /^\d{2}:\d{2}$/.test(atTime.trim()) ? atTime.trim() : null;
+  const effectiveDate = trimmedDate ?? todayUk;
   const nowHm = formatUkHm(now);
   const effectiveAtTime =
-    atTime && /^\d{2}:\d{2}$/.test(atTime.trim())
-      ? atTime.trim()
-      : effectiveDate === todayUk
-        ? nowHm
-        : "07:30";
+    trimmedAtTime ?? (effectiveDate === todayUk ? nowHm : "07:30");
+
+  const cacheTimeBucket = trimmedAtTime ?? `${Math.floor(now.getTime() / 60_000)}`;
+  const cacheKey = `live:corridor:${fromCode.toUpperCase()}:${toCode.toUpperCase()}:${effectiveDate}:${cacheTimeBucket}:${windowMode}:${blockAnchor}:${limit}`;
+
+  return cachedQuery(
+    cacheKey,
+    () =>
+      loadCorridorLiveOnlyTrips({
+        fromResolved,
+        toResolved,
+        fromCode,
+        toCode,
+        effectiveDate,
+        effectiveAtTime,
+        todayUk,
+        now,
+        limit,
+        windowMode,
+        blockAnchor,
+      }),
+    { ttlSec: 10, swrSec: 20 },
+  );
+}
+
+async function loadCorridorLiveOnlyTrips({
+  fromResolved,
+  toResolved,
+  fromCode,
+  toCode,
+  effectiveDate,
+  effectiveAtTime,
+  todayUk,
+  now,
+  limit,
+  windowMode,
+  blockAnchor,
+}: {
+  fromResolved: NonNullable<ReturnType<typeof resolveStationFromQuery>>;
+  toResolved: NonNullable<ReturnType<typeof resolveStationFromQuery>>;
+  fromCode: string;
+  toCode: string;
+  effectiveDate: string;
+  effectiveAtTime: string;
+  todayUk: string;
+  now: Date;
+  limit: number;
+  windowMode: CorridorWindowMode;
+  blockAnchor: CorridorBlockAnchor;
+}): Promise<CorridorLiveTripsResult> {
 
   const targetInstant =
     parseDarwinTime(effectiveDate, effectiveAtTime) ?? now;
@@ -1579,17 +1626,17 @@ export async function getCorridorLiveOnlyTrips({
           ? new Date(targetMs + maxSpanMs)
           : new Date(targetMs + (maxSpanMs - centerPastMs));
 
-    const startDateCandidate = addCalendarDays(formatUkDate(searchStart), -1);
-    const endDateCandidate = addCalendarDays(formatUkDate(searchEnd), 1);
-    const serviceDates = Array.from(
-      new Set([
-        startDateCandidate,
-        addCalendarDays(effectiveDate, -1),
-        effectiveDate,
-        addCalendarDays(effectiveDate, 1),
-        endDateCandidate,
-      ]),
-    );
+    const startDate = formatUkDate(searchStart);
+    const endDate = formatUkDate(searchEnd);
+    const serviceDateSet = new Set<string>([startDate, endDate]);
+    for (
+      let cursor = addCalendarDays(startDate, 1);
+      cursor < endDate;
+      cursor = addCalendarDays(cursor, 1)
+    ) {
+      serviceDateSet.add(cursor);
+    }
+    const serviceDates = Array.from(serviceDateSet);
     const serviceDatesSql = sql.join(
       serviceDates.map((d) => sql`${d}`),
       sql`, `,

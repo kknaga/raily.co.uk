@@ -329,13 +329,28 @@ export function TrainClassBodySkeleton() {
       aria-hidden="true"
       inert
     >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="raily-skeleton-block h-7 w-24" />
+          <div className="raily-skeleton-block h-7 w-28" />
+        </div>
+        <div className="raily-skeleton-bar h-3.5 w-32" />
+      </div>
       <KpiGridSkeleton count={4} colsClassName="grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" />
       <div className="space-y-2.5 border-t border-[var(--border-subtle)] pt-6">
-        <div className="raily-skeleton-bar h-5 w-64 max-w-full" />
-        <div className="raily-skeleton-bar h-3.5 w-full" />
-        <div className="raily-skeleton-bar h-3.5 w-4/5" />
+        <div className="raily-skeleton-bar h-6 w-64 max-w-full" />
+        <div className="raily-skeleton-bar h-4 w-full" />
+        <div className="raily-skeleton-bar h-4 w-11/12" />
+        <div className="raily-skeleton-bar h-4 w-4/5" />
       </div>
-      <TableBodySkeleton rows={6} />
+      <div className="space-y-4">
+        <div className="raily-skeleton-bar h-6 w-56 max-w-full" />
+        <TableBodySkeleton rows={8} />
+      </div>
+      <div className="space-y-4">
+        <div className="raily-skeleton-bar h-6 w-40" />
+        <TableBodySkeleton rows={6} />
+      </div>
     </div>
   );
 }

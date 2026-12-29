@@ -6,6 +6,7 @@ import {
   useMemo,
   useState,
   useSyncExternalStore,
+  useTransition,
   type ReactNode,
 } from "react";
 import { usePathname } from "next/navigation";
@@ -104,6 +105,7 @@ export function SortableTable<T>({
   emptyMessage = "No records available for this timeframe yet.",
   mobileDetailsLabel = "More stats",
   persistKey,
+  initialLimit,
 }: {
   caption: string;
   rows: T[];
@@ -115,7 +117,10 @@ export function SortableTable<T>({
   emptyMessage?: string;
   mobileDetailsLabel?: string;
   persistKey?: string;
+  initialLimit?: number;
 }) {
+  const [, startTransition] = useTransition();
+  const [expanded, setExpanded] = useState(false);
   const pathname = usePathname();
   const captionId = useId();
   const mobileSortId = useId();
@@ -142,8 +147,10 @@ export function SortableTable<T>({
 
   function commitSort(nextKey: string, nextDir: "ascending" | "descending") {
     const next: PersistedSort = { key: nextKey, direction: nextDir };
-    setLocalSort({ scope: storageKey, sort: next });
-    writePersistedSort(storageKey, next);
+    startTransition(() => {
+      setLocalSort({ scope: storageKey, sort: next });
+      writePersistedSort(storageKey, next);
+    });
   }
 
   const sortableColumns = useMemo(
@@ -271,6 +278,15 @@ export function SortableTable<T>({
         ? "Low–High"
         : "High–Low";
 
+  const isTruncated =
+    initialLimit != null &&
+    initialLimit > 0 &&
+    !expanded &&
+    sortedRows.length > initialLimit;
+  const visibleRows = isTruncated
+    ? sortedRows.slice(0, initialLimit)
+    : sortedRows;
+
   return (
     <div>
       <div role="status" className="sr-only-status">
@@ -320,7 +336,7 @@ export function SortableTable<T>({
         ) : null}
 
         <ul aria-label={caption} className="space-y-3">
-          {sortedRows.map((row, idx) => (
+          {visibleRows.map((row, idx) => (
             <li
               key={rowKey(row, idx)}
               className="rounded-[3px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--border-strong)] bg-[var(--bg-surface)] p-4"
@@ -446,7 +462,7 @@ export function SortableTable<T>({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {sortedRows.map((row, idx) => (
+              {visibleRows.map((row, idx) => (
                 <tr
                   key={rowKey(row, idx)}
                   className="transition-colors hover:bg-[var(--bg-subtle)]/45"
@@ -469,6 +485,18 @@ export function SortableTable<T>({
           </table>
         </div>
       </div>
+
+      {isTruncated ? (
+        <div className="mt-3 flex justify-center">
+          <button
+            type="button"
+            onClick={() => startTransition(() => setExpanded(true))}
+            className="inline-flex min-h-9 items-center rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-surface)] px-4 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] hover:bg-[var(--bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rail-blue)]"
+          >
+            Show all {sortedRows.length.toLocaleString("en-GB")} rows
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
