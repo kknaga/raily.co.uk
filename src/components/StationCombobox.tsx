@@ -210,7 +210,7 @@ export function StationCombobox({
             setActiveIndex(-1);
           }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               if (!open) setOpen(true);
