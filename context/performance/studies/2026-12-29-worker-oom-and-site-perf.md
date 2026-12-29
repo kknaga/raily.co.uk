@@ -1,3 +1,14 @@
+---
+date: 2026-12-29
+site: raily
+subject: performance
+status: current
+superseded_by: null
+bottom_line: "Kept raily-worker 1800M cap; fixed PM2 node_args drop, bounded PPTimetable hydration to [-6h,+6h], partitioned crowding rollups by TOC with singleton Intl formatter, added 3 Postgres partial indexes, and cut /journey (-50%) and /trains (-32%) HTML payloads."
+tags: [performance, oom, pm2, postgres, raily-worker]
+commits: [00f9c81, 2ca8543]
+portfolio_ref: null
+---
 # raily.co.uk — Worker OOM Spikes & Site Performance Audit (2026-12-29)
 
 - **Scope:** `raily-web`, `raily-worker`, and PostgreSQL `raily` DB on `kkmet-big`.
