@@ -83,11 +83,61 @@ export interface DrainedBatch {
   deletedRids: string[];
   deletedAllocationKeys: string[];
   deletedTrainKeys: Array<{ serviceDate: string; headcode: string }>;
+  dirtyStopSeqsByRid?: Map<string, Set<number> | "all">;
 }
 
 export const MAX_PENDING_TS_RIDS = 8_000;
 export const MAX_PENDING_TS_EVENTS_PER_RID = 10;
 export const PENDING_TS_TTL_MS = 25 * 60_000;
+
+function datesEqual(a: Date | null, b: Date | null): boolean {
+  return (a?.getTime() ?? null) === (b?.getTime() ?? null);
+}
+
+function stringArraysEqual(
+  a: readonly string[] | null | undefined,
+  b: readonly string[] | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function numberArraysEqual(
+  a: readonly number[] | null | undefined,
+  b: readonly number[] | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function coachMetaEqual(
+  a: readonly CoachMetaEntry[] | null | undefined,
+  b: readonly CoachMetaEntry[] | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const ca = a[i];
+    const cb = b[i];
+    if (
+      ca.coachNumber !== cb.coachNumber ||
+      ca.coachClass !== cb.coachClass ||
+      ca.toiletType !== cb.toiletType ||
+      ca.toiletStatus !== cb.toiletStatus
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /**
  * Computes whole-minute delay by truncating sub-minute residuals toward zero
@@ -292,6 +342,7 @@ export class TrainStateStore {
     { events: DarwinTrainStatusEvent[]; firstSeenMs: number }
   >();
   private readonly dirtyRids = new Set<string>();
+  private readonly dirtyStopsByRid = new Map<string, Set<number> | "all">();
   private readonly dirtyConsists = new Map<string, ParsedConsistAllocation>();
   private readonly deletedRids = new Set<string>();
   private readonly deletedAllocationKeys = new Set<string>();
@@ -345,6 +396,20 @@ export class TrainStateStore {
     if (set.size === 0) {
       this.ridsByJoinKey.delete(joinKey);
     }
+  }
+
+  private markStopDirty(rid: string, stopSeq: number): void {
+    const existing = this.dirtyStopsByRid.get(rid);
+    if (existing === "all") return;
+    if (existing) {
+      existing.add(stopSeq);
+    } else {
+      this.dirtyStopsByRid.set(rid, new Set([stopSeq]));
+    }
+  }
+
+  private markAllStopsDirty(rid: string): void {
+    this.dirtyStopsByRid.set(rid, "all");
   }
 
   /**
@@ -418,8 +483,14 @@ export class TrainStateStore {
     for (const form of events.formations) {
       const svc = this.services.get(form.rid);
       if (!svc) continue;
-      if (form.coaches && form.coaches.length > 0) {
+      let touched = false;
+      if (
+        form.coaches &&
+        form.coaches.length > 0 &&
+        !coachMetaEqual(svc.coachMeta, form.coaches)
+      ) {
         svc.coachMeta = form.coaches;
+        touched = true;
       }
       const hasAuthoritativeConsist = Boolean(
         svc.carriageCount != null &&
@@ -433,10 +504,10 @@ export class TrainStateStore {
       ) {
         if (svc.carriageCount == null || svc.carriageCount < form.carriageCount!) {
           svc.carriageCount = form.carriageCount;
+          touched = true;
         }
-        svc.lastUpdatedAt = now;
-        this.dirtyRids.add(svc.rid);
-      } else if (form.coaches && form.coaches.length > 0) {
+      }
+      if (touched) {
         svc.lastUpdatedAt = now;
         this.dirtyRids.add(svc.rid);
       }
@@ -446,22 +517,42 @@ export class TrainStateStore {
       for (const typ of events.typicalLoadings) {
         const svc = this.services.get(typ.rid);
         if (!svc) continue;
-        if (typ.totalLoadingPct != null) {
+        let touched = false;
+        if (
+          typ.totalLoadingPct != null &&
+          svc.typicalLoadingPct !== typ.totalLoadingPct
+        ) {
           svc.typicalLoadingPct = typ.totalLoadingPct;
+          touched = true;
         }
         if (typ.tiploc) {
           const stop = findStopForLoading(svc, typ.tiploc, typ.scheduledTime);
           if (stop) {
-            if (typ.totalLoadingPct != null) {
+            let stopTouched = false;
+            if (
+              typ.totalLoadingPct != null &&
+              stop.typicalLoadingPct !== typ.totalLoadingPct
+            ) {
               stop.typicalLoadingPct = typ.totalLoadingPct;
+              stopTouched = true;
             }
-            if (typ.loadingCategory) {
+            if (
+              typ.loadingCategory &&
+              stop.loadingCategory !== typ.loadingCategory
+            ) {
               stop.loadingCategory = typ.loadingCategory;
+              stopTouched = true;
+            }
+            if (stopTouched) {
+              this.markStopDirty(svc.rid, stop.stopSeq);
+              touched = true;
             }
           }
         }
-        svc.lastUpdatedAt = now;
-        this.dirtyRids.add(svc.rid);
+        if (touched) {
+          svc.lastUpdatedAt = now;
+          this.dirtyRids.add(svc.rid);
+        }
       }
     }
 
@@ -500,17 +591,37 @@ export class TrainStateStore {
             loading.scheduledTime,
           );
           if (!stop || stop.isCancelled) continue;
-          if (loading.totalLoadingPct != null) {
+          let thisStopTouched = false;
+          if (
+            loading.totalLoadingPct != null &&
+            stop.loadingPct !== loading.totalLoadingPct
+          ) {
             stop.loadingPct = loading.totalLoadingPct;
+            thisStopTouched = true;
           }
           if (loading.coaches.length > 0) {
-            stop.coachLabels = loading.coaches.map((c) => c.coachNumber);
-            stop.coachLoadings = loading.coaches.map((c) => c.loadingPct);
+            const nextLabels = loading.coaches.map((c) => c.coachNumber);
+            const nextLoads = loading.coaches.map((c) => c.loadingPct);
+            if (!stringArraysEqual(stop.coachLabels, nextLabels)) {
+              stop.coachLabels = nextLabels;
+              thisStopTouched = true;
+            }
+            if (!numberArraysEqual(stop.coachLoadings, nextLoads)) {
+              stop.coachLoadings = nextLoads;
+              thisStopTouched = true;
+            }
           }
-          if (loading.loadingCategory) {
+          if (
+            loading.loadingCategory &&
+            stop.loadingCategory !== loading.loadingCategory
+          ) {
             stop.loadingCategory = loading.loadingCategory;
+            thisStopTouched = true;
           }
-          stopTouched = true;
+          if (thisStopTouched) {
+            this.markStopDirty(svc.rid, stop.stopSeq);
+            stopTouched = true;
+          }
         }
         if (stopTouched) {
           svc.lastUpdatedAt = now;
@@ -564,6 +675,7 @@ export class TrainStateStore {
             if (loading.loadingCategory) {
               stop.loadingCategory = loading.loadingCategory;
             }
+            this.markStopDirty(svc.rid, stop.stopSeq);
           }
         }
         touched = true;
@@ -601,10 +713,24 @@ export class TrainStateStore {
     for (const rid of events.deactivatedRids) {
       const svc = this.services.get(rid);
       if (svc) {
+        const wasDeactivated = svc.deactivated;
+        const prevCancelled = svc.stops.map((s) => s.isCancelled);
         svc.deactivated = true;
         this.recomputeServiceMetrics(svc);
+        let stopsChanged = false;
+        for (let i = 0; i < svc.stops.length; i++) {
+          if (svc.stops[i].isCancelled !== prevCancelled[i]) {
+            stopsChanged = true;
+            break;
+          }
+        }
+        if (stopsChanged) {
+          this.markAllStopsDirty(rid);
+        }
         svc.lastUpdatedAt = now;
-        this.dirtyRids.add(rid);
+        if (!wasDeactivated || stopsChanged) {
+          this.dirtyRids.add(rid);
+        }
       }
     }
   }
@@ -790,6 +916,7 @@ export class TrainStateStore {
     }
     this.pendingTsByRid.delete(sched.rid);
     this.dirtyRids.delete(sched.rid);
+    this.dirtyStopsByRid.delete(sched.rid);
     this.deletedRids.add(sched.rid);
   }
 
@@ -1023,6 +1150,7 @@ export class TrainStateStore {
     }
 
     this.dirtyRids.add(svc.rid);
+    this.markAllStopsDirty(svc.rid);
   }
 
   private applyTrainStatus(ts: DarwinTrainStatusEvent, now: Date): void {
@@ -1050,11 +1178,18 @@ export class TrainStateStore {
       return;
     }
 
-    if (ts.lateReasonCode != null) {
+    let changed = false;
+
+    if (ts.lateReasonCode != null && ts.lateReasonCode !== svc.lateReasonCode) {
       svc.lateReasonCode = ts.lateReasonCode;
+      changed = true;
     }
-    if (ts.cancelReasonCode != null) {
+    if (
+      ts.cancelReasonCode != null &&
+      ts.cancelReasonCode !== svc.cancelReasonCode
+    ) {
       svc.cancelReasonCode = ts.cancelReasonCode;
+      changed = true;
     }
     const hasAuthoritativeConsist = Boolean(
       svc.carriageCount != null &&
@@ -1068,6 +1203,7 @@ export class TrainStateStore {
     ) {
       if (svc.carriageCount == null || svc.carriageCount < ts.maxLength) {
         svc.carriageCount = ts.maxLength;
+        changed = true;
       }
     }
 
@@ -1079,6 +1215,7 @@ export class TrainStateStore {
       ) {
         if (svc.carriageCount == null || svc.carriageCount < loc.length) {
           svc.carriageCount = loc.length;
+          changed = true;
         }
       }
 
@@ -1087,6 +1224,7 @@ export class TrainStateStore {
         continue;
       }
 
+      let stopChanged = false;
       const stopAnchor =
         stop.scheduledDep ?? stop.scheduledArr ?? svc.scheduledDeparture;
 
@@ -1103,9 +1241,16 @@ export class TrainStateStore {
               Math.abs(parsedSchedArr.getTime() - stop.scheduledArr.getTime()) <=
                 2 * 3600_000)
           ) {
-            stop.scheduledArr = parsedSchedArr;
+            if (!datesEqual(stop.scheduledArr, parsedSchedArr)) {
+              stop.scheduledArr = parsedSchedArr;
+              stopChanged = true;
+            }
             if (stop.actualArr != null) {
-              stop.delayArrMin = diffMinutes(stop.actualArr, stop.scheduledArr);
+              const nextDelay = diffMinutes(stop.actualArr, stop.scheduledArr);
+              if (nextDelay !== stop.delayArrMin) {
+                stop.delayArrMin = nextDelay;
+                stopChanged = true;
+              }
             }
           }
         }
@@ -1123,9 +1268,16 @@ export class TrainStateStore {
               Math.abs(parsedSchedDep.getTime() - stop.scheduledDep.getTime()) <=
                 2 * 3600_000)
           ) {
-            stop.scheduledDep = parsedSchedDep;
+            if (!datesEqual(stop.scheduledDep, parsedSchedDep)) {
+              stop.scheduledDep = parsedSchedDep;
+              stopChanged = true;
+            }
             if (stop.actualDep != null) {
-              stop.delayDepMin = diffMinutes(stop.actualDep, stop.scheduledDep);
+              const nextDelay = diffMinutes(stop.actualDep, stop.scheduledDep);
+              if (nextDelay !== stop.delayDepMin) {
+                stop.delayDepMin = nextDelay;
+                stopChanged = true;
+              }
             }
           }
         }
@@ -1133,61 +1285,106 @@ export class TrainStateStore {
 
       if (stop.stopType !== "OR") {
         if (loc.arrAtRemoved) {
-          stop.actualArr = null;
-          stop.delayArrMin = null;
+          if (stop.actualArr !== null || stop.delayArrMin !== null) {
+            stop.actualArr = null;
+            stop.delayArrMin = null;
+            stopChanged = true;
+          }
         } else if (loc.isArrActual) {
           const actualArr = loc.actualArrRaw
             ? parseDarwinTime(svc.serviceDate, loc.actualArrRaw, stopAnchor)
             : loc.actualArr;
           if (actualArr) {
-            stop.actualArr = actualArr;
-            stop.delayArrMin = diffMinutes(
+            const nextDelay = diffMinutes(
               actualArr,
               stop.scheduledArr ?? stop.scheduledDep,
             );
+            if (
+              !datesEqual(stop.actualArr, actualArr) ||
+              stop.delayArrMin !== nextDelay
+            ) {
+              stop.actualArr = actualArr;
+              stop.delayArrMin = nextDelay;
+              stopChanged = true;
+            }
           }
         }
       }
 
       if (stop.stopType !== "DT") {
         if (loc.depAtRemoved) {
-          stop.actualDep = null;
-          stop.delayDepMin = null;
+          if (stop.actualDep !== null || stop.delayDepMin !== null) {
+            stop.actualDep = null;
+            stop.delayDepMin = null;
+            stopChanged = true;
+          }
         } else if (loc.isDepActual) {
           const actualDep = loc.actualDepRaw
             ? parseDarwinTime(svc.serviceDate, loc.actualDepRaw, stopAnchor)
             : loc.actualDep;
           if (actualDep) {
-            stop.actualDep = actualDep;
-            stop.delayDepMin = diffMinutes(
+            const nextDelay = diffMinutes(
               actualDep,
               stop.scheduledDep ?? stop.scheduledArr,
             );
+            if (
+              !datesEqual(stop.actualDep, actualDep) ||
+              stop.delayDepMin !== nextDelay
+            ) {
+              stop.actualDep = actualDep;
+              stop.delayDepMin = nextDelay;
+              stopChanged = true;
+            }
           }
         }
       }
 
       if (loc.suppressed) {
-        stop.platform = null;
+        if (stop.platform !== null) {
+          stop.platform = null;
+          stopChanged = true;
+        }
       } else if (loc.platform) {
-        stop.platform = loc.platform;
+        if (stop.platform !== loc.platform) {
+          stop.platform = loc.platform;
+          stopChanged = true;
+        }
       }
       if (loc.isCancelled) {
-        stop.isCancelled = true;
-        stop.actualArr = null;
-        stop.actualDep = null;
-        stop.delayArrMin = null;
-        stop.delayDepMin = null;
+        if (
+          !stop.isCancelled ||
+          stop.actualArr !== null ||
+          stop.actualDep !== null ||
+          stop.delayArrMin !== null ||
+          stop.delayDepMin !== null
+        ) {
+          stop.isCancelled = true;
+          stop.actualArr = null;
+          stop.actualDep = null;
+          stop.delayArrMin = null;
+          stop.delayDepMin = null;
+          stopChanged = true;
+        }
       } else if (
         (loc.isArrActual && stop.actualArr != null) ||
         (loc.isDepActual && stop.actualDep != null)
       ) {
-        stop.isCancelled = false;
+        if (stop.isCancelled) {
+          stop.isCancelled = false;
+          stopChanged = true;
+        }
+      }
+
+      if (stopChanged) {
+        changed = true;
+        this.markStopDirty(svc.rid, stop.stopSeq);
       }
     }
 
-    this.recomputeServiceMetrics(svc);
     svc.lastUpdatedAt = now;
+    if (!changed) return;
+
+    this.recomputeServiceMetrics(svc);
     this.dirtyRids.add(svc.rid);
   }
 
@@ -1283,11 +1480,21 @@ export class TrainStateStore {
 
   drainDirtyBatch(): DrainedBatch {
     const services: ActiveServiceState[] = [];
+    const dirtyStopSeqsByRid = new Map<string, Set<number> | "all">();
     for (const rid of this.dirtyRids) {
       const svc = this.services.get(rid);
-      if (svc) services.push(svc);
+      if (svc) {
+        services.push(svc);
+        const dirtyStops = this.dirtyStopsByRid.get(rid);
+        if (dirtyStops === "all") {
+          dirtyStopSeqsByRid.set(rid, "all");
+        } else if (dirtyStops && dirtyStops.size > 0) {
+          dirtyStopSeqsByRid.set(rid, new Set(dirtyStops));
+        }
+      }
     }
     this.dirtyRids.clear();
+    this.dirtyStopsByRid.clear();
 
     const consists = Array.from(this.dirtyConsists.values());
     this.dirtyConsists.clear();
@@ -1307,6 +1514,7 @@ export class TrainStateStore {
       deletedRids,
       deletedAllocationKeys,
       deletedTrainKeys,
+      dirtyStopSeqsByRid,
     };
   }
 

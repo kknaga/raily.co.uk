@@ -447,6 +447,95 @@ async function ensureRouteIds(
   return ensureRouteIdsForPairs(services);
 }
 
+export interface StopUpsertRow {
+  rid: string;
+  stopSeq: number;
+  serviceDate: string;
+  tiploc: string;
+  stopType: string;
+  scheduledArr: Date | null;
+  scheduledDep: Date | null;
+  actualArr: Date | null;
+  actualDep: Date | null;
+  delayArrMin: number | null;
+  delayDepMin: number | null;
+  platform: string | null;
+  isCancelled: boolean;
+  loadingPct: number | null;
+  coachLabels: string[] | null;
+  coachLoadings: number[] | null;
+  loadingCategory: string | null;
+  typicalLoadingPct: number | null;
+  updatedAt: Date;
+}
+
+/**
+ * Selects only stops that actually need to be upserted for each dirty service.
+ * When `dirtyStopSeqsByRid` is omitted (legacy callers), flushes all stops.
+ * Replaced schedules and stops sanitized during flush always include their affected stops.
+ */
+export function collectStopRowsForFlush(
+  services: ReadonlyArray<ActiveServiceState>,
+  dirtyStopSeqsByRid: Map<string, Set<number> | "all"> | undefined,
+  replacedRids: ReadonlySet<string>,
+  sanitizedStopSeqsByRid: ReadonlyMap<string, ReadonlySet<number>>,
+  now: Date,
+): StopUpsertRow[] {
+  const stopByKey = new Map<string, StopUpsertRow>();
+
+  for (const svc of services) {
+    const flushAll =
+      replacedRids.has(svc.rid) ||
+      !dirtyStopSeqsByRid ||
+      dirtyStopSeqsByRid.get(svc.rid) === "all";
+    const dirtySeqs = !flushAll
+      ? (dirtyStopSeqsByRid.get(svc.rid) as Set<number> | undefined)
+      : undefined;
+    const sanitizedSeqs = sanitizedStopSeqsByRid.get(svc.rid);
+
+    if (
+      !flushAll &&
+      (!dirtySeqs || dirtySeqs.size === 0) &&
+      (!sanitizedSeqs || sanitizedSeqs.size === 0)
+    ) {
+      continue;
+    }
+
+    for (const stop of svc.stops) {
+      if (
+        !flushAll &&
+        !dirtySeqs?.has(stop.stopSeq) &&
+        !sanitizedSeqs?.has(stop.stopSeq)
+      ) {
+        continue;
+      }
+      stopByKey.set(`${svc.rid}|${stop.stopSeq}`, {
+        rid: svc.rid,
+        stopSeq: stop.stopSeq,
+        serviceDate: svc.serviceDate,
+        tiploc: stop.tiploc,
+        stopType: stop.stopType,
+        scheduledArr: stop.scheduledArr,
+        scheduledDep: stop.scheduledDep,
+        actualArr: stop.actualArr,
+        actualDep: stop.actualDep,
+        delayArrMin: stop.delayArrMin,
+        delayDepMin: stop.delayDepMin,
+        platform: stop.platform,
+        isCancelled: stop.isCancelled,
+        loadingPct: stop.loadingPct,
+        coachLabels: stop.coachLabels ?? null,
+        coachLoadings: stop.coachLoadings ?? null,
+        loadingCategory: stop.loadingCategory ?? null,
+        typicalLoadingPct: stop.typicalLoadingPct ?? null,
+        updatedAt: now,
+      });
+    }
+  }
+
+  return Array.from(stopByKey.values());
+}
+
 export async function flushBatchToDb(
   batch: DrainedBatch,
   store?: TrainStateStore,
@@ -485,11 +574,26 @@ export async function flushBatchToDb(
   }
 
   // Sanitize any non-monotonic or delay-mismatched stop actuals before flushing
+  const sanitizedStopSeqsByRid = new Map<string, Set<number>>();
+  const dirtyStopSeqsByRid = batch.dirtyStopSeqsByRid;
   for (const svc of validServices) {
+    const dirtySeqs = dirtyStopSeqsByRid?.get(svc.rid);
+    if (
+      dirtyStopSeqsByRid &&
+      !svc.stopsReplaced &&
+      dirtySeqs !== "all" &&
+      (!dirtySeqs || dirtySeqs.size === 0)
+    ) {
+      continue;
+    }
     const { stops: cleanedStops, modifiedIndices } =
       sanitizeCorruptedStopActuals(svc.stops);
     if (modifiedIndices.length > 0) {
       svc.stops = cleanedStops;
+      sanitizedStopSeqsByRid.set(
+        svc.rid,
+        new Set(modifiedIndices.map((idx) => cleanedStops[idx].stopSeq)),
+      );
       const first = cleanedStops[0];
       const last = cleanedStops[cleanedStops.length - 1];
       const hasAnyActual = cleanedStops.some(
@@ -666,6 +770,7 @@ export async function flushBatchToDb(
 
   // Prune stale stops whenever a service's schedule was replaced or shortened
   const replacedServices = validServices.filter((svc) => svc.stopsReplaced);
+  const replacedRids = new Set(replacedServices.map((svc) => svc.rid));
   for (const chunk of chunkArray(replacedServices, 25)) {
     await Promise.all(
       chunk.map(async (svc) => {
@@ -679,56 +784,13 @@ export async function flushBatchToDb(
     );
   }
 
-  const stopByKey = new Map<
-    string,
-    {
-      rid: string;
-      stopSeq: number;
-      serviceDate: string;
-      tiploc: string;
-      stopType: string;
-      scheduledArr: Date | null;
-      scheduledDep: Date | null;
-      actualArr: Date | null;
-      actualDep: Date | null;
-      delayArrMin: number | null;
-      delayDepMin: number | null;
-      platform: string | null;
-      isCancelled: boolean;
-      loadingPct: number | null;
-      coachLabels: string[] | null;
-      coachLoadings: number[] | null;
-      loadingCategory: string | null;
-      typicalLoadingPct: number | null;
-      updatedAt: Date;
-    }
-  >();
-  for (const svc of validServices) {
-    for (const stop of svc.stops) {
-      stopByKey.set(`${svc.rid}|${stop.stopSeq}`, {
-        rid: svc.rid,
-        stopSeq: stop.stopSeq,
-        serviceDate: svc.serviceDate,
-        tiploc: stop.tiploc,
-        stopType: stop.stopType,
-        scheduledArr: stop.scheduledArr,
-        scheduledDep: stop.scheduledDep,
-        actualArr: stop.actualArr,
-        actualDep: stop.actualDep,
-        delayArrMin: stop.delayArrMin,
-        delayDepMin: stop.delayDepMin,
-        platform: stop.platform,
-        isCancelled: stop.isCancelled,
-        loadingPct: stop.loadingPct,
-        coachLabels: stop.coachLabels ?? null,
-        coachLoadings: stop.coachLoadings ?? null,
-        loadingCategory: stop.loadingCategory ?? null,
-        typicalLoadingPct: stop.typicalLoadingPct ?? null,
-        updatedAt: now,
-      });
-    }
-  }
-  const stopValues = Array.from(stopByKey.values());
+  const stopValues = collectStopRowsForFlush(
+    validServices,
+    dirtyStopSeqsByRid,
+    replacedRids,
+    sanitizedStopSeqsByRid,
+    now,
+  );
 
   for (const chunk of chunkArray(stopValues, 200)) {
     await db

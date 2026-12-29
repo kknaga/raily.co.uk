@@ -1280,3 +1280,127 @@ test("TrainStateStore evicts pendingTsByRid entries past the tightened 25m TTL a
   assert.equal(store.pendingTsCount, 0);
   assert.equal(store.droppedTsCount, 1);
 });
+
+test("TrainStateStore skips no-op forecast-only TS updates and tracks only modified stopSeqs", () => {
+  const store = new TrainStateStore();
+
+  // Initial schedule marks all stops dirty
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-29T18:00:00Z",
+        uR: {
+          schedule: {
+            rid: "202612298000001",
+            uid: "G12345",
+            trainId: "1A10",
+            ssd: "2026-12-29",
+            toc: "GW",
+            OR: { tpl: "PADTON", ptd: "18:00" },
+            IP: [
+              { tpl: "SLOUGH", pta: "18:15", ptd: "18:16" },
+              { tpl: "RDNGSTN", pta: "18:30", ptd: "18:32" },
+            ],
+            DT: { tpl: "DIDCOTP", pta: "18:45" },
+          },
+        },
+      }),
+    )!,
+  );
+
+  const b1 = store.drainDirtyBatch();
+  assert.equal(b1.services.length, 1);
+  assert.equal(b1.dirtyStopSeqsByRid?.get("202612298000001"), "all");
+
+  // Forecast-only minute-boundary TS (only `et` changed, no actuals/platform/cancellation) must NOT dirty the run
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-29T18:01:00Z",
+        uR: {
+          TS: {
+            rid: "202612298000001",
+            ssd: "2026-12-29",
+            Location: [
+              { tpl: "PADTON", ptd: "18:00", dep: { et: "18:01" } },
+              { tpl: "SLOUGH", pta: "18:15", ptd: "18:16", arr: { et: "18:16" }, dep: { et: "18:17" } },
+              { tpl: "RDNGSTN", pta: "18:30", ptd: "18:32", arr: { et: "18:31" }, dep: { et: "18:33" } },
+              { tpl: "DIDCOTP", pta: "18:45", arr: { et: "18:46" } },
+            ],
+          },
+        },
+      }),
+    )!,
+  );
+  const b2 = store.drainDirtyBatch();
+  assert.equal(b2.services.length, 0);
+
+  // Single-stop actual departure marks ONLY stopSeq 0 dirty
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-29T18:02:00Z",
+        uR: {
+          TS: {
+            rid: "202612298000001",
+            ssd: "2026-12-29",
+            Location: [
+              { tpl: "PADTON", ptd: "18:00", dep: { at: "18:01" }, plat: "3" },
+              { tpl: "SLOUGH", pta: "18:15", ptd: "18:16", arr: { et: "18:16" } },
+            ],
+          },
+        },
+      }),
+    )!,
+  );
+  const b3 = store.drainDirtyBatch();
+  assert.equal(b3.services.length, 1);
+  const dirtySeqs = b3.dirtyStopSeqsByRid?.get("202612298000001");
+  assert.ok(dirtySeqs instanceof Set);
+  assert.deepEqual(Array.from(dirtySeqs), [0]);
+
+  // Identical repeat of the same TS message must NOT re-dirty the run
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-29T18:03:00Z",
+        uR: {
+          TS: {
+            rid: "202612298000001",
+            ssd: "2026-12-29",
+            Location: [
+              { tpl: "PADTON", ptd: "18:00", dep: { at: "18:01" }, plat: "3" },
+            ],
+          },
+        },
+      }),
+    )!,
+  );
+  const b4 = store.drainDirtyBatch();
+  assert.equal(b4.services.length, 0);
+
+  // Formation update dirties the run without marking any stops dirty
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-29T18:04:00Z",
+        uR: {
+          scheduleFormations: {
+            rid: "202612298000001",
+            formation: {
+              coaches: {
+                coach: [
+                  { coachNumber: "A", coachClass: "Standard" },
+                  { coachNumber: "B", coachClass: "Standard" },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    )!,
+  );
+  const b5 = store.drainDirtyBatch();
+  assert.equal(b5.services.length, 1);
+  assert.equal(b5.dirtyStopSeqsByRid?.get("202612298000001"), undefined);
+});

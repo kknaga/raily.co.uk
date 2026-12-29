@@ -5,12 +5,13 @@ import {
   actualDurationMinutes,
   buildMissingRouteRows,
   clearRouteIdCache,
+  collectStopRowsForFlush,
   collectUniqueRoutePairs,
   isValidServiceForDb,
   sanitizeCorruptedStopActuals,
 } from "./flusher";
 import { isJourneyInActiveHydrationWindow } from "./timetable-ingestor";
-import type { ActiveStopState } from "./state-store";
+import type { ActiveServiceState, ActiveStopState } from "./state-store";
 
 function makeStop(stopSeq: number, tiploc: string, stopType: "OR" | "IP" | "DT"): ActiveStopState {
   return {
@@ -478,4 +479,93 @@ test("isJourneyInActiveHydrationWindow hydrates only services inside the [-6h, +
 
   // clearRouteIdCache is callable without DB access
   clearRouteIdCache();
+});
+
+test("collectStopRowsForFlush emits only dirty/sanitized stops while honoring replaced schedules and legacy callers", () => {
+  const now = new Date("2026-12-29T18:15:00Z");
+  const svc: ActiveServiceState = {
+    rid: "202612298000099",
+    uid: "G99999",
+    headcode: "1A99",
+    serviceDate: "2026-12-29",
+    tocCode: "GW",
+    originTiploc: "PADTON",
+    destTiploc: "DIDCOTP",
+    scheduledDeparture: now,
+    scheduledArrival: now,
+    actualDeparture: null,
+    actualArrival: null,
+    delayMin: null,
+    maxDelayMin: null,
+    isCancelled: false,
+    isPartCancelled: false,
+    cancelReasonCode: null,
+    lateReasonCode: null,
+    delayRepayTier: "none",
+    delayRepayEligible: false,
+    carriageCount: 5,
+    totalSeats: 300,
+    totalLengthMm: 130000,
+    fleetId: "800/0",
+    trainClass: "Class 800",
+    unitNumbers: ["800001"],
+    defectCount: 0,
+    liveLoadingPct: null,
+    liveLoadingCoaches: null,
+    liveLoadingTiploc: null,
+    liveLoadingUpdatedAt: null,
+    status: "running",
+    stops: [
+      makeStop(0, "PADTON", "OR"),
+      makeStop(1, "SLOUGH", "IP"),
+      makeStop(2, "RDNGSTN", "IP"),
+      makeStop(3, "DIDCOTP", "DT"),
+    ],
+    stopsReplaced: false,
+    deactivated: false,
+    lastUpdatedAt: now,
+  };
+
+  // Single dirty stop + 1 sanitized stop -> only those 2 rows emitted
+  const partial = collectStopRowsForFlush(
+    [svc],
+    new Map([["202612298000099", new Set([2])]]),
+    new Set(),
+    new Map([["202612298000099", new Set([0])]]),
+    now,
+  );
+  assert.deepEqual(
+    partial.map((r) => r.stopSeq),
+    [0, 2],
+  );
+
+  // Run-only update (e.g. consist/formation) -> 0 stop rows emitted
+  const runOnly = collectStopRowsForFlush(
+    [svc],
+    new Map(),
+    new Set(),
+    new Map(),
+    now,
+  );
+  assert.equal(runOnly.length, 0);
+
+  // Replaced schedule -> all 4 stops emitted regardless of dirty map
+  const replaced = collectStopRowsForFlush(
+    [svc],
+    new Map(),
+    new Set(["202612298000099"]),
+    new Map(),
+    now,
+  );
+  assert.equal(replaced.length, 4);
+
+  // Legacy caller omitting dirtyStopSeqsByRid -> all 4 stops emitted
+  const legacy = collectStopRowsForFlush(
+    [svc],
+    undefined,
+    new Set(),
+    new Map(),
+    now,
+  );
+  assert.equal(legacy.length, 4);
 });
