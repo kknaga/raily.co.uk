@@ -1,10 +1,15 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/seo";
 
-// Secondary AI crawlers — bounded discovery ONLY (cheap overview pages + Crawl-delay: 30).
-// PERMANENT POLICY (do NOT revert to Disallow: / or full Allow: / — see ~/kkops/kktrace/BOT_POLICY_AND_AUDIT_LOG.md):
-// Tier-1 allowed crawlers (Google, Bing/Azure, OpenAI/ChatGPT, Claude, Meta/Muse) inherit User-agent: *.
+// Secondary & bulk AI training crawlers — bounded discovery ONLY (cheap overview pages + Crawl-delay: 30).
+// PERMANENT POLICY (see ~/kkops/kktrace/BOT_POLICY_AND_AUDIT_LOG.md):
+// Tier-1 search & live assistant fetchers (Google, Bing/Azure, OpenAI/ChatGPT, Claude-User/SearchBot,
+// facebookexternalhit, Meta-ExternalFetcher, Muse) inherit User-agent: *.
+// Bulk training crawlers (ClaudeBot, meta-webindexer, meta-externalagent) stay bounded on secondary sites.
 const SECONDARY_AI_BOTS = [
+  "ClaudeBot",
+  "meta-webindexer",
+  "meta-externalagent",
   "PerplexityBot",
   "Perplexity-User",
   "ExaSearchBot",
