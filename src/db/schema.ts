@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   customType,
@@ -185,6 +186,9 @@ export const serviceStops = pgTable(
     primaryKey({ columns: [table.rid, table.stopSeq] }),
     index("service_stops_date_idx").on(table.serviceDate),
     index("service_stops_tiploc_date_idx").on(table.tiploc, table.serviceDate),
+    index("service_stops_loading_any_date_idx")
+      .on(table.serviceDate, table.tiploc)
+      .where(sql`loading_pct IS NOT NULL OR coach_loadings IS NOT NULL`),
   ],
 );
 
@@ -219,15 +223,17 @@ export const consistAllocations = pgTable(
   (table) => [
     uniqueIndex("consist_allocations_key_idx").on(table.allocationKey),
     index("consist_allocations_date_idx").on(table.serviceDate),
-    index("consist_allocations_date_headcode_idx").on(
-      table.serviceDate,
-      table.headcode,
-    ),
     index("consist_allocations_rid_idx").on(table.rid),
     index("consist_allocations_class_idx").on(
       table.trainClass,
       table.serviceDate,
     ),
+    index("consist_allocations_class_defects_idx")
+      .on(table.trainClass, table.serviceDate)
+      .where(sql`defect_count > 0 AND rid IS NOT NULL`),
+    index("consist_allocations_unlinked_date_idx")
+      .on(table.serviceDate, table.headcode)
+      .where(sql`rid IS NULL`),
   ],
 );
 

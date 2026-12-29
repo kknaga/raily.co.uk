@@ -85,9 +85,9 @@ export interface DrainedBatch {
   deletedTrainKeys: Array<{ serviceDate: string; headcode: string }>;
 }
 
-const MAX_PENDING_TS_RIDS = 25_000;
-const MAX_PENDING_TS_EVENTS_PER_RID = 20;
-const PENDING_TS_TTL_MS = 120 * 60_000;
+export const MAX_PENDING_TS_RIDS = 8_000;
+export const MAX_PENDING_TS_EVENTS_PER_RID = 10;
+export const PENDING_TS_TTL_MS = 25 * 60_000;
 
 /**
  * Computes whole-minute delay by truncating sub-minute residuals toward zero

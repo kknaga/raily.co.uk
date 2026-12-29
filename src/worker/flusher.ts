@@ -332,6 +332,28 @@ export function buildMissingRouteRows(
   return missing;
 }
 
+const CONSIST_BACKFILL_INTERVAL_MS = 180_000;
+
+interface PersistentRouteIdCache {
+  loaded: boolean;
+  byPair: Map<string, number>;
+  slugs: Set<string>;
+}
+
+const routeIdCache: PersistentRouteIdCache = {
+  loaded: false,
+  byPair: new Map<string, number>(),
+  slugs: new Set<string>(),
+};
+
+let lastConsistBackfillMs = 0;
+
+export function clearRouteIdCache(): void {
+  routeIdCache.loaded = false;
+  routeIdCache.byPair.clear();
+  routeIdCache.slugs.clear();
+}
+
 export async function ensureRouteIdsForPairs(
   pairs: ReadonlyArray<RoutePair>,
 ): Promise<Map<string, number>> {
@@ -339,22 +361,37 @@ export async function ensureRouteIdsForPairs(
   const routeIdByPair = new Map<string, number>();
   if (pairMap.size === 0) return routeIdByPair;
 
-  const existing = await db
-    .select({
-      id: routes.id,
-      originTiploc: routes.originTiploc,
-      destTiploc: routes.destTiploc,
-      slug: routes.slug,
-    })
-    .from(routes);
+  if (!routeIdCache.loaded) {
+    const existing = await db
+      .select({
+        id: routes.id,
+        originTiploc: routes.originTiploc,
+        destTiploc: routes.destTiploc,
+        slug: routes.slug,
+      })
+      .from(routes);
 
-  const existingSlugs = new Set<string>();
-  for (const row of existing) {
-    routeIdByPair.set(`${row.originTiploc}|${row.destTiploc}`, row.id);
-    existingSlugs.add(row.slug);
+    routeIdCache.byPair.clear();
+    routeIdCache.slugs.clear();
+    for (const row of existing) {
+      routeIdCache.byPair.set(`${row.originTiploc}|${row.destTiploc}`, row.id);
+      routeIdCache.slugs.add(row.slug);
+    }
+    routeIdCache.loaded = true;
   }
 
-  const missing = buildMissingRouteRows(pairMap, routeIdByPair, existingSlugs);
+  for (const key of pairMap.keys()) {
+    const cachedId = routeIdCache.byPair.get(key);
+    if (cachedId !== undefined) {
+      routeIdByPair.set(key, cachedId);
+    }
+  }
+
+  const missing = buildMissingRouteRows(
+    pairMap,
+    routeIdByPair,
+    routeIdCache.slugs,
+  );
 
   for (const chunk of chunkArray(missing, 100)) {
     const inserted = await db
@@ -365,10 +402,14 @@ export async function ensureRouteIdsForPairs(
         id: routes.id,
         originTiploc: routes.originTiploc,
         destTiploc: routes.destTiploc,
+        slug: routes.slug,
       });
 
     for (const row of inserted) {
-      routeIdByPair.set(`${row.originTiploc}|${row.destTiploc}`, row.id);
+      const key = `${row.originTiploc}|${row.destTiploc}`;
+      routeIdCache.byPair.set(key, row.id);
+      routeIdCache.slugs.add(row.slug);
+      routeIdByPair.set(key, row.id);
     }
   }
 
@@ -382,10 +423,18 @@ export async function ensureRouteIdsForPairs(
         id: routes.id,
         originTiploc: routes.originTiploc,
         destTiploc: routes.destTiploc,
+        slug: routes.slug,
       })
       .from(routes);
+    routeIdCache.byPair.clear();
+    routeIdCache.slugs.clear();
     for (const row of refreshed) {
-      routeIdByPair.set(`${row.originTiploc}|${row.destTiploc}`, row.id);
+      const key = `${row.originTiploc}|${row.destTiploc}`;
+      routeIdCache.byPair.set(key, row.id);
+      routeIdCache.slugs.add(row.slug);
+      if (pairMap.has(key)) {
+        routeIdByPair.set(key, row.id);
+      }
     }
   }
 
@@ -710,8 +759,15 @@ export async function flushBatchToDb(
 
   await upsertConsists(batch.consists, now);
 
-  // Backfill any newly stored consist allocations onto matching recent service_runs
-  if (batch.consists.length > 0 || validServices.length > 0) {
+  // Backfill newly stored consist allocations immediately when consists arrive,
+  // or at most every 3 minutes when only service_runs flushed.
+  const nowMs = Date.now();
+  if (
+    batch.consists.length > 0 ||
+    (validServices.length > 0 &&
+      nowMs - lastConsistBackfillMs >= CONSIST_BACKFILL_INTERVAL_MS)
+  ) {
+    lastConsistBackfillMs = nowMs;
     await backfillConsistAllocations(store, { lookbackDays: 2 });
   }
 
@@ -1275,6 +1331,10 @@ export async function backfillStoredStationNames(): Promise<{
         .where(eq(routes.id, r.id));
       routesUpdated += 1;
     }
+  }
+
+  if (routesUpdated > 0) {
+    clearRouteIdCache();
   }
 
   const stationRows = await db.execute(sql`

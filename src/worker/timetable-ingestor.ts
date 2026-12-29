@@ -23,7 +23,11 @@ import {
   type LandingZoneClient,
   type LandingZoneObject,
 } from "@/lib/gcs/landing-zone";
-import { computeDelayRepay, getTodayUkDateStr } from "@/lib/rail/operators";
+import {
+  addCalendarDays,
+  computeDelayRepay,
+  getTodayUkDateStr,
+} from "@/lib/rail/operators";
 import {
   buildMissingRouteRows,
   collectUniqueRoutePairs,
@@ -110,6 +114,38 @@ class RouteIdCache {
   }
 }
 
+const ACTIVE_HYDRATION_WINDOW_MS = 6 * 3600 * 1000;
+
+/**
+ * Matches `hydrateActiveServicesFromDb`'s [-6h, +6h] window so daily
+ * PPTimetable ingests persist all journeys to PostgreSQL without inflating
+ * worker RAM with tens of thousands of far-future services.
+ */
+export function isJourneyInActiveHydrationWindow(
+  j: Pick<
+    ParsedDarwinTimetableJourney,
+    "ssd" | "scheduledDeparture" | "scheduledArrival"
+  >,
+  now: Date = new Date(),
+): boolean {
+  const todayUk = getTodayUkDateStr(now);
+  const yesterdayUk = addCalendarDays(todayUk, -1);
+  if (j.ssd < yesterdayUk) return false;
+
+  const arrRef = j.scheduledArrival ?? j.scheduledDeparture;
+  const depRef = j.scheduledDeparture ?? j.scheduledArrival;
+  if (!arrRef && !depRef) {
+    return j.ssd === todayUk;
+  }
+
+  const nowMs = now.getTime();
+  const minMs = nowMs - ACTIVE_HYDRATION_WINDOW_MS;
+  const maxMs = nowMs + ACTIVE_HYDRATION_WINDOW_MS;
+  if (arrRef && arrRef.getTime() < minMs) return false;
+  if (depRef && depRef.getTime() > maxMs) return false;
+  return true;
+}
+
 async function flushDarwinBatch(
   batch: ParsedDarwinTimetableJourney[],
   routeCache: RouteIdCache,
@@ -178,7 +214,13 @@ async function flushDarwinBatch(
 
   if (store) {
     for (const j of items) {
-      if (j.ssd < todayUk || store.getService(j.rid)) continue;
+      if (
+        j.ssd < todayUk ||
+        !isJourneyInActiveHydrationWindow(j, now) ||
+        store.getService(j.rid)
+      ) {
+        continue;
+      }
       const dr = computeDelayRepay(null, false, j.tocCode);
       store.hydrateService({
         rid: j.rid,

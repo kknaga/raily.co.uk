@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseConsistXml } from "@/lib/feeds/consist-parser";
 import { parseDarwinMessage } from "@/lib/feeds/darwin-parser";
-import { TrainStateStore } from "./state-store";
+import {
+  MAX_PENDING_TS_EVENTS_PER_RID,
+  MAX_PENDING_TS_RIDS,
+  PENDING_TS_TTL_MS,
+  TrainStateStore,
+} from "./state-store";
 
 test("TrainStateStore merges Consist arriving before Darwin schedule and computes Delay Repay", () => {
   const store = new TrainStateStore();
@@ -1239,4 +1244,39 @@ test("TrainStateStore preserves stop loading across Darwin clear events and capt
   assert.equal(completed.status, "completed");
   assert.equal(completed.liveLoadingPct, null);
   assert.equal(completed.stops[2].loadingPct, 64);
+});
+
+test("TrainStateStore evicts pendingTsByRid entries past the tightened 25m TTL and enforces cap", () => {
+  assert.ok(MAX_PENDING_TS_RIDS <= 10_000);
+  assert.ok(MAX_PENDING_TS_EVENTS_PER_RID <= 10);
+  assert.equal(PENDING_TS_TTL_MS, 25 * 60_000);
+
+  const store = new TrainStateStore();
+  const baseMs = Date.parse("2026-12-29T08:00:00Z");
+
+  // Buffer an unmatched TS message at 08:00
+  store.applyDarwinEvents(
+    parseDarwinMessage(
+      JSON.stringify({
+        ts: "2026-12-29T08:00:00Z",
+        uR: {
+          TS: {
+            rid: "202612299990001",
+            ssd: "2026-12-29",
+            Location: [{ tpl: "PADTON", ptd: "09:00", dep: { et: "09:01" } }],
+          },
+        },
+      }),
+    )!,
+  );
+  assert.equal(store.pendingTsCount, 1);
+
+  // At +20m it is still retained
+  store.evictStale(baseMs + 20 * 60_000);
+  assert.equal(store.pendingTsCount, 1);
+
+  // At +26m it is evicted and counted as dropped
+  store.evictStale(baseMs + 26 * 60_000);
+  assert.equal(store.pendingTsCount, 0);
+  assert.equal(store.droppedTsCount, 1);
 });

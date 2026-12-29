@@ -872,33 +872,35 @@ export async function pruneOldStopsAndConsists(
   };
 }
 
-function getUkDowAndSlot(
+const UK_DATETIME_FMT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+const UK_WEEKDAY_MAP: Record<string, number> = {
+  Mon: 0,
+  Tue: 1,
+  Wed: 2,
+  Thu: 3,
+  Fri: 4,
+  Sat: 5,
+  Sun: 6,
+};
+
+export function getUkDowAndSlot(
   dt: Date,
 ): { dow: number; slot30m: number; slot15m: number; yearMonth: string } {
-  const fmt = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/London",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
   const parts: Record<string, string> = {};
-  for (const p of fmt.formatToParts(dt)) {
+  for (const p of UK_DATETIME_FMT.formatToParts(dt)) {
     if (p.type !== "literal") parts[p.type] = p.value;
   }
-  const weekdayMap: Record<string, number> = {
-    Mon: 0,
-    Tue: 1,
-    Wed: 2,
-    Thu: 3,
-    Fri: 4,
-    Sat: 5,
-    Sun: 6,
-  };
-  const dow = weekdayMap[parts.weekday ?? "Mon"] ?? 0;
+  const dow = UK_WEEKDAY_MAP[parts.weekday ?? "Mon"] ?? 0;
   const hour = Number(parts.hour === "24" ? "0" : parts.hour ?? "0");
   const minute = Number(parts.minute ?? "0");
   const slot30m = hour * 2 + (minute >= 30 ? 1 : 0);
@@ -1041,8 +1043,13 @@ export function accumulateUidCrowdingSample(
  * Rolls up observed stop-level & per-carriage loading readings into permanent
  * multi-dimensional crowding tables (`crowding_stop_rollups`, `station_crowding_profiles`)
  * and refreshes rolling 90-day per-UID profiles (`crowding_uid_profiles`).
+ * Partitions by TOC and streams flushes to cap peak V8 heap usage.
  */
-export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
+export async function refreshCrowdingRollups(
+  dates: string[],
+  options?: { shouldAbort?: () => boolean },
+): Promise<void> {
+  const shouldAbort = options?.shouldAbort;
   const excludedTocsSql = sql.join(
     EXCLUDED_TOC_CODES.map((c) => sql`${c}`),
     sql`, `,
@@ -1055,6 +1062,7 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
 
   const tomorrowUk = addCalendarDays(getTodayUkDateStr(), 1);
   for (const yearMonth of affectedMonths) {
+    if (shouldAbort?.()) return;
     const monthStart = `${yearMonth}-01`;
     const [yr, mo] = yearMonth.split("-").map(Number);
     const nextMonthDate = new Date(Date.UTC(yr, mo, 1))
@@ -1063,8 +1071,23 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
     const monthEndExclusive =
       nextMonthDate < tomorrowUk ? nextMonthDate : tomorrowUk;
 
-    const rollupMap = new Map<string, CrowdingRollupBucket>();
-    const darwinTocsSet = new Set<string>();
+    const monthTocRes = await db.execute(sql`
+      SELECT DISTINCT sr.toc_code
+      FROM service_stops st
+      INNER JOIN service_runs sr ON sr.rid = st.rid
+      WHERE st.service_date >= ${monthStart}
+        AND st.service_date < ${monthEndExclusive}
+        AND (st.loading_pct IS NOT NULL OR st.coach_loadings IS NOT NULL)
+        AND sr.route_id IS NOT NULL
+        AND NOT sr.is_cancelled
+        AND NOT st.is_cancelled
+        AND sr.toc_code NOT IN (${excludedTocsSql})
+        AND COALESCE(st.scheduled_dep, st.scheduled_arr) IS NOT NULL
+    `);
+    const monthTocs = (monthTocRes.rows as Array<{ toc_code?: unknown }>)
+      .map((r) => String(r.toc_code ?? "").trim())
+      .filter(Boolean);
+
     const stationMap = new Map<
       string,
       {
@@ -1078,208 +1101,231 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
       }
     >();
 
-    for (
-      let day = monthStart;
-      day < monthEndExclusive;
-      day = addCalendarDays(day, 1)
-    ) {
-      const stopRes = await db.execute(sql`
-        SELECT
-          sr.route_id,
-          st.tiploc,
-          sr.toc_code,
-          COALESCE(sr.carriage_count, array_length(st.coach_loadings, 1), 0)::int AS coach_count,
-          COALESCE(st.scheduled_dep, st.scheduled_arr) AS sched_ts,
-          st.loading_pct,
-          st.coach_labels,
-          st.coach_loadings
-        FROM service_stops st
-        INNER JOIN service_runs sr ON sr.rid = st.rid
-        WHERE st.service_date = ${day}
-          AND (st.loading_pct IS NOT NULL OR st.coach_loadings IS NOT NULL)
-          AND sr.route_id IS NOT NULL
-          AND NOT sr.is_cancelled
-          AND NOT st.is_cancelled
-          AND sr.toc_code NOT IN (${excludedTocsSql})
-          AND COALESCE(st.scheduled_dep, st.scheduled_arr) IS NOT NULL
-      `);
+    // Process one TOC at a time so rollupMap only holds a single operator per month
+    for (const monthToc of monthTocs) {
+      if (shouldAbort?.()) return;
+      const rollupMap = new Map<string, CrowdingRollupBucket>();
 
-      for (const row of stopRes.rows as Array<Record<string, unknown>>) {
-      const schedRaw = row.sched_ts;
-      const dt = schedRaw instanceof Date ? schedRaw : new Date(String(schedRaw));
-      if (Number.isNaN(dt.getTime())) continue;
+      for (
+        let day = monthStart;
+        day < monthEndExclusive;
+        day = addCalendarDays(day, 1)
+      ) {
+        if (shouldAbort?.()) return;
+        const stopRes = await db.execute(sql`
+          SELECT
+            sr.route_id,
+            st.tiploc,
+            sr.toc_code,
+            COALESCE(sr.carriage_count, array_length(st.coach_loadings, 1), 0)::int AS coach_count,
+            COALESCE(st.scheduled_dep, st.scheduled_arr) AS sched_ts,
+            st.loading_pct,
+            st.coach_labels,
+            st.coach_loadings
+          FROM service_stops st
+          INNER JOIN service_runs sr ON sr.rid = st.rid
+          WHERE st.service_date = ${day}
+            AND sr.toc_code = ${monthToc}
+            AND (st.loading_pct IS NOT NULL OR st.coach_loadings IS NOT NULL)
+            AND sr.route_id IS NOT NULL
+            AND NOT sr.is_cancelled
+            AND NOT st.is_cancelled
+            AND sr.toc_code NOT IN (${excludedTocsSql})
+            AND COALESCE(st.scheduled_dep, st.scheduled_arr) IS NOT NULL
+        `);
 
-      const { dow, slot30m, slot15m, yearMonth: ukYm } = getUkDowAndSlot(dt);
-      const effectiveYm = ukYm || yearMonth;
-      const routeId = Number(row.route_id);
-      const tiploc = String(row.tiploc);
-      const tocCode = String(row.toc_code);
-      const labels = parsePgTextArray(row.coach_labels);
-      const loads = parsePgIntArray(row.coach_loadings);
-      const validLoads =
-        loads?.filter((v) => Number.isFinite(v) && v >= 0 && v <= 100) ?? [];
-      const pctRaw =
-        row.loading_pct != null
-          ? Number(row.loading_pct)
-          : validLoads.length > 0
-            ? Math.round(
-                validLoads.reduce((a, b) => a + b, 0) / validLoads.length,
-              )
-            : null;
-      if (pctRaw == null || !Number.isFinite(pctRaw)) continue;
-      const pct = pctRaw;
-      const coachCount =
-        loads && loads.length > 0
-          ? loads.length
-          : Math.max(0, Number(row.coach_count ?? 0));
+        for (const row of stopRes.rows as Array<Record<string, unknown>>) {
+          const schedRaw = row.sched_ts;
+          const dt =
+            schedRaw instanceof Date ? schedRaw : new Date(String(schedRaw));
+          if (Number.isNaN(dt.getTime())) continue;
 
-      const rKey = `${effectiveYm}|${dow}|${slot30m}|${routeId}|${tiploc}|${tocCode}|${coachCount}`;
-      let bucket = rollupMap.get(rKey);
-      if (!bucket) {
-        bucket = {
-          yearMonth: effectiveYm,
-          dow,
-          slot30m,
-          routeId,
-          tiploc,
-          tocCode,
-          coachCount,
-          sampleCount: 0,
-          sumPct: 0,
-          highCount: 0,
-          veryHighCount: 0,
-          shortFormCount: 0,
-          coachLabels: null,
-          coachSumPct: null,
-          coachSampleCnt: null,
-          coachHighCnt: null,
-        };
-        rollupMap.set(rKey, bucket);
-        darwinTocsSet.add(tocCode);
+          const { dow, slot30m, slot15m, yearMonth: ukYm } = getUkDowAndSlot(dt);
+          const effectiveYm = ukYm || yearMonth;
+          const routeId = Number(row.route_id);
+          const tiploc = String(row.tiploc);
+          const tocCode = String(row.toc_code);
+          const labels = parsePgTextArray(row.coach_labels);
+          const loads = parsePgIntArray(row.coach_loadings);
+          const validLoads =
+            loads?.filter((v) => Number.isFinite(v) && v >= 0 && v <= 100) ?? [];
+          const pctRaw =
+            row.loading_pct != null
+              ? Number(row.loading_pct)
+              : validLoads.length > 0
+                ? Math.round(
+                    validLoads.reduce((a, b) => a + b, 0) / validLoads.length,
+                  )
+                : null;
+          if (pctRaw == null || !Number.isFinite(pctRaw)) continue;
+          const pct = pctRaw;
+          const coachCount =
+            loads && loads.length > 0
+              ? loads.length
+              : Math.max(0, Number(row.coach_count ?? 0));
+
+          const rKey = `${effectiveYm}|${dow}|${slot30m}|${routeId}|${tiploc}|${tocCode}|${coachCount}`;
+          let bucket = rollupMap.get(rKey);
+          if (!bucket) {
+            bucket = {
+              yearMonth: effectiveYm,
+              dow,
+              slot30m,
+              routeId,
+              tiploc,
+              tocCode,
+              coachCount,
+              sampleCount: 0,
+              sumPct: 0,
+              highCount: 0,
+              veryHighCount: 0,
+              shortFormCount: 0,
+              coachLabels: null,
+              coachSumPct: null,
+              coachSampleCnt: null,
+              coachHighCnt: null,
+            };
+            rollupMap.set(rKey, bucket);
+          }
+
+          accumulateCrowdingRollupSample(bucket, pct, labels, loads);
+
+          const dowGrp = dowToGroup(dow);
+          const sKey = `${effectiveYm}|${dowGrp}|${slot15m}|${tiploc}`;
+          let sBucket = stationMap.get(sKey);
+          if (!sBucket) {
+            sBucket = {
+              periodKey: effectiveYm,
+              dowGroup: dowGrp,
+              slot15m,
+              tiploc,
+              count: 0,
+              sumPct: 0,
+              peakPct: 0,
+            };
+            stationMap.set(sKey, sBucket);
+          }
+          sBucket.count += 1;
+          sBucket.sumPct += pct;
+          if (pct > sBucket.peakPct) sBucket.peakPct = pct;
+        }
+        await new Promise<void>((r) => setImmediate(r));
       }
 
-      accumulateCrowdingRollupSample(bucket, pct, labels, loads);
+      if (shouldAbort?.()) {
+        rollupMap.clear();
+        return;
+      }
 
-      const dowGrp = dowToGroup(dow);
-      const sKey = `${effectiveYm}|${dowGrp}|${slot15m}|${tiploc}`;
-      let sBucket = stationMap.get(sKey);
-      if (!sBucket) {
-        sBucket = {
-          periodKey: effectiveYm,
-          dowGroup: dowGrp,
-          slot15m,
-          tiploc,
-          count: 0,
-          sumPct: 0,
-          peakPct: 0,
-        };
-        stationMap.set(sKey, sBucket);
+      if (rollupMap.size > 0) {
+        await db.transaction(async (tx) => {
+          const now = new Date();
+          const flushRollupChunk = async (
+            chunk: Array<typeof crowdingStopRollups.$inferInsert>,
+          ) => {
+            if (chunk.length === 0) return;
+            if (yearMonth >= "2026-12") {
+              await tx
+                .insert(crowdingStopRollups)
+                .values(chunk)
+                .onConflictDoUpdate({
+                  target: [
+                    crowdingStopRollups.yearMonth,
+                    crowdingStopRollups.dow,
+                    crowdingStopRollups.slot30m,
+                    crowdingStopRollups.routeId,
+                    crowdingStopRollups.tiploc,
+                    crowdingStopRollups.tocCode,
+                    crowdingStopRollups.coachCount,
+                  ],
+                  set: {
+                    sampleCount: sql`excluded.sample_count`,
+                    sumPct: sql`excluded.sum_pct`,
+                    highCount: sql`excluded.high_count`,
+                    veryHighCount: sql`excluded.very_high_count`,
+                    coachLabels: sql`excluded.coach_labels`,
+                    coachSumPct: sql`excluded.coach_sum_pct`,
+                    coachSampleCnt: sql`excluded.coach_sample_cnt`,
+                    coachHighCnt: sql`excluded.coach_high_cnt`,
+                    updatedAt: now,
+                  },
+                });
+            } else {
+              // Preserve full-month RDM historical rollups for pre-2026-12 months.
+              await tx
+                .insert(crowdingStopRollups)
+                .values(chunk)
+                .onConflictDoNothing();
+            }
+          };
+
+          if (yearMonth >= "2026-12") {
+            // Scope delete to this single Darwin TOC so historical RDM operators
+            // (e.g. XC, NT, LE) in the same month are never wiped.
+            await tx.execute(sql`
+              DELETE FROM crowding_stop_rollups
+              WHERE year_month = ${yearMonth}
+                AND toc_code = ${monthToc}
+            `);
+          }
+
+          let rollupBatch: Array<typeof crowdingStopRollups.$inferInsert> = [];
+          for (const [key, b] of rollupMap) {
+            rollupBatch.push({
+              yearMonth: b.yearMonth,
+              dow: b.dow,
+              slot30m: b.slot30m,
+              routeId: b.routeId,
+              tiploc: b.tiploc,
+              tocCode: b.tocCode,
+              coachCount: b.coachCount,
+              sampleCount: b.sampleCount,
+              sumPct: b.sumPct,
+              highCount: b.highCount,
+              veryHighCount: b.veryHighCount,
+              shortFormCount: b.shortFormCount,
+              coachLabels: b.coachLabels,
+              coachSumPct:
+                b.coachSumPct && b.coachSumPct.length > 0 ? b.coachSumPct : null,
+              coachSampleCnt:
+                b.coachSampleCnt && b.coachSampleCnt.length > 0
+                  ? b.coachSampleCnt
+                  : null,
+              coachHighCnt:
+                b.coachHighCnt && b.coachHighCnt.length > 0
+                  ? b.coachHighCnt
+                  : null,
+              updatedAt: now,
+            });
+            rollupMap.delete(key);
+            if (rollupBatch.length >= 250) {
+              await flushRollupChunk(rollupBatch);
+              rollupBatch = [];
+            }
+          }
+          if (rollupBatch.length > 0) {
+            await flushRollupChunk(rollupBatch);
+          }
+        });
       }
-      sBucket.count += 1;
-      sBucket.sumPct += pct;
-      if (pct > sBucket.peakPct) sBucket.peakPct = pct;
-      }
+      rollupMap.clear();
       await new Promise<void>((r) => setImmediate(r));
     }
 
-    const darwinTocs = Array.from(darwinTocsSet);
+    if (shouldAbort?.()) {
+      stationMap.clear();
+      return;
+    }
 
     await db.transaction(async (tx) => {
       const now = new Date();
-      const flushRollupChunk = async (
-        chunk: Array<typeof crowdingStopRollups.$inferInsert>,
-      ) => {
-        if (chunk.length === 0) return;
-        if (yearMonth >= "2026-12") {
-          await tx
-            .insert(crowdingStopRollups)
-            .values(chunk)
-            .onConflictDoUpdate({
-              target: [
-                crowdingStopRollups.yearMonth,
-                crowdingStopRollups.dow,
-                crowdingStopRollups.slot30m,
-                crowdingStopRollups.routeId,
-                crowdingStopRollups.tiploc,
-                crowdingStopRollups.tocCode,
-                crowdingStopRollups.coachCount,
-              ],
-              set: {
-                sampleCount: sql`excluded.sample_count`,
-                sumPct: sql`excluded.sum_pct`,
-                highCount: sql`excluded.high_count`,
-                veryHighCount: sql`excluded.very_high_count`,
-                coachLabels: sql`excluded.coach_labels`,
-                coachSumPct: sql`excluded.coach_sum_pct`,
-                coachSampleCnt: sql`excluded.coach_sample_cnt`,
-                coachHighCnt: sql`excluded.coach_high_cnt`,
-                updatedAt: now,
-              },
-            });
-        } else {
-          // Preserve full-month RDM historical rollups for pre-2026-12 months.
-          await tx
-            .insert(crowdingStopRollups)
-            .values(chunk)
-            .onConflictDoNothing();
-        }
-      };
-
-      if (yearMonth >= "2026-12") {
-        // Scope deletes to Darwin TOCs observed in this batch so historical RDM
-        // operators (e.g. XC, NT, LE) in the same month are never wiped.
-        if (darwinTocs.length > 0) {
-          const darwinTocsSql = sql.join(
-            darwinTocs.map((t) => sql`${t}`),
-            sql`, `,
-          );
-          await tx.execute(sql`
-            DELETE FROM crowding_stop_rollups
-            WHERE year_month = ${yearMonth}
-              AND toc_code IN (${darwinTocsSql})
-          `);
-        }
-      }
-
-      let rollupBatch: Array<typeof crowdingStopRollups.$inferInsert> = [];
-      for (const b of rollupMap.values()) {
-        rollupBatch.push({
-          yearMonth: b.yearMonth,
-          dow: b.dow,
-          slot30m: b.slot30m,
-          routeId: b.routeId,
-          tiploc: b.tiploc,
-          tocCode: b.tocCode,
-          coachCount: b.coachCount,
-          sampleCount: b.sampleCount,
-          sumPct: b.sumPct,
-          highCount: b.highCount,
-          veryHighCount: b.veryHighCount,
-          shortFormCount: b.shortFormCount,
-          coachLabels: b.coachLabels,
-          coachSumPct: b.coachSumPct && b.coachSumPct.length > 0 ? b.coachSumPct : null,
-          coachSampleCnt: b.coachSampleCnt && b.coachSampleCnt.length > 0 ? b.coachSampleCnt : null,
-          coachHighCnt: b.coachHighCnt && b.coachHighCnt.length > 0 ? b.coachHighCnt : null,
-          updatedAt: now,
-        });
-        if (rollupBatch.length >= 250) {
-          await flushRollupChunk(rollupBatch);
-          rollupBatch = [];
-        }
-      }
-      if (rollupBatch.length > 0) {
-        await flushRollupChunk(rollupBatch);
-        rollupBatch = [];
-      }
-      rollupMap.clear();
-
       await tx.execute(sql`
         DELETE FROM station_crowding_profiles
         WHERE source = 'darwin_stops'
           AND period_key = ${yearMonth}
       `);
       let stBatch: Array<typeof stationCrowdingProfiles.$inferInsert> = [];
-      for (const s of stationMap.values()) {
+      for (const [key, s] of stationMap) {
         stBatch.push({
           source: "darwin_stops",
           periodKey: s.periodKey,
@@ -1293,6 +1339,7 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
           alightersAvg: null,
           updatedAt: now,
         });
+        stationMap.delete(key);
         if (stBatch.length >= 300) {
           await tx
             .insert(stationCrowdingProfiles)
@@ -1306,11 +1353,12 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
           .insert(stationCrowdingProfiles)
           .values(stBatch)
           .onConflictDoNothing();
-        stBatch = [];
       }
-      stationMap.clear();
     });
+    stationMap.clear();
   }
+
+  if (shouldAbort?.()) return;
 
   // Refresh rolling 90-day per-UID profiles partitioned by TOC in 7-day chunks to cap peak heap
   const todayUk = getTodayUkDateStr();
@@ -1331,12 +1379,17 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
     .filter(Boolean);
 
   for (const activeToc of activeTocs) {
+    if (shouldAbort?.()) return;
     const uidMap = new Map<string, UidCrowdingBucket>();
     for (
       let chunkStart = cutoff90d;
       chunkStart <= todayUk;
       chunkStart = addCalendarDays(chunkStart, 7)
     ) {
+      if (shouldAbort?.()) {
+        uidMap.clear();
+        return;
+      }
       const chunkEnd = addCalendarDays(chunkStart, 7);
       const uidRes = await db.execute(sql`
         SELECT
@@ -1361,95 +1414,65 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
       `);
 
       for (const row of uidRes.rows as Array<Record<string, unknown>>) {
-    const schedRaw = row.sched_ts;
-    const dt = schedRaw instanceof Date ? schedRaw : new Date(String(schedRaw));
-    if (Number.isNaN(dt.getTime())) continue;
-    const { dow } = getUkDowAndSlot(dt);
-    const dowGroup = dowToGroup(dow);
-    const uid = String(row.uid);
-    const tiploc = String(row.tiploc);
-    const tocCode = String(row.toc_code);
-    const labels = parsePgTextArray(row.coach_labels);
-    const loads = parsePgIntArray(row.coach_loadings);
-    const validLoads =
-      loads?.filter((v) => Number.isFinite(v) && v >= 0 && v <= 100) ?? [];
-    const pct =
-      row.loading_pct != null
-        ? Number(row.loading_pct)
-        : validLoads.length > 0
-          ? Math.round(
-              validLoads.reduce((a, b) => a + b, 0) / validLoads.length,
-            )
-          : null;
-    if (pct == null || !Number.isFinite(pct)) continue;
-    const coachCount =
-      loads && loads.length > 0
-        ? loads.length
-        : Math.max(0, Number(row.coach_count ?? 0));
+        const schedRaw = row.sched_ts;
+        const dt =
+          schedRaw instanceof Date ? schedRaw : new Date(String(schedRaw));
+        if (Number.isNaN(dt.getTime())) continue;
+        const { dow } = getUkDowAndSlot(dt);
+        const dowGroup = dowToGroup(dow);
+        const uid = String(row.uid);
+        const tiploc = String(row.tiploc);
+        const tocCode = String(row.toc_code);
+        const labels = parsePgTextArray(row.coach_labels);
+        const loads = parsePgIntArray(row.coach_loadings);
+        const validLoads =
+          loads?.filter((v) => Number.isFinite(v) && v >= 0 && v <= 100) ?? [];
+        const pct =
+          row.loading_pct != null
+            ? Number(row.loading_pct)
+            : validLoads.length > 0
+              ? Math.round(
+                  validLoads.reduce((a, b) => a + b, 0) / validLoads.length,
+                )
+              : null;
+        if (pct == null || !Number.isFinite(pct)) continue;
+        const coachCount =
+          loads && loads.length > 0
+            ? loads.length
+            : Math.max(0, Number(row.coach_count ?? 0));
 
-    const key = `${uid}|${tiploc}|${dowGroup}`;
-    let b = uidMap.get(key);
-    if (!b) {
-      b = {
-        uid,
-        tiploc,
-        dowGroup,
-        tocCode,
-        coachCount,
-        pcts: [],
-        coachLabels: null,
-        coachLists: [],
-      };
-      uidMap.set(key, b);
+        const key = `${uid}|${tiploc}|${dowGroup}`;
+        let b = uidMap.get(key);
+        if (!b) {
+          b = {
+            uid,
+            tiploc,
+            dowGroup,
+            tocCode,
+            coachCount,
+            pcts: [],
+            coachLabels: null,
+            coachLists: [],
+          };
+          uidMap.set(key, b);
+        }
+        accumulateUidCrowdingSample(b, pct, coachCount, labels, loads);
+      }
+      await new Promise<void>((r) => setImmediate(r));
     }
-    accumulateUidCrowdingSample(b, pct, coachCount, labels, loads);
-    }
-    await new Promise<void>((r) => setImmediate(r));
-  }
 
-  const uidRows = Array.from(uidMap.values()).map((b) => {
-    const sorted = [...b.pcts].sort((a, c) => a - c);
-    const avgPct = Math.round(
-      sorted.reduce((acc, v) => acc + v, 0) / sorted.length,
-    );
-    const p90Pct = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))];
-    const coachAvgPct =
-      b.coachLists.length > 0
-        ? b.coachLists.map((list) =>
-            list.length > 0
-              ? Math.round(list.reduce((acc, v) => acc + v, 0) / list.length)
-              : avgPct,
-          )
-        : null;
-    const coachP90Pct =
-      b.coachLists.length > 0
-        ? b.coachLists.map((list) => {
-            if (list.length === 0) return p90Pct;
-            const s = [...list].sort((a, c) => a - c);
-            return s[Math.min(s.length - 1, Math.floor(s.length * 0.9))];
-          })
-        : null;
-    return {
-      uid: b.uid,
-      tiploc: b.tiploc,
-      dowGroup: b.dowGroup,
-      tocCode: b.tocCode,
-      coachCount: b.coachCount,
-      sampleCount: b.pcts.length,
-      avgPct,
-      p90Pct,
-      coachLabels: b.coachLabels,
-      coachAvgPct,
-      coachP90Pct,
-      shortFormRatePct: 0,
-      updatedAt: new Date(),
-    };
-  });
+    // Stream-flush and delete uidMap entries in chunks of 300 so peak heap never doubles
+    const now = new Date();
+    let uidBatch: Array<typeof crowdingUidProfiles.$inferInsert> = [];
+    let batchCount = 0;
 
-    for (let i = 0; i < uidRows.length; i += 300) {
+    const flushUidBatch = async (
+      batch: Array<typeof crowdingUidProfiles.$inferInsert>,
+    ) => {
+      if (batch.length === 0) return;
       await db
         .insert(crowdingUidProfiles)
-        .values(uidRows.slice(i, i + 300))
+        .values(batch)
         .onConflictDoUpdate({
           target: [
             crowdingUidProfiles.uid,
@@ -1465,12 +1488,66 @@ export async function refreshCrowdingRollups(dates: string[]): Promise<void> {
             coachLabels: sql`excluded.coach_labels`,
             coachAvgPct: sql`excluded.coach_avg_pct`,
             coachP90Pct: sql`excluded.coach_p90_pct`,
-            updatedAt: new Date(),
+            updatedAt: now,
           },
         });
-      if ((i / 300) % 5 === 4) {
+      batchCount += 1;
+      if (batchCount % 5 === 0) {
         await new Promise<void>((r) => setImmediate(r));
       }
+    };
+
+    for (const [key, b] of uidMap) {
+      if (shouldAbort?.()) {
+        uidMap.clear();
+        return;
+      }
+      const sorted = b.pcts.sort((a, c) => a - c);
+      const avgPct = Math.round(
+        sorted.reduce((acc, v) => acc + v, 0) / sorted.length,
+      );
+      const p90Pct =
+        sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))];
+      const coachAvgPct =
+        b.coachLists.length > 0
+          ? b.coachLists.map((list) =>
+              list.length > 0
+                ? Math.round(list.reduce((acc, v) => acc + v, 0) / list.length)
+                : avgPct,
+            )
+          : null;
+      const coachP90Pct =
+        b.coachLists.length > 0
+          ? b.coachLists.map((list) => {
+              if (list.length === 0) return p90Pct;
+              const s = list.sort((a, c) => a - c);
+              return s[Math.min(s.length - 1, Math.floor(s.length * 0.9))];
+            })
+          : null;
+      uidBatch.push({
+        uid: b.uid,
+        tiploc: b.tiploc,
+        dowGroup: b.dowGroup,
+        tocCode: b.tocCode,
+        coachCount: b.coachCount,
+        sampleCount: b.pcts.length,
+        avgPct,
+        p90Pct,
+        coachLabels: b.coachLabels,
+        coachAvgPct,
+        coachP90Pct,
+        shortFormRatePct: 0,
+        updatedAt: now,
+      });
+      uidMap.delete(key);
+      if (uidBatch.length >= 300) {
+        await flushUidBatch(uidBatch);
+        uidBatch = [];
+      }
     }
+    if (uidBatch.length > 0) {
+      await flushUidBatch(uidBatch);
+    }
+    uidMap.clear();
   }
 }

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   accumulateCrowdingRollupSample,
   accumulateUidCrowdingSample,
+  getUkDowAndSlot,
   type CrowdingRollupBucket,
   type UidCrowdingBucket,
 } from "./aggregator";
@@ -127,4 +128,20 @@ test("accumulateUidCrowdingSample lazily initializes coachLists and reconciles c
   accumulateUidCrowdingSample(bucketMismatched, 60, 9, null, null);
   assert.equal(bucketMismatched.pcts.length, 3);
   assert.deepEqual(bucketMismatched.coachLists[0], [40]);
+});
+
+test("getUkDowAndSlot maps UTC timestamps accurately across GMT and BST", () => {
+  // 2026-12-29 is Tuesday (dow=1), GMT (UTC+0)
+  const gmt = getUkDowAndSlot(new Date("2026-12-29T08:35:00Z"));
+  assert.equal(gmt.dow, 1);
+  assert.equal(gmt.slot30m, 17);
+  assert.equal(gmt.slot15m, 34);
+  assert.equal(gmt.yearMonth, "2026-12");
+
+  // 2026-07-05 is Sunday (dow=6), BST (UTC+1 -> 23:45 UTC is 00:45 Mon next day)
+  const bst = getUkDowAndSlot(new Date("2026-07-05T23:45:00Z"));
+  assert.equal(bst.dow, 0);
+  assert.equal(bst.slot30m, 1);
+  assert.equal(bst.slot15m, 3);
+  assert.equal(bst.yearMonth, "2026-07");
 });

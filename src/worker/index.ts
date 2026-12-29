@@ -314,168 +314,215 @@ async function run(): Promise<void> {
     });
 
   let flushing = false;
-  const doFlush = async () => {
-    if (flushing) return;
-    flushing = true;
-    try {
-      const batch = store.drainDirtyBatch();
-      const res = await flushBatchToDb(batch, store);
-      const evicted = store.evictStale();
-      const flushTime = new Date();
-
-      const darwinHealth = computeFeedStatus(
-        lastDarwinAt,
-        lastDarwinErr,
-        flushTime,
-        DARWIN_STALE_MS,
-        workerStartedAt,
-      );
-      const consistHealth = computeFeedStatus(
-        lastConsistAt,
-        lastConsistErr,
-        flushTime,
-        CONSIST_STALE_MS,
-        workerStartedAt,
-      );
-
-      await Promise.all([
-        updateHeartbeat("darwin", {
-          status: darwinHealth.status,
-          lastMessageAt: lastDarwinAt,
-          lastFlushAt: flushTime,
-          messagesProcessed: darwinMessages,
-          activeInMemory: store.activeCount,
-          lastError: darwinHealth.lastError,
-        }),
-        updateHeartbeat("consist", {
-          status: consistHealth.status,
-          lastMessageAt: lastConsistAt,
-          lastFlushAt: flushTime,
-          messagesProcessed: consistMessages,
-          activeInMemory: store.activeCount,
-          lastError: consistHealth.lastError,
-        }),
-      ]);
-
-      if (
-        res.runsFlushed > 0 ||
-        res.consistsFlushed > 0 ||
-        evicted > 0 ||
-        store.droppedTsCount > 0
-      ) {
-        const droppedPart =
-          store.droppedTsCount > 0 ? `, droppedTs=${store.droppedTsCount}` : "";
-        console.log(
-          `[worker] Flushed ${res.runsFlushed} runs, ${res.stopsFlushed} stops, ${res.consistsFlushed} consists (active=${store.activeCount}, evicted=${evicted}${droppedPart}).`,
-        );
-      }
-    } catch (err) {
-      console.error("[worker] Flush error:", err);
-    } finally {
-      flushing = false;
+  let inFlightFlush: Promise<void> | null = null;
+  const doFlush = (force = false): Promise<void> => {
+    if (flushing || (shuttingDown && !force)) {
+      return inFlightFlush ?? Promise.resolve();
     }
+    flushing = true;
+    const task = (async () => {
+      try {
+        const batch = store.drainDirtyBatch();
+        const res = await flushBatchToDb(batch, store);
+        const evicted = store.evictStale();
+        const flushTime = new Date();
+
+        const darwinHealth = computeFeedStatus(
+          lastDarwinAt,
+          lastDarwinErr,
+          flushTime,
+          DARWIN_STALE_MS,
+          workerStartedAt,
+        );
+        const consistHealth = computeFeedStatus(
+          lastConsistAt,
+          lastConsistErr,
+          flushTime,
+          CONSIST_STALE_MS,
+          workerStartedAt,
+        );
+
+        await Promise.all([
+          updateHeartbeat("darwin", {
+            status: darwinHealth.status,
+            lastMessageAt: lastDarwinAt,
+            lastFlushAt: flushTime,
+            messagesProcessed: darwinMessages,
+            activeInMemory: store.activeCount,
+            lastError: darwinHealth.lastError,
+          }),
+          updateHeartbeat("consist", {
+            status: consistHealth.status,
+            lastMessageAt: lastConsistAt,
+            lastFlushAt: flushTime,
+            messagesProcessed: consistMessages,
+            activeInMemory: store.activeCount,
+            lastError: consistHealth.lastError,
+          }),
+        ]);
+
+        if (
+          res.runsFlushed > 0 ||
+          res.consistsFlushed > 0 ||
+          evicted > 0 ||
+          store.droppedTsCount > 0
+        ) {
+          const droppedPart =
+            store.droppedTsCount > 0 ? `, droppedTs=${store.droppedTsCount}` : "";
+          console.log(
+            `[worker] Flushed ${res.runsFlushed} runs, ${res.stopsFlushed} stops, ${res.consistsFlushed} consists (active=${store.activeCount}, evicted=${evicted}${droppedPart}).`,
+          );
+        }
+      } catch (err) {
+        console.error("[worker] Flush error:", err);
+      } finally {
+        flushing = false;
+        inFlightFlush = null;
+      }
+    })();
+    inFlightFlush = task;
+    return task;
   };
 
   let aggregating = false;
-  const doAggregate = async () => {
-    if (aggregating) return;
+  let inFlightAggregate: Promise<void> | null = null;
+  const doAggregate = (): Promise<void> => {
+    if (aggregating || shuttingDown) return inFlightAggregate ?? Promise.resolve();
     aggregating = true;
-    try {
-      await refreshDailyRollups(getRecentDates(2));
-      console.log("[worker] Refreshed daily rollup statistics.");
-    } catch (err) {
-      console.error("[worker] Aggregation error:", err);
-    } finally {
-      aggregating = false;
-    }
+    const task = (async () => {
+      try {
+        await refreshDailyRollups(getRecentDates(2));
+        console.log("[worker] Refreshed daily rollup statistics.");
+      } catch (err) {
+        console.error("[worker] Aggregation error:", err);
+      } finally {
+        aggregating = false;
+        inFlightAggregate = null;
+      }
+    })();
+    inFlightAggregate = task;
+    return task;
   };
 
   let aggregatingCrowding = false;
-  const doCrowdingAggregate = async () => {
-    if (aggregatingCrowding) return;
-    aggregatingCrowding = true;
-    try {
-      await refreshCrowdingRollups(getRecentDates(2));
-      console.log("[worker] Refreshed crowding rollup statistics.");
-    } catch (err) {
-      console.error("[worker] Crowding aggregation error:", err);
-    } finally {
-      aggregatingCrowding = false;
+  let inFlightCrowdingAggregate: Promise<void> | null = null;
+  const doCrowdingAggregate = (): Promise<void> => {
+    if (aggregatingCrowding || shuttingDown) {
+      return inFlightCrowdingAggregate ?? Promise.resolve();
     }
+    aggregatingCrowding = true;
+    const task = (async () => {
+      try {
+        await refreshCrowdingRollups(getRecentDates(2), {
+          shouldAbort: () => shuttingDown,
+        });
+        if (!shuttingDown) {
+          console.log("[worker] Refreshed crowding rollup statistics.");
+        }
+      } catch (err) {
+        if (!shuttingDown) {
+          console.error("[worker] Crowding aggregation error:", err);
+        }
+      } finally {
+        aggregatingCrowding = false;
+        inFlightCrowdingAggregate = null;
+      }
+    })();
+    inFlightCrowdingAggregate = task;
+    return task;
   };
 
-  const doPrune = async () => {
-    try {
-      const pruned = await pruneOldStopsAndConsists(STOP_RETENTION_DAYS);
-      if (pruned.deletedStops > 0 || pruned.deletedConsists > 0) {
-        console.log(
-          `[worker] Pruned >${STOP_RETENTION_DAYS}d rows: ${pruned.deletedStops} stops, ${pruned.deletedConsists} consists.`,
-        );
+  let pruning = false;
+  let inFlightPrune: Promise<void> | null = null;
+  const doPrune = (): Promise<void> => {
+    if (pruning || shuttingDown) return inFlightPrune ?? Promise.resolve();
+    pruning = true;
+    const task = (async () => {
+      try {
+        const pruned = await pruneOldStopsAndConsists(STOP_RETENTION_DAYS);
+        if (pruned.deletedStops > 0 || pruned.deletedConsists > 0) {
+          console.log(
+            `[worker] Pruned >${STOP_RETENTION_DAYS}d rows: ${pruned.deletedStops} stops, ${pruned.deletedConsists} consists.`,
+          );
+        }
+      } catch (err) {
+        if (!shuttingDown) {
+          console.error("[worker] Retention prune error:", err);
+        }
       }
-    } catch (err) {
-      console.error("[worker] Retention prune error:", err);
-    }
-    try {
-      const freshRes = await db.execute(sql`
-        SELECT COUNT(*)::int AS cnt, MIN(updated_at) AS oldest_updated
-        FROM crowding_network_snapshots
-        WHERE key IN (
-          'macro_cube',
-          'hourly_cube',
-          'route_cube',
-          'top_services_cube',
-          'reliability_cube',
-          'hub_operators'
-        )
-      `);
-      const freshRow = freshRes.rows[0] as
-        | { cnt?: number; oldest_updated?: Date | string | null }
-        | undefined;
-      const cnt = Number(freshRow?.cnt ?? 0);
-      const oldestMs = freshRow?.oldest_updated
-        ? new Date(freshRow.oldest_updated).getTime()
-        : 0;
-      const ageMs = oldestMs > 0 ? Date.now() - oldestMs : Infinity;
-      if (cnt >= 6 && ageMs < 5 * 60 * 60 * 1000) {
-        console.log(
-          `[worker] Network crowding snapshots fresh (${Math.round(ageMs / 60_000)}m old); skipping refresh.`,
-        );
-      } else {
-        const statsRes = await refreshNetworkCrowdingStats();
-        console.log(
-          `[worker] Refreshed network crowding snapshots in ${(statsRes.elapsedMs / 1000).toFixed(1)}s (${statsRes.macroRows} macro rows, ${statsRes.topServiceRows} top services).`,
-        );
+      if (shuttingDown) return;
+      try {
+        const freshRes = await db.execute(sql`
+          SELECT COUNT(*)::int AS cnt, MIN(updated_at) AS oldest_updated
+          FROM crowding_network_snapshots
+          WHERE key IN (
+            'macro_cube',
+            'hourly_cube',
+            'route_cube',
+            'top_services_cube',
+            'reliability_cube',
+            'hub_operators'
+          )
+        `);
+        const freshRow = freshRes.rows[0] as
+          | { cnt?: number; oldest_updated?: Date | string | null }
+          | undefined;
+        const cnt = Number(freshRow?.cnt ?? 0);
+        const oldestMs = freshRow?.oldest_updated
+          ? new Date(freshRow.oldest_updated).getTime()
+          : 0;
+        const ageMs = oldestMs > 0 ? Date.now() - oldestMs : Infinity;
+        if (cnt >= 6 && ageMs < 5 * 60 * 60 * 1000) {
+          console.log(
+            `[worker] Network crowding snapshots fresh (${Math.round(ageMs / 60_000)}m old); skipping refresh.`,
+          );
+        } else {
+          const statsRes = await refreshNetworkCrowdingStats();
+          console.log(
+            `[worker] Refreshed network crowding snapshots in ${(statsRes.elapsedMs / 1000).toFixed(1)}s (${statsRes.macroRows} macro rows, ${statsRes.topServiceRows} top services).`,
+          );
+        }
+      } catch (err) {
+        if (!shuttingDown) {
+          console.error("[worker] Network stats snapshot error:", err);
+        }
       }
-    } catch (err) {
-      console.error("[worker] Network stats snapshot error:", err);
-    }
-    try {
-      const profFreshRes = await db.execute(sql`
-        SELECT COUNT(*)::int AS cnt, MAX(updated_at) AS last_updated
-        FROM crowding_slot_profiles
-      `);
-      const profRow = profFreshRes.rows[0] as
-        | { cnt?: number; last_updated?: Date | string | null }
-        | undefined;
-      const profCnt = Number(profRow?.cnt ?? 0);
-      const profUpdatedMs = profRow?.last_updated
-        ? new Date(profRow.last_updated).getTime()
-        : 0;
-      const profAgeMs =
-        profUpdatedMs > 0 ? Date.now() - profUpdatedMs : Infinity;
-      if (profCnt > 0 && profAgeMs < 5 * 60 * 60 * 1000) {
-        console.log(
-          `[worker] Crowding profile tables fresh (${Math.round(profAgeMs / 60_000)}m old); skipping refresh.`,
-        );
-      } else {
-        const profRes = await refreshCrowdingProfileTables();
-        console.log(
-          `[worker] Refreshed crowding profile tables in ${(profRes.elapsedMs / 1000).toFixed(1)}s (${profRes.slotRows} slot rows, ${profRes.monthRows} month rows).`,
-        );
+      if (shuttingDown) return;
+      try {
+        const profFreshRes = await db.execute(sql`
+          SELECT COUNT(*)::int AS cnt, MAX(updated_at) AS last_updated
+          FROM crowding_slot_profiles
+        `);
+        const profRow = profFreshRes.rows[0] as
+          | { cnt?: number; last_updated?: Date | string | null }
+          | undefined;
+        const profCnt = Number(profRow?.cnt ?? 0);
+        const profUpdatedMs = profRow?.last_updated
+          ? new Date(profRow.last_updated).getTime()
+          : 0;
+        const profAgeMs =
+          profUpdatedMs > 0 ? Date.now() - profUpdatedMs : Infinity;
+        if (profCnt > 0 && profAgeMs < 5 * 60 * 60 * 1000) {
+          console.log(
+            `[worker] Crowding profile tables fresh (${Math.round(profAgeMs / 60_000)}m old); skipping refresh.`,
+          );
+        } else {
+          const profRes = await refreshCrowdingProfileTables();
+          console.log(
+            `[worker] Refreshed crowding profile tables in ${(profRes.elapsedMs / 1000).toFixed(1)}s (${profRes.slotRows} slot rows, ${profRes.monthRows} month rows).`,
+          );
+        }
+      } catch (err) {
+        if (!shuttingDown) {
+          console.error("[worker] Crowding profile tables error:", err);
+        }
       }
-    } catch (err) {
-      console.error("[worker] Crowding profile tables error:", err);
-    }
+    })().finally(() => {
+      pruning = false;
+      inFlightPrune = null;
+    });
+    inFlightPrune = task;
+    return task;
   };
 
   const flushTimer = setInterval(() => void doFlush(), FLUSH_INTERVAL_MS);
@@ -501,9 +548,9 @@ async function run(): Promise<void> {
     .catch((err) => {
       console.error("[worker] Station backfill error:", err);
     });
-  setTimeout(() => void doAggregate(), 20_000);
-  setTimeout(() => void doCrowdingAggregate(), 180_000);
-  setTimeout(() => void doPrune(), 30_000);
+  const initAggTimer = setTimeout(() => void doAggregate(), 20_000);
+  const initCrowdingTimer = setTimeout(() => void doCrowdingAggregate(), 180_000);
+  const initPruneTimer = setTimeout(() => void doPrune(), 30_000);
 
   let timetablePoller: TimetableLandingPoller | null = null;
   const gcsConfig = resolveLandingZoneConfigFromEnv();
@@ -542,6 +589,9 @@ async function run(): Promise<void> {
     clearInterval(aggregateTimer);
     clearInterval(crowdingAggregateTimer);
     clearInterval(pruneTimer);
+    clearTimeout(initAggTimer);
+    clearTimeout(initCrowdingTimer);
+    clearTimeout(initPruneTimer);
     tflPoller.stop();
     timetablePoller?.stop();
 
@@ -550,8 +600,20 @@ async function run(): Promise<void> {
       consistConsumer.disconnect(),
     ]);
 
-    await doFlush();
-    await doAggregate();
+    const pendingJobs = [
+      inFlightFlush,
+      inFlightAggregate,
+      inFlightCrowdingAggregate,
+      inFlightPrune,
+    ].filter((p): p is Promise<void> => p !== null);
+    if (pendingJobs.length > 0) {
+      await Promise.race([
+        Promise.allSettled(pendingJobs),
+        new Promise<void>((resolve) => setTimeout(resolve, 6_000)),
+      ]);
+    }
+
+    await doFlush(true);
     await closeDb();
     console.log("[worker] Stopped cleanly.");
     process.exit(0);

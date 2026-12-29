@@ -4,10 +4,12 @@ import { computeEffectiveActiveDays } from "@/lib/queries/leaderboards";
 import {
   actualDurationMinutes,
   buildMissingRouteRows,
+  clearRouteIdCache,
   collectUniqueRoutePairs,
   isValidServiceForDb,
   sanitizeCorruptedStopActuals,
 } from "./flusher";
+import { isJourneyInActiveHydrationWindow } from "./timetable-ingestor";
 import type { ActiveStopState } from "./state-store";
 
 function makeStop(stopSeq: number, tiploc: string, stopType: "OR" | "IP" | "DT"): ActiveStopState {
@@ -417,4 +419,63 @@ test("isValidServiceForDb and buildMissingRouteRows reject operational TIPLOCs w
   assert.equal(missing.length, 1);
   assert.equal(missing[0].originTiploc, "PADTON");
   assert.equal(missing[0].destTiploc, "RDNGSTN");
+});
+
+test("isJourneyInActiveHydrationWindow hydrates only services inside the [-6h, +6h] active window", () => {
+  const now = new Date("2026-12-29T08:00:00Z");
+
+  // Active right now
+  assert.equal(
+    isJourneyInActiveHydrationWindow(
+      {
+        ssd: "2026-12-29",
+        scheduledDeparture: new Date("2026-12-29T07:30:00Z"),
+        scheduledArrival: new Date("2026-12-29T08:45:00Z"),
+      },
+      now,
+    ),
+    true,
+  );
+
+  // Starting in 5h (within +6h)
+  assert.equal(
+    isJourneyInActiveHydrationWindow(
+      {
+        ssd: "2026-12-29",
+        scheduledDeparture: new Date("2026-12-29T13:00:00Z"),
+        scheduledArrival: new Date("2026-12-29T14:30:00Z"),
+      },
+      now,
+    ),
+    true,
+  );
+
+  // Far-future evening service (+10h) stays DB-only until nearer departure
+  assert.equal(
+    isJourneyInActiveHydrationWindow(
+      {
+        ssd: "2026-12-29",
+        scheduledDeparture: new Date("2026-12-29T18:00:00Z"),
+        scheduledArrival: new Date("2026-12-29T19:00:00Z"),
+      },
+      now,
+    ),
+    false,
+  );
+
+  // Ended >6h ago
+  assert.equal(
+    isJourneyInActiveHydrationWindow(
+      {
+        ssd: "2026-12-29",
+        scheduledDeparture: new Date("2026-12-29T00:10:00Z"),
+        scheduledArrival: new Date("2026-12-29T01:30:00Z"),
+      },
+      now,
+    ),
+    false,
+  );
+
+  // clearRouteIdCache is callable without DB access
+  clearRouteIdCache();
 });
