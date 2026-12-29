@@ -10,4 +10,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Knowledge Library (Optional)
 
-Past research, metrics baselines, audits, and dead ends live in `context/` — **optional on-demand**, do not read upfront. Query via `kb search "<topic>" --site raily`, `kb negative --site raily`, or open [context/INDEX.md](context/INDEX.md). Cross-site studies live in `~/kkops/context/` (`kknaga`).
+Past research, metrics baselines, audits, and dead ends live in `context/` — **optional on-demand**, do not read upfront. Query via `kb search "<topic>" --site raily`, `kb negative --site raily`, or open [context/INDEX.md](context/INDEX.md). Cross-site studies live in `~/kkops/context/` (KKOPS, website `kknaga.com`).
