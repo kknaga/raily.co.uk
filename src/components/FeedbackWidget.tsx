@@ -14,6 +14,38 @@ type Sentiment = 'up' | 'down' | null;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_MESSAGE_CHARS = 2000;
 const DEFAULT_ENDPOINT = 'https://lolskin.info/api/feedback';
+export const OPEN_FEEDBACK_DIALOG_EVENT = 'open-feedback-dialog';
+
+export function openFeedbackDialog(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(OPEN_FEEDBACK_DIALOG_EVENT));
+  }
+}
+
+export interface FeedbackTriggerButtonProps {
+  label?: string;
+  ariaLabel?: string;
+  className?: string;
+  children?: React.ReactNode;
+}
+
+export function FeedbackTriggerButton({
+  label = 'Feedback',
+  ariaLabel,
+  className,
+  children,
+}: FeedbackTriggerButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={openFeedbackDialog}
+      aria-label={ariaLabel}
+      className={className}
+    >
+      {children ?? label}
+    </button>
+  );
+}
 
 let cachedDisplayTransitionSupport: boolean | undefined;
 
@@ -168,6 +200,16 @@ export function FeedbackWidget({
       dialog.showModal();
     }
   }, [dialogMounted]);
+
+  useEffect(() => {
+    const handleOpen = () => {
+      openDialog();
+    };
+    window.addEventListener(OPEN_FEEDBACK_DIALOG_EVENT, handleOpen);
+    return () => {
+      window.removeEventListener(OPEN_FEEDBACK_DIALOG_EVENT, handleOpen);
+    };
+  }, [openDialog]);
 
   useEffect(() => {
     return () => clearAutoClose();

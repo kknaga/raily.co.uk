@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FeedbackTriggerButton } from "./FeedbackWidget";
 import { RailyLogo } from "./RailyLogo";
 
 export function SiteFooter() {
@@ -51,6 +52,11 @@ export function SiteFooter() {
             <Link href="/terms" className="inline-flex min-h-9 items-center hover:text-[var(--text-primary)] sm:min-h-0">
               Terms
             </Link>
+            <FeedbackTriggerButton
+              label="Feedback"
+              ariaLabel="Send feedback"
+              className="inline-flex min-h-11 cursor-pointer items-center hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] sm:min-h-0"
+            />
           </nav>
         </div>
 

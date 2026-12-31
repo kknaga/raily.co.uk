@@ -65,6 +65,12 @@
   transform: none;
 }
 
+@media (max-width: 768px) {
+  .fb-trigger {
+    display: none !important;
+  }
+}
+
 @media print {
   .fb-trigger,
   dialog.fb-dialog {
@@ -84,11 +90,11 @@ dialog.fb-dialog {
   --fb-success: var(--signal-green, #15633a);
 
   box-sizing: border-box;
-  width: min(420px, calc(100vw - 24px));
+  width: min(420px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
   max-width: 100%;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   margin: auto;
-  padding: 20px;
+  padding: max(20px, env(safe-area-inset-top, 0px)) 20px max(20px, env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   border: 1px solid var(--fb-border);
   border-radius: 14px;
@@ -495,4 +501,16 @@ dialog.fb-dialog *::after {
   gap: 10px;
   width: 100%;
   justify-content: center;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .fb-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .fb-email-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

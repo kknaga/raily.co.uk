@@ -13,6 +13,7 @@ import {
   writeSiteCityId,
 } from "@/lib/rail/city-catalog";
 import { CitySelector } from "./CitySelector";
+import { openFeedbackDialog } from "./FeedbackWidget";
 import { RailyLogo } from "./RailyLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -365,6 +366,19 @@ export function SiteHeader() {
                       </li>
                     );
                   })}
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dialogRef.current?.close();
+                        openFeedbackDialog();
+                      }}
+                      aria-label="Send feedback"
+                      className="flex min-h-11 w-full cursor-pointer items-center rounded-[3px] px-3 text-left text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)]"
+                    >
+                      Send feedback
+                    </button>
+                  </li>
                 </ul>
               </div>
             </div>
