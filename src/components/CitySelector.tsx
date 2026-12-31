@@ -23,6 +23,7 @@ import {
   writeSiteCityId,
   type SiteCity,
 } from "@/lib/rail/city-catalog";
+import { matchesSearchFields } from "@/lib/search-engine";
 
 let cachedDisplayTransition: boolean | undefined;
 
@@ -83,13 +84,18 @@ function isPointOutsideElement(e: PointerEvent, el: HTMLElement): boolean {
 
 function matchesCityQuery(city: SiteCity, q: string): boolean {
   if (!q) return true;
-  if (city.label.toLowerCase().includes(q)) return true;
-  if (city.code.toLowerCase().includes(q)) return true;
-  if (city.region.toLowerCase().includes(q)) return true;
-  if (city.stationSummary.toLowerCase().includes(q)) return true;
-  if (city.crsCodes.some((c) => c.toLowerCase().includes(q))) return true;
-  if (city.primaryStations.some((s) => s.name.toLowerCase().includes(q))) return true;
-  return false;
+  return matchesSearchFields(
+    q,
+    [
+      city.label,
+      city.code,
+      city.region,
+      city.stationSummary,
+      ...city.crsCodes,
+      ...city.primaryStations.map((s) => s.name),
+    ],
+    { allowFuzzy: true },
+  );
 }
 
 export function CitySelector() {

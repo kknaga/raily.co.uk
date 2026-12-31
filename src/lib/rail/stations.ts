@@ -1,4 +1,12 @@
 import stationsJson from "@/data/stations.json";
+import {
+  compactSearchText,
+  foldSearchValue,
+  normalizeSearchText as foldUnicodeText,
+  scoreDamerauFuzzyValue,
+  splitSeparatorSearchText,
+  stripSearchPunctuation,
+} from "@/lib/search-engine";
 
 export interface StationEntry {
   name: string;
@@ -318,9 +326,28 @@ const SUB_LOCATION_RE =
   /\b(el|lul|bus|bus stop|airport bus|tram|metro|sidings?|yard|tmd|depot)\b/i;
 
 export function normalizeStationSearch(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/['’]/g, "")
+  const pf = stripSearchPunctuation(foldUnicodeText(text));
+  if (!pf) return "";
+  return pf
+    .replace(/\bsaint\s+/g, "st ")
+    .replace(/\band\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeStationSplit(text: string): string {
+  const sp = splitSeparatorSearchText(foldUnicodeText(text));
+  if (!sp) return "";
+  return sp
+    .replace(/\bsaint\s+/g, "st ")
+    .replace(/\band\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeStationRaw(text: string): string {
+  return stripSearchPunctuation(foldUnicodeText(text))
+    .replace(/\bsaint\s+/g, "st ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -333,6 +360,9 @@ function getStationQualityRank(name: string, crs: string | null): number {
 
 interface IndexedStation extends ResolvedStation {
   normName: string;
+  splitName: string;
+  rawNorm: string;
+  compactName: string;
   words: string[];
   crsLower: string;
   tiplocLower: string;
@@ -350,6 +380,9 @@ const DEDUPED_STATIONS: IndexedStation[] = (() => {
     const crs = entry.crs ? entry.crs.trim().toUpperCase() : null;
     const normName = normalizeStationSearch(entry.name);
     if (!normName) continue;
+    const splitName = normalizeStationSplit(entry.name);
+    const rawNorm = normalizeStationRaw(entry.name);
+    const compactName = compactSearchText(normName);
 
     const qualityRank = getStationQualityRank(entry.name, crs);
     const candidate: IndexedStation = {
@@ -358,7 +391,10 @@ const DEDUPED_STATIONS: IndexedStation[] = (() => {
       crs,
       known: true,
       normName,
-      words: normName.split(/[\s-]+/).filter(Boolean),
+      splitName,
+      rawNorm,
+      compactName,
+      words: splitName.split(/[\s-]+/).filter(Boolean),
       crsLower: crs ? crs.toLowerCase() : "",
       tiplocLower: tiploc.toLowerCase(),
       qualityRank,
@@ -415,30 +451,47 @@ export function cleanStationQuery(text: string): string {
 
 function scoreStationMatch(
   normName: string,
+  splitName: string,
+  compactName: string,
   words: string[],
   crsLower: string,
   tiplocLower: string,
   qNorm: string,
+  qSplit: string,
+  qCompact: string,
   passengerOnly: boolean,
 ): number | null {
-  if (!qNorm) return null;
+  if (!qNorm && !qCompact) return null;
   if (crsLower === qNorm || (!passengerOnly && tiplocLower === qNorm)) {
     return 0;
   }
-  if (normName === qNorm || normName === `london ${qNorm}`) {
+  const londonCompact = `london${qCompact}`;
+  if (
+    normName === qNorm ||
+    normName === `london ${qNorm}` ||
+    splitName === qSplit ||
+    splitName === `london ${qSplit}` ||
+    (qCompact.length >= 3 &&
+      (compactName === qCompact || compactName === londonCompact))
+  ) {
     return 1;
   }
   if (
     normName.startsWith(qNorm) ||
     normName.startsWith(`london ${qNorm}`) ||
+    splitName.startsWith(qSplit) ||
+    splitName.startsWith(`london ${qSplit}`) ||
+    (qCompact.length >= 3 &&
+      (compactName.startsWith(qCompact) ||
+        compactName.startsWith(londonCompact))) ||
     (qNorm.length >= 2 && crsLower.startsWith(qNorm))
   ) {
     return 2;
   }
-  if (words.some((w) => w.startsWith(qNorm))) {
+  if (words.some((w) => w.startsWith(qNorm) || w.startsWith(qSplit))) {
     return 3;
   }
-  const qTokens = qNorm.split(/[\s-]+/).filter(Boolean);
+  const qTokens = (qSplit || qNorm).split(/[\s-]+/).filter(Boolean);
   if (
     qTokens.length >= 2 &&
     qTokens.every(
@@ -449,11 +502,52 @@ function scoreStationMatch(
   }
   if (
     normName.includes(qNorm) ||
+    splitName.includes(qSplit) ||
+    (qCompact.length >= 3 && compactName.includes(qCompact)) ||
     (!passengerOnly && tiplocLower.includes(qNorm))
   ) {
     return 4;
   }
   return null;
+}
+
+function scoreStationFuzzy(name: string, qSplit: string): number | null {
+  const qTokens = qSplit.split(/[\s-]+/).filter(Boolean);
+  if (qTokens.length === 0) return null;
+  const qCompact = qTokens.join("");
+  if (qCompact.length < 3 || /^\d+$/.test(qCompact)) return null;
+
+  const folded = foldSearchValue(name);
+  const stationNorm = {
+    norm: normalizeStationRaw(name),
+    punctFree: normalizeStationSearch(name),
+    splitNorm: normalizeStationSplit(name),
+    compact: compactSearchText(normalizeStationSearch(name)),
+  };
+
+  if (qTokens.length === 1) {
+    return (
+      scoreDamerauFuzzyValue(stationNorm, qCompact) ??
+      scoreDamerauFuzzyValue(folded, qCompact)
+    );
+  }
+
+  let total = 0;
+  let usedFuzzy = false;
+  const words = stationNorm.splitNorm.split(/\s+/).filter(Boolean);
+  for (const tok of qTokens) {
+    const direct =
+      words.some((w) => w.startsWith(tok)) ||
+      (tok.length >= 3 && stationNorm.compact.includes(tok));
+    if (direct) continue;
+    const fs =
+      scoreDamerauFuzzyValue(stationNorm, tok) ??
+      scoreDamerauFuzzyValue(folded, tok);
+    if (fs === null) return null;
+    usedFuzzy = true;
+    total += fs;
+  }
+  return usedFuzzy ? total / qTokens.length : 0.4;
 }
 
 export function getStationMatchRank(
@@ -463,33 +557,55 @@ export function getStationMatchRank(
 ): number | null {
   const qNorm = normalizeStationSearch(query);
   if (!qNorm) return null;
+  const qSplit = normalizeStationSplit(query);
+  const qCompact = compactSearchText(qNorm);
 
   const normName = normalizeStationSearch(station.name);
-  const words = normName.split(/[\s-]+/).filter(Boolean);
+  const splitName = normalizeStationSplit(station.name);
+  const compactName = compactSearchText(normName);
+  const words = splitName.split(/[\s-]+/).filter(Boolean);
   const crsLower = station.crs?.toLowerCase() ?? "";
   const tiplocLower = station.tiploc.toLowerCase();
 
   const direct = scoreStationMatch(
     normName,
+    splitName,
+    compactName,
     words,
     crsLower,
     tiplocLower,
     qNorm,
+    qSplit,
+    qCompact,
     passengerOnly,
   );
   if (direct !== null) return direct;
 
   const cleaned = cleanStationQuery(query);
   if (cleaned !== qNorm) {
-    return scoreStationMatch(
+    const cleanedSplit = normalizeStationSplit(cleaned);
+    const cleanedCompact = compactSearchText(cleaned);
+    const cleanRank = scoreStationMatch(
       normName,
+      splitName,
+      compactName,
       words,
       crsLower,
       tiplocLower,
       cleaned,
+      cleanedSplit,
+      cleanedCompact,
       passengerOnly,
     );
+    if (cleanRank !== null) return cleanRank;
   }
+
+  const fuzzyQ = cleaned || qNorm;
+  if (compactSearchText(fuzzyQ).length >= 3) {
+    const fuzzyScore = scoreStationFuzzy(station.name, normalizeStationSplit(fuzzyQ));
+    if (fuzzyScore !== null) return 5;
+  }
+
   return null;
 }
 
@@ -500,12 +616,17 @@ export function searchStations(
 ): ResolvedStation[] {
   const qNorm = normalizeStationSearch(query);
   if (!qNorm) return [];
+  const qSplit = normalizeStationSplit(query);
+  const qCompact = compactSearchText(qNorm);
   const qClean = cleanStationQuery(query);
+  const qCleanSplit = normalizeStationSplit(qClean);
+  const qCleanCompact = compactSearchText(qClean);
 
   const passengerOnly = Boolean(options?.passengerOnly);
   const scored: Array<{
     station: IndexedStation;
     matchRank: number;
+    fuzzyScore: number;
   }> = [];
 
   for (const st of DEDUPED_STATIONS) {
@@ -516,30 +637,60 @@ export function searchStations(
 
     let matchRank = scoreStationMatch(
       st.normName,
+      st.splitName,
+      st.compactName,
       st.words,
       st.crsLower,
       st.tiplocLower,
       qNorm,
+      qSplit,
+      qCompact,
       passengerOnly,
     );
     if (matchRank === null && qClean !== qNorm) {
       matchRank = scoreStationMatch(
         st.normName,
+        st.splitName,
+        st.compactName,
         st.words,
         st.crsLower,
         st.tiplocLower,
         qClean,
+        qCleanSplit,
+        qCleanCompact,
         passengerOnly,
       );
     }
 
     if (matchRank !== null) {
-      scored.push({ station: st, matchRank });
+      scored.push({ station: st, matchRank, fuzzyScore: 0 });
+    }
+  }
+
+  const hasStrongDirect = scored.some((s) => s.matchRank <= 2);
+  if (
+    qCleanCompact.length >= 3 &&
+    (scored.length === 0 || (scored.length < limit && !hasStrongDirect))
+  ) {
+    const seen = new Set(scored.map((s) => s.station.tiploc));
+    for (const st of DEDUPED_STATIONS) {
+      if (seen.has(st.tiploc)) continue;
+      if (passengerOnly) {
+        if (st.isOperational || !st.isNationalRail) continue;
+        if (st.isXCrs) continue;
+      }
+      const fs = scoreStationFuzzy(st.name, qCleanSplit || qSplit);
+      if (fs !== null) {
+        scored.push({ station: st, matchRank: 5, fuzzyScore: fs });
+      }
     }
   }
 
   scored.sort((a, b) => {
     if (a.matchRank !== b.matchRank) return a.matchRank - b.matchRank;
+    if (a.matchRank === 5 && Math.abs(a.fuzzyScore - b.fuzzyScore) > 1e-6) {
+      return a.fuzzyScore - b.fuzzyScore;
+    }
     if (a.station.qualityRank !== b.station.qualityRank) {
       return a.station.qualityRank - b.station.qualityRank;
     }

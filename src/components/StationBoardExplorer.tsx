@@ -6,6 +6,7 @@ import { Search } from "lucide-react";
 import { formatTimeHm, trainClassToSlug } from "@/lib/format";
 import type { StationBoardData, StationBoardRow } from "@/lib/queries/board";
 import { replaceUrlParams } from "@/lib/url-state";
+import { matchesSearchFields } from "@/lib/search-engine";
 import { FormationBadge, PlatformTag, StatusBadge } from "./Badges";
 import { OperatorLogo } from "./OperatorLogo";
 import { SortableTable, type SortableColumn } from "./SortableTable";
@@ -76,15 +77,19 @@ export function StationBoardExplorer({
 
   const matchesSearch = (r: StationBoardRow) => {
     if (!q) return true;
-    return [
-      r.counterpartName,
-      r.counterpartCode,
-      r.operatorShortName,
-      r.tocCode,
-      r.headcode,
-      r.platform,
-      r.trainClass,
-    ].some((v) => (v ? v.toLowerCase().includes(q) : false));
+    return matchesSearchFields(
+      q,
+      [
+        r.counterpartName,
+        r.counterpartCode,
+        r.operatorShortName,
+        r.tocCode,
+        r.headcode,
+        r.platform,
+        r.trainClass,
+      ],
+      { allowFuzzy: true },
+    );
   };
 
   const counts = useMemo(() => {

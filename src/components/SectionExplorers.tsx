@@ -7,6 +7,7 @@ import type {
 } from "@/lib/queries/leaderboards";
 import { resolveOperator } from "@/lib/rail/operators";
 import { replaceUrlParams } from "@/lib/url-state";
+import { matchesSearchFields } from "@/lib/search-engine";
 import { FleetReliabilityTable, TrainSizeTable } from "./LeaderboardTables";
 import { TableFilterBar } from "./TableFilterBar";
 
@@ -30,7 +31,7 @@ function buildOperatorSelectOptions(
 
 function matchesQuery(q: string, fields: Array<string | null | undefined>) {
   if (!q) return true;
-  return fields.some((f) => (f ? f.toLowerCase().includes(q) : false));
+  return matchesSearchFields(q, fields, { allowFuzzy: true });
 }
 
 export function TrainsExplorer({

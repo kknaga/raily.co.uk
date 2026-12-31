@@ -12,6 +12,7 @@ import type {
   StationFrequencyRow,
 } from "@/lib/queries/leaderboards";
 import { replaceUrlParams } from "@/lib/url-state";
+import { matchesSearchFields } from "@/lib/search-engine";
 import { buildCorridorSlug } from "@/lib/saved-rail";
 import { FormationBadge, StatusBadge } from "./Badges";
 import { StationQuickJumpForm } from "./HomeFinderHero";
@@ -44,7 +45,7 @@ const TABS: Array<{ id: ReliabilityTab; label: string }> = [
 
 function matchesQuery(q: string, fields: Array<string | null | undefined>) {
   if (!q) return true;
-  return fields.some((f) => (f ? f.toLowerCase().includes(q) : false));
+  return matchesSearchFields(q, fields, { allowFuzzy: true });
 }
 
 export function ReliabilityExplorer({
