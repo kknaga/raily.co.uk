@@ -9,6 +9,14 @@ const NO_CACHE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
 };
 
+function sanitizeFeedError(raw: string | null): string | null {
+  if (!raw) return null;
+  if (raw.startsWith("No messages received")) {
+    return raw;
+  }
+  return "Feed error";
+}
+
 export async function GET() {
   try {
     await db.execute(sql`SELECT 1`);
@@ -17,17 +25,25 @@ export async function GET() {
       {
         ok: true,
         database: "connected",
-        feeds: heartbeats,
+        feeds: heartbeats.map((h) => ({
+          feedName: h.feedName,
+          status: h.status,
+          lastMessageAt: h.lastMessageAt,
+          lastFlushAt: h.lastFlushAt,
+          messagesProcessed: h.messagesProcessed,
+          activeInMemory: h.activeInMemory,
+          lastError: sanitizeFeedError(h.lastError),
+        })),
         timestamp: new Date().toISOString(),
       },
       { headers: NO_CACHE_HEADERS },
     );
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       {
         ok: false,
         database: "error",
-        error: err instanceof Error ? err.message : "Database unavailable",
+        error: "Database unavailable",
       },
       { status: 503, headers: NO_CACHE_HEADERS },
     );

@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import Script from "next/script";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Source_Serif_4 } from "next/font/google";
 import { GoogleTagManager } from "@next/third-parties/google";
 import { PwaRegister } from "@/components/PwaRegister";
@@ -118,7 +117,21 @@ export default function RootLayout({
         ) : null}
         <script dangerouslySetInnerHTML={{ __html: FOUC_SCRIPT }} />
         {adsenseClient ? (
-          <meta name="google-adsense-account" content={adsenseClient} />
+          <>
+            <meta name="google-adsense-account" content={adsenseClient} />
+            <link
+              rel="preconnect"
+              href="https://pagead2.googlesyndication.com"
+              crossOrigin="anonymous"
+            />
+            <link rel="dns-prefetch" href="https://pagead2.googlesyndication.com" />
+            <script
+              id="raily-adsense-loader"
+              dangerouslySetInnerHTML={{
+                __html: `(function(){var w=window;var d=document;if(w.__railyAdsInit)return;w.__railyAdsInit=true;window.addEventListener('error',function(e){var t=e&&e.target;if(t&&t.tagName==='SCRIPT'&&String(t.src||'').indexOf('adsbygoogle.js')!==-1){d.documentElement.dataset.adsenseBlocked='true';}},true);var isMobile=!!(w.matchMedia&&w.matchMedia('(max-width: 768px)').matches);var evts=['scroll','pointerdown','keydown','touchstart','mousemove'];var timer=null,onLoad=null,onDcl=null;function cleanup(){for(var i=0;i<evts.length;i++)w.removeEventListener(evts[i],schedule);if(onLoad){w.removeEventListener('load',onLoad);onLoad=null;}if(onDcl){d.removeEventListener('DOMContentLoaded',onDcl);onDcl=null;}if(timer!==null){clearTimeout(timer);timer=null;}}function load(){cleanup();w.__railyAdsDeferred=false;if(d.querySelector('script[src*="adsbygoogle.js"]'))return;d.documentElement.dataset.adsenseRequested='true';var s=d.createElement('script');s.async=true;s.src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adsenseClient}';s.crossOrigin='anonymous';s.onload=function(){d.documentElement.dataset.adsenseLoaded='true';};s.onerror=function(){d.documentElement.dataset.adsenseBlocked='true';};d.head.appendChild(s);}function schedule(){cleanup();timer=setTimeout(load,0);}w.__railyAdsDeferred=true;for(var j=0;j<evts.length;j++)w.addEventListener(evts[j],schedule,{once:true,passive:true});if(isMobile){if(d.readyState==='complete'){timer=setTimeout(load,1200);}else{onLoad=function(){onLoad=null;timer=setTimeout(load,1200);};w.addEventListener('load',onLoad,{once:true});}}else{if(d.readyState!=='loading'){timer=setTimeout(load,300);}else{onDcl=function(){onDcl=null;timer=setTimeout(load,300);};d.addEventListener('DOMContentLoaded',onDcl,{once:true});}}})();`,
+              }}
+            />
+          </>
         ) : null}
       </head>
       {gtmId ? <GoogleTagManager gtmId={gtmId} /> : null}
@@ -126,18 +139,10 @@ export default function RootLayout({
         className="flex min-h-screen flex-col"
         suppressHydrationWarning
       >
-        {adsenseClient ? (
-          <Script
-            id="raily-adsense"
-            src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adsenseClient}`}
-            crossOrigin="anonymous"
-            strategy="afterInteractive"
-          />
-        ) : null}
         <NavigationProgress />
         <PwaRegister />
         <SiteHeader />
-        <main className="flex-1">{children}</main>
+        <main className="min-w-0 flex-1">{children}</main>
         <SiteFooter />
         <FeedbackWidget site="raily" />
       </body>

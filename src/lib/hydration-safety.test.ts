@@ -49,10 +49,12 @@ test("RootLayout defers AdSense script after hydration and guards color-scheme/b
   );
   assert.doesNotMatch(
     src,
-    /<script\b[^>]*adsbygoogle\.js/,
-    "Raw <script async> for adsbygoogle in <head> can mutate DOM before React hydrates; use next/script strategy=\"afterInteractive\"",
+    /<script\s+(?:(?!dangerouslySetInnerHTML)[^>])*\bsrc=["'][^"']*adsbygoogle\.js/i,
+    "Raw <script async src=...adsbygoogle.js> in <head> can mutate DOM before React hydrates; use deferred loader",
   );
-  assert.match(src, /<Script[\s\S]*?adsbygoogle\.js[\s\S]*?strategy="afterInteractive"/);
+  assert.match(src, /id="raily-adsense-loader"/);
+  assert.match(src, /__railyAdsDeferred=true/);
+  assert.match(src, /rel="preconnect"\s+href="https:\/\/pagead2\.googlesyndication\.com"/);
 });
 
 test("AdSlot defers mounting <ins className=\"adsbygoogle\"> until after hydration", () => {
@@ -60,7 +62,10 @@ test("AdSlot defers mounting <ins className=\"adsbygoogle\"> until after hydrati
     path.join(SRC_ROOT, "components", "AdSlot.tsx"),
     "utf8",
   );
-  assert.match(src, /if \(!client \|\| !resolvedSlot \|\| !mounted\)/);
+  const unmountedIdx = src.indexOf("if (!mounted)");
+  const insIdx = src.indexOf('className="adsbygoogle"');
+  assert.ok(unmountedIdx > 0, "AdSlot must guard rendering behind !mounted");
+  assert.ok(insIdx > unmountedIdx, "AdSlot must only render <ins className=\"adsbygoogle\"> after hydration");
 });
 
 test("formatRelativeUpdated never falls back to non-deterministic Date.now() when nowMs is omitted", () => {

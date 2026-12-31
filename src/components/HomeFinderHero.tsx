@@ -189,6 +189,11 @@ export function JourneyFinderForm({
           noValidate
           onSubmit={handleSubmit}
           className="space-y-4"
+          {...({
+            toolname: "find_uk_train_journey",
+            tooldescription:
+              "Find UK train journeys, live carriage crowding, delays, and Delay Repay eligibility between two stations.",
+          } as Record<string, string>)}
         >
           <div className="grid gap-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-start">
             <StationCombobox
@@ -491,6 +496,11 @@ export function StationQuickJumpForm({
               ? "flex flex-col gap-3 sm:flex-row sm:items-end"
               : "space-y-4"
           }
+          {...({
+            toolname: "lookup_uk_station_board",
+            tooldescription:
+              "Look up a UK rail station's live departure board, busyness profile, and punctuality.",
+          } as Record<string, string>)}
         >
           <input type="hidden" name="tab" value="stations" />
           <div className={isCompact ? "flex-1" : ""}>

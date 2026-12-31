@@ -1221,7 +1221,16 @@ export function CommuterHomeDashboard({
           </h1>
         </div>
 
-        <form onSubmit={handleSearchSubmit} noValidate className="space-y-2">
+        <form
+          onSubmit={handleSearchSubmit}
+          noValidate
+          className="space-y-2"
+          {...({
+            toolname: "check_uk_train_crowding",
+            tooldescription:
+              "Check live UK train and per-carriage crowding for a departure station or corridor between two stations.",
+          } as Record<string, string>)}
+        >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)_auto] sm:items-end">
             <div className="sm:order-1">
               <StationCombobox
@@ -1821,6 +1830,7 @@ export function CommuterHomeDashboard({
                 id={addRoutePanelId}
                 onSubmit={handleAddRouteSubmit}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   if (e.key === "Escape" && !e.defaultPrevented) {
                     handleCloseAddRoute();
                   }

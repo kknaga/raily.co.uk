@@ -504,10 +504,17 @@
 }
 
 /* Centered, zero-CLS responsive AdSense containers */
+aside[aria-label="Advertisement"] {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 [id^="raily-ad-"] {
   display: block;
   width: 100%;
+  max-width: 100%;
   overflow: hidden;
+  overflow-x: clip;
   text-align: center;
 }
 
@@ -743,8 +750,8 @@
   max-height: min(46rem, calc(100dvh - 2rem));
   overflow: visible;
   transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.2s;
-  transition-timing-function: ease-out;
+  transition-duration: 0.14s;
+  transition-timing-function: ease-in;
   transition-behavior: allow-discrete;
 }
 
@@ -770,6 +777,8 @@
 
 .raily-city-dialog[open]:where(:not([data-closing])) {
   opacity: 1;
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 
   @starting-style {
     opacity: 0;

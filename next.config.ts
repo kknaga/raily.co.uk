@@ -1,14 +1,22 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  cacheMaxMemorySize: 20 * 1024 * 1024,
+  typedRoutes: process.env.RAILY_TYPED_ROUTES === "1",
+  reactCompiler: true,
   images: {
     unoptimized: true,
   },
   experimental: {
+    turbopackRustReactCompiler: true,
     staleTimes: {
       dynamic: 30,
       static: 180,
     },
+  },
+  typescript: {
+    // Only skipped when scripts/run-build.mjs has already passed native TypeScript 7 (`tsc --noEmit`).
+    ignoreBuildErrors: process.env.RAILY_SKIP_NEXT_TYPECHECK === "1",
   },
   async redirects() {
     return [
