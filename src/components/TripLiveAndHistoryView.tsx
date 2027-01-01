@@ -2,6 +2,15 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { Check, Copy } from "lucide-react";
+import {
+  buildLiveEtaShareText,
+  buildLiveTrainTabTitle,
+  computeDelayRepayDeadline,
+  findQuietestStandardCoach,
+  formatShortFormationCue,
+  resolveOnBoardArrivalSummary,
+} from "@/lib/commuter-cues";
 import { formatTimeHm } from "@/lib/format";
 import type { LiveTripSnapshot } from "@/lib/queries/live-trips";
 import type { TripCrowdingHistoryResult } from "@/lib/queries/trip-history";
@@ -54,6 +63,8 @@ export function TripLiveAndHistoryView({
   historyRequest = null,
   initialTab = "live",
   initialDow = "all",
+  isAutoDefaultDow = false,
+  todayUk,
   initialYear = "all",
   initialScale = "trip",
   initialLayout = "matrix",
@@ -69,6 +80,8 @@ export function TripLiveAndHistoryView({
   historyRequest?: TripHistoryRequest | null;
   initialTab?: TripTab;
   initialDow?: string;
+  isAutoDefaultDow?: boolean;
+  todayUk?: string;
   initialYear?: string;
   initialScale?: TripHistoryScale;
   initialLayout?: "matrix" | "rows";
@@ -131,6 +144,80 @@ export function TripLiveAndHistoryView({
   const liveTrip = streamPayload.trip ?? initialLive;
   const hasCallingPoints = Boolean(liveTrip?.stops && liveTrip.stops.length > 0);
   const stickyTrainRef = useRef<HTMLDivElement>(null);
+  const originalTitleRef = useRef<string | null>(null);
+  const prevPlatformRef = useRef<string | null>(initialLive?.depPlatform ?? null);
+  const [platformDelta, setPlatformDelta] = useState<{
+    kind: "announced" | "changed";
+    prev: string | null;
+    next: string;
+  } | null>(null);
+  const [copiedEta, setCopiedEta] = useState(false);
+  const [showEarlierPassed, setShowEarlierPassed] = useState(false);
+
+  // Dynamic live browser tab title
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (!isToday || activeTab !== "live" || !liveTrip) return;
+    if (originalTitleRef.current === null) {
+      originalTitleRef.current = document.title;
+    }
+    document.title = buildLiveTrainTabTitle(liveTrip);
+    return () => {
+      if (originalTitleRef.current !== null) {
+        document.title = originalTitleRef.current;
+        originalTitleRef.current = null;
+      }
+    };
+  }, [activeTab, isToday, liveTrip]);
+
+  // Detect live platform announcement or swap pushed via SSE/polling
+  const liveDepPlatform = liveTrip?.depPlatform ?? null;
+  useEffect(() => {
+    const prev = prevPlatformRef.current;
+    if (liveDepPlatform && liveDepPlatform !== prev) {
+      prevPlatformRef.current = liveDepPlatform;
+      setPlatformDelta(
+        prev
+          ? { kind: "changed", prev, next: liveDepPlatform }
+          : { kind: "announced", prev: null, next: liveDepPlatform },
+      );
+    } else if (!liveDepPlatform && prev) {
+      prevPlatformRef.current = null;
+    }
+  }, [liveDepPlatform]);
+
+  const onBoardSummary = useMemo(
+    () => (liveTrip ? resolveOnBoardArrivalSummary(liveTrip, nowMs) : null),
+    [liveTrip, nowMs],
+  );
+  const shortFormCue = liveTrip
+    ? formatShortFormationCue(liveTrip.carriageCount, liveTrip.usualCarriages)
+    : null;
+  const canCopyEta = Boolean(
+    isToday &&
+      liveTrip &&
+      (liveTrip.status === "live" ||
+        liveTrip.status === "running" ||
+        liveTrip.status === "cancelled" ||
+        (liveTrip.depDelayMin ?? 0) > 1),
+  );
+  const drDeadline =
+    liveTrip && todayUk
+      ? computeDelayRepayDeadline(liveTrip.serviceDate, todayUk)
+      : null;
+
+  async function handleCopyEta() {
+    if (!liveTrip) return;
+    const url = typeof window !== "undefined" ? window.location.href : undefined;
+    const text = buildLiveEtaShareText(liveTrip, url);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedEta(true);
+      window.setTimeout(() => setCopiedEta(false), 2000);
+    } catch {
+      // Ignore clipboard denials
+    }
+  }
 
   useEffect(() => {
     if (activeTab !== "live" || !hasCallingPoints) return;
@@ -293,11 +380,34 @@ export function TripLiveAndHistoryView({
           return;
         }
         const json = (await res.json()) as TripCrowdingHistoryResult;
-        if (!cancelled) {
-          setHistory(json);
-          setDow(json.filters.dow);
-          setYear(json.filters.year);
+        if (cancelled) return;
+        if (json.totalSamples === 0 && isAutoDefaultDow && dow !== "all") {
+          const fallbackSp = new URLSearchParams({
+            uid: historyRequest.uid,
+            from: historyRequest.fromCode,
+            to: historyRequest.toCode,
+            dep: historyRequest.depTimeHm,
+            dow: "all",
+            year: year || historyRequest.year || "all",
+          });
+          const fallbackRes = await fetch(
+            `/api/commute/trip-history?${fallbackSp.toString()}`,
+          );
+          if (cancelled) return;
+          if (fallbackRes.ok) {
+            const fallbackJson =
+              (await fallbackRes.json()) as TripCrowdingHistoryResult;
+            if (fallbackJson.totalSamples > 0) {
+              setHistory(fallbackJson);
+              setDow("all");
+              setYear(fallbackJson.filters.year);
+              return;
+            }
+          }
         }
+        setHistory(json);
+        setDow(json.filters.dow);
+        setYear(json.filters.year);
       })
       .catch(() => {
         if (!cancelled) {
@@ -308,7 +418,7 @@ export function TripLiveAndHistoryView({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, history, historyRequest, historyError, dow, year]);
+  }, [activeTab, history, historyRequest, historyError, dow, year, isAutoDefaultDow]);
 
   async function applyHistoryFilter(nextDow: string, nextYear: string) {
     if (!history) return;
@@ -571,11 +681,32 @@ export function TripLiveAndHistoryView({
                             : undefined
                       }
                     />
-                    <LiveRefreshButton
-                      refreshing={refreshing}
-                      onRefresh={refresh}
-                      label="Refresh train status"
-                    />
+                    <div className="flex items-center gap-2">
+                      {canCopyEta ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyEta()}
+                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
+                        >
+                          {copiedEta ? (
+                            <>
+                              <Check className="h-3 w-3 text-[var(--live-ink)]" aria-hidden="true" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                              <span>Copy ETA</span>
+                            </>
+                          )}
+                        </button>
+                      ) : null}
+                      <LiveRefreshButton
+                        refreshing={refreshing}
+                        onRefresh={refresh}
+                        label="Refresh train status"
+                      />
+                    </div>
                   </div>
                 ) : null}
                 <LiveTrainView
@@ -583,6 +714,64 @@ export function TripLiveAndHistoryView({
                   nowMs={nowMs}
                   previewStop={previewStop}
                 />
+                {(() => {
+                  const quietestCue =
+                    !previewStop &&
+                    liveTrip.status === "live" &&
+                    liveTrip.liveCoaches.length > 0
+                      ? findQuietestStandardCoach(liveTrip.liveCoaches)
+                      : null;
+                  const cueParts: Array<{ key: string; text: string; tone: string }> = [];
+                  if (platformDelta) {
+                    cueParts.push({
+                      key: "plat",
+                      text:
+                        platformDelta.kind === "changed"
+                          ? `Plat ${platformDelta.next} (was ${platformDelta.prev})`
+                          : `Plat ${platformDelta.next} announced`,
+                      tone:
+                        platformDelta.kind === "changed"
+                          ? "font-medium text-[var(--signal-amber)]"
+                          : "font-medium text-[var(--live-ink)]",
+                    });
+                  }
+                  if (onBoardSummary) {
+                    cueParts.push({
+                      key: "onboard",
+                      text: `On board · Arriving ${onBoardSummary.stationName} ${onBoardSummary.expectedHm}${
+                        onBoardSummary.countdownLabel
+                          ? ` (${onBoardSummary.countdownLabel})`
+                          : ""
+                      }`,
+                      tone: "font-medium text-[var(--text-primary)]",
+                    });
+                  }
+                  if (shortFormCue) {
+                    cueParts.push({
+                      key: "short",
+                      text: shortFormCue,
+                      tone: "font-mono text-[var(--signal-amber)]",
+                    });
+                  }
+                  if (quietestCue) {
+                    cueParts.push({
+                      key: "quiet",
+                      text: quietestCue.label,
+                      tone: "text-[var(--text-muted)]",
+                    });
+                  }
+                  if (cueParts.length === 0) return null;
+                  return (
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-snug text-[var(--text-muted)]">
+                      {cueParts.map((part, idx) => (
+                        <Fragment key={part.key}>
+                          {idx > 0 ? <span aria-hidden="true">·</span> : null}
+                          <span className={part.tone}>{part.text}</span>
+                        </Fragment>
+                      ))}
+                    </p>
+                  );
+                })()}
               </div>
             </div>
           ) : (
@@ -637,16 +826,25 @@ export function TripLiveAndHistoryView({
           {delayRepayEligible ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] border border-[var(--border-subtle)] border-l-4 border-l-[var(--rail-blue)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
               <span className="font-medium text-[var(--text-primary)]">
-                This run qualifies for Delay Repay compensation.
+                This run qualifies for Delay Repay compensation
+                {drDeadline ? ` · ${drDeadline.summary}` : ""}.
               </span>
-              <a
-                href={delayRepayUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center rounded-[3px] bg-[var(--rail-blue)] px-3 py-1.5 font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
-              >
-                Claim with {operatorShortName} →
-              </a>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  href={`/delay-repay?from=${encodeURIComponent(liveTrip.from.code)}&to=${encodeURIComponent(liveTrip.to.code)}&date=${encodeURIComponent(liveTrip.serviceDate)}`}
+                  className="font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline"
+                >
+                  Estimate refund
+                </Link>
+                <a
+                  href={delayRepayUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center rounded-[3px] bg-[var(--rail-blue)] px-3 py-1.5 font-semibold text-[var(--on-rail-blue)] transition-opacity hover:opacity-90"
+                >
+                  Claim with {operatorShortName} →
+                </a>
+              </div>
             </div>
           ) : null}
 
@@ -682,6 +880,19 @@ export function TripLiveAndHistoryView({
                 s.historicalEstimateSource === "live_projected",
             );
 
+            const originIdx = stops.findIndex((s) => s.isOrigin);
+            const collapseAnchorIdx =
+              originIdx > 0 ? originIdx : currentStopIdx > 0 ? currentStopIdx : 0;
+            const earlierPassedCount =
+              isActiveRun && collapseAnchorIdx >= 4
+                ? stops
+                    .slice(0, collapseAnchorIdx)
+                    .filter((s) => s.isPassed && !s.isCurrent).length
+                : 0;
+            const shouldCollapseEarlier =
+              earlierPassedCount >= 4 && !showEarlierPassed;
+            const visibleStartIdx = shouldCollapseEarlier ? collapseAnchorIdx : 0;
+
             return (
               <section
                 aria-label={isActiveRun ? "Live calling points" : "Calling points"}
@@ -699,6 +910,17 @@ export function TripLiveAndHistoryView({
                     </span>
                   ) : null}
                 </div>
+                {earlierPassedCount >= 4 ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowEarlierPassed((prev) => !prev)}
+                    className="cursor-pointer text-xs font-medium text-[var(--text-muted)] underline underline-offset-2 transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    {showEarlierPassed
+                      ? `Hide ${earlierPassedCount} earlier stops`
+                      : `Show ${earlierPassedCount} earlier stops`}
+                  </button>
+                ) : null}
                 <ol
                   onPointerLeave={(e) => {
                     if (e.pointerType === "mouse") setHoveredStopSeq(null);
@@ -706,6 +928,7 @@ export function TripLiveAndHistoryView({
                   className="-mx-2"
                 >
                   {stops.map((st, idx) => {
+                    if (idx < visibleStartIdx) return null;
                     const schedHm = formatTimeHm(st.scheduledTime);
                     const actHm = formatTimeHm(st.actualTime);
                     const isDelayed =
@@ -863,6 +1086,13 @@ export function TripLiveAndHistoryView({
                               {st.platform ? (
                                 <span className="font-mono text-[11px] text-[var(--text-muted)]">
                                   Pl {st.platform}
+                                  {st.isOrigin &&
+                                  platformDelta?.kind === "changed" &&
+                                  platformDelta.prev ? (
+                                    <span className="ml-1 text-[var(--signal-amber)]">
+                                      (was {platformDelta.prev})
+                                    </span>
+                                  ) : null}
                                 </span>
                               ) : null}
                               {st.isCurrent && isAtStation ? (

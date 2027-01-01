@@ -10,6 +10,7 @@ import { RecordVisit } from "@/components/RecordVisit";
 import { SaveTripButton } from "@/components/SaveTripButton";
 import { TechnicalDetails } from "@/components/TechnicalDetails";
 import { TripLiveAndHistoryView } from "@/components/TripLiveAndHistoryView";
+import { getDefaultHistoryDowForDate } from "@/lib/commuter-cues";
 import { formatLengthMeters, formatTimeHm, trainClassToSlug } from "@/lib/format";
 import { getLiveTripByRidOrUid } from "@/lib/queries/live-trips";
 import { getTrainHeaderById, getTrainProfile } from "@/lib/queries/profiles";
@@ -55,6 +56,8 @@ async function TrainLiveAndHistorySection({
   depTimeHm,
   rawTab,
   initialDow,
+  isAutoDefaultDow,
+  todayUk,
   initialYear,
   initialScale,
   initialLayout,
@@ -71,6 +74,8 @@ async function TrainLiveAndHistorySection({
   depTimeHm: string;
   rawTab?: string;
   initialDow: string;
+  isAutoDefaultDow: boolean;
+  todayUk: string;
   initialYear: string;
   initialScale: "trip" | "week" | "year";
   initialLayout: "matrix" | "rows";
@@ -106,6 +111,23 @@ async function TrainLiveAndHistorySection({
     }
   }
 
+  let effectiveDow = initialDow;
+  if (
+    tripHistory &&
+    tripHistory.totalSamples === 0 &&
+    isAutoDefaultDow &&
+    initialDow !== "all"
+  ) {
+    const fallbackHistory = await getTripCrowdingHistory({
+      ...historyArgs,
+      dow: "all",
+    });
+    if (fallbackHistory && fallbackHistory.totalSamples > 0) {
+      tripHistory = fallbackHistory;
+      effectiveDow = "all";
+    }
+  }
+
   const serverNowMs = getServerNowMs();
   const initialTab: "live" | "history" =
     wantHistoryFirst || !liveTrip ? "history" : "live";
@@ -114,9 +136,11 @@ async function TrainLiveAndHistorySection({
     <TripLiveAndHistoryView
       initialLive={liveTrip}
       initialHistory={tripHistory}
-      historyRequest={historyArgs}
+      historyRequest={{ ...historyArgs, dow: effectiveDow }}
       initialTab={initialTab}
-      initialDow={initialDow}
+      initialDow={effectiveDow}
+      isAutoDefaultDow={isAutoDefaultDow && effectiveDow !== "all"}
+      todayUk={todayUk}
       initialYear={initialYear}
       initialScale={initialScale}
       initialLayout={initialLayout}
@@ -240,7 +264,7 @@ export default async function TrainProfilePage({
     },
   ] = await Promise.all([params, searchParams]);
 
-  const initialDow = rawDow?.trim() || "all";
+  const hasExplicitDow = Boolean(rawDow?.trim());
   const initialYear = rawYear?.trim() || "all";
   const initialScale: "trip" | "week" | "year" =
     rawScale === "week" || rawScale === "year" ? rawScale : "trip";
@@ -249,6 +273,11 @@ export default async function TrainProfilePage({
 
   const header = await getTrainHeaderById(id, rawFrom);
   if (!header) notFound();
+
+  const initialDow = hasExplicitDow
+    ? rawDow!.trim()
+    : getDefaultHistoryDowForDate(header.serviceDate);
+  const isAutoDefaultDow = !hasExplicitDow && initialDow !== "all";
 
   const fromCode = rawFrom?.trim() || header.originCrs || header.originTiploc;
   const toCode = rawTo?.trim() || header.destCrs || header.destTiploc;
@@ -418,6 +447,8 @@ export default async function TrainProfilePage({
           depTimeHm={fullDepTime}
           rawTab={rawTab}
           initialDow={initialDow}
+          isAutoDefaultDow={isAutoDefaultDow}
+          todayUk={todayUk}
           initialYear={initialYear}
           initialScale={initialScale}
           initialLayout={initialLayout}

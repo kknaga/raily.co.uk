@@ -22,6 +22,7 @@ import {
   findLiveAnchorOnStops,
   type StopHistoricalInput,
 } from "../live-crowding-projection";
+import { getShortFormedBaselines } from "./board";
 import {
   getCorridorDayPeakSummary,
   type CorridorDayPeakSummary,
@@ -101,6 +102,7 @@ export interface LiveTripSnapshot {
   isPartCancelled: boolean;
   cancelReason: string | null;
   carriageCount: number | null;
+  usualCarriages?: number | null;
   currentLocation: LiveTripLocation | null;
   liveUpdatedAt: string | null;
   liveCoaches: LiveCoachReading[];
@@ -207,6 +209,7 @@ export function computeLiveSnapshotHash(
     isPartCancelled: snap.isPartCancelled,
     cancelReason: snap.cancelReason,
     carriageCount: snap.carriageCount,
+    usualCarriages: snap.usualCarriages ?? null,
     currentLocation: snap.currentLocation,
     liveUpdatedAt: snap.liveUpdatedAt,
     liveCoaches: snap.liveCoaches,
@@ -1122,18 +1125,28 @@ export async function resolveLiveTripsBatch(
     });
   }
 
-  const histMap =
+  const [histMap, baselines] = await Promise.all([
     histTargets.length > 0
-      ? await resolveHistoricalCrowdingBatch(histTargets)
-      : new Map();
+      ? resolveHistoricalCrowdingBatch(histTargets)
+      : Promise.resolve(new Map()),
+    getShortFormedBaselines(todayUk).catch(
+      () => new Map<string, { usualCarriages: number; carriageSamples: number }>(),
+    ),
+  ]);
 
   return snapshots.map(({ snapshot }) => {
     const est = histMap.get(snapshot.tripKey);
-    if (!est) return snapshot;
+    const usualCarriages = baselines.get(snapshot.uid)?.usualCarriages ?? null;
+    if (!est && usualCarriages == null) return snapshot;
     const enriched: Omit<LiveTripSnapshot, "versionHash"> = {
       ...snapshot,
-      historicalCoaches: est.coaches,
-      historicalWholeTrainPct: est.wholeTrainPct,
+      ...(usualCarriages != null ? { usualCarriages } : {}),
+      ...(est
+        ? {
+            historicalCoaches: est.coaches,
+            historicalWholeTrainPct: est.wholeTrainPct,
+          }
+        : {}),
     };
     return {
       ...enriched,
@@ -1331,9 +1344,16 @@ export async function getLiveTripByRidOrUid(
     });
   }
 
-  if (histTargets.length === 0) return snapshot;
-
-  const histMap = await resolveHistoricalCrowdingBatch(histTargets);
+  const [histMap, baselines] = await Promise.all([
+    histTargets.length > 0
+      ? resolveHistoricalCrowdingBatch(histTargets)
+      : Promise.resolve(new Map()),
+    getShortFormedBaselines(getTodayUkDateStr()).catch(
+      () => new Map<string, { usualCarriages: number; carriageSamples: number }>(),
+    ),
+  ]);
+  const usualCarriages = baselines.get(snapshot.uid)?.usualCarriages ?? null;
+  if (histTargets.length === 0 && usualCarriages == null) return snapshot;
   const histByStopSeq = new Map<number, StopHistoricalInput>();
   if (snapshot.stops) {
     for (const st of snapshot.stops) {
@@ -1355,6 +1375,7 @@ export async function getLiveTripByRidOrUid(
   const boardEst = needBoardHist ? histMap.get(boardStopKey) : undefined;
   const enriched: Omit<LiveTripSnapshot, "versionHash"> = {
     ...snapshot,
+    ...(usualCarriages != null ? { usualCarriages } : {}),
     ...(boardEst
       ? {
           historicalCoaches: boardEst.coaches,
@@ -1394,6 +1415,12 @@ export interface CorridorLiveTripsResult {
   windowEndHm?: string;
   windowDurationMin?: number;
   dayPeakSummary?: CorridorDayPeakSummary | null;
+  adjacentServices?: {
+    lastDepartedIso: string | null;
+    nextDepartureIso: string | null;
+    nextDepartureDate: string | null;
+    nextDepartureHm: string | null;
+  } | null;
 }
 
 const BLOCK_CANDIDATE_SPANS_MIN = [360, 240, 180, 120, 60, 30] as const;
@@ -1782,7 +1809,7 @@ async function loadCorridorLiveOnlyTrips({
     ),
   );
 
-  const [stopsMap, dayPeakSummary] = await Promise.all([
+  const [stopsMap, dayPeakSummary, baselines, adjacentServices] = await Promise.all([
     fetchStopsMapForRids(rids),
     blockMeta
       ? getCorridorDayPeakSummary({
@@ -1792,6 +1819,76 @@ async function loadCorridorLiveOnlyTrips({
           extraRouteIds: corridorRouteIds,
           observedTocs,
         }).catch(() => null)
+      : Promise.resolve(null),
+    getShortFormedBaselines(todayUk).catch(
+      () => new Map<string, { usualCarriages: number; carriageSamples: number }>(),
+    ),
+    rows.length === 0
+      ? (async () => {
+          const refMs = targetInstant.getTime();
+          const lastCutoffStart = new Date(
+            (blockMeta?.windowStartMs ?? refMs) - 6 * 60 * 60_000,
+          );
+          const lastCutoffEnd = new Date(blockMeta?.windowStartMs ?? refMs);
+          const nextCutoffStart = new Date(blockMeta?.windowEndMs ?? refMs);
+          const nextCutoffEnd = new Date(refMs + 24 * 60 * 60_000);
+          const prevDate = addCalendarDays(effectiveDate, -1);
+          const nextDate = addCalendarDays(effectiveDate, 1);
+          const includeLast = isBlockMode || effectiveDate === todayUk;
+
+          const [lastRes, nextRes] = await Promise.all([
+            includeLast
+              ? db.execute(sql`
+                  SELECT COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) AS dep_time
+                  FROM service_stops s1
+                  INNER JOIN service_stops s2
+                    ON s2.rid = s1.rid
+                    AND s2.stop_seq > s1.stop_seq
+                    AND s2.service_date = s1.service_date
+                  INNER JOIN service_runs sr ON sr.rid = s1.rid
+                  WHERE s1.tiploc IN (${fromTiplocSql})
+                    AND s2.tiploc IN (${toTiplocSql})
+                    AND s1.service_date IN (${prevDate}, ${effectiveDate})
+                    AND sr.toc_code NOT IN (${excludedTocs})
+                    AND NOT sr.is_cancelled
+                    AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) >= ${lastCutoffStart}
+                    AND COALESCE(s1.actual_dep, s1.actual_arr, s1.scheduled_dep, s1.scheduled_arr) < ${lastCutoffEnd}
+                  ORDER BY dep_time DESC
+                  LIMIT 1
+                `)
+              : Promise.resolve({ rows: [] as Array<Record<string, unknown>> }),
+            db.execute(sql`
+              SELECT COALESCE(s1.scheduled_dep, s1.scheduled_arr, s1.actual_dep, s1.actual_arr) AS dep_time
+              FROM service_stops s1
+              INNER JOIN service_stops s2
+                ON s2.rid = s1.rid
+                AND s2.stop_seq > s1.stop_seq
+                AND s2.service_date = s1.service_date
+              INNER JOIN service_runs sr ON sr.rid = s1.rid
+              WHERE s1.tiploc IN (${fromTiplocSql})
+                AND s2.tiploc IN (${toTiplocSql})
+                AND s1.service_date IN (${effectiveDate}, ${nextDate})
+                AND sr.toc_code NOT IN (${excludedTocs})
+                AND NOT sr.is_cancelled
+                AND COALESCE(s1.scheduled_dep, s1.scheduled_arr, s1.actual_dep, s1.actual_arr) >= ${nextCutoffStart}
+                AND COALESCE(s1.scheduled_dep, s1.scheduled_arr, s1.actual_dep, s1.actual_arr) < ${nextCutoffEnd}
+              ORDER BY dep_time ASC
+              LIMIT 1
+            `),
+          ]);
+
+          const lastRow = (lastRes.rows as Array<Record<string, unknown>>)[0];
+          const nextRow = (nextRes.rows as Array<Record<string, unknown>>)[0];
+          const lastDepartedIso = lastRow ? toIso(lastRow.dep_time) : null;
+          const nextDepartureIso = nextRow ? toIso(nextRow.dep_time) : null;
+          if (!lastDepartedIso && !nextDepartureIso) return null;
+          return {
+            lastDepartedIso,
+            nextDepartureIso,
+            nextDepartureDate: nextDepartureIso ? formatUkDate(nextDepartureIso) : null,
+            nextDepartureHm: nextDepartureIso ? formatUkHm(nextDepartureIso) : null,
+          };
+        })().catch(() => null)
       : Promise.resolve(null),
   ]);
 
@@ -1872,11 +1969,17 @@ async function loadCorridorLiveOnlyTrips({
 
   const trips = builtEntries.map(({ snapshot }) => {
     const est = histMap.get(snapshot.rid ?? snapshot.tripKey);
-    if (!est) return snapshot;
+    const usualCarriages = baselines.get(snapshot.uid)?.usualCarriages ?? null;
+    if (!est && usualCarriages == null) return snapshot;
     const enriched: Omit<LiveTripSnapshot, "versionHash"> = {
       ...snapshot,
-      historicalCoaches: est.coaches,
-      historicalWholeTrainPct: est.wholeTrainPct,
+      ...(usualCarriages != null ? { usualCarriages } : {}),
+      ...(est
+        ? {
+            historicalCoaches: est.coaches,
+            historicalWholeTrainPct: est.wholeTrainPct,
+          }
+        : {}),
     };
     return {
       ...enriched,
@@ -1918,6 +2021,7 @@ async function loadCorridorLiveOnlyTrips({
       windowEndHm: formatUkHm(endDt),
       windowDurationMin: blockMeta.durationMin,
       dayPeakSummary,
+      adjacentServices,
     };
   }
 
@@ -1945,5 +2049,6 @@ async function loadCorridorLiveOnlyTrips({
     isNowMode,
     trips,
     hash: computeBatchHash(trips),
+    adjacentServices,
   };
 }

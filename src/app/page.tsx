@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { CommuterHomeDashboard } from "@/components/CommuterHomeDashboard";
 import { HomeReturningSkeleton } from "@/components/PageSkeletons";
+import { inferEveningReturnPref } from "@/lib/commuter-cues";
 import { getHomeLivePreviewTrains, type HomeLivePreviewTrain } from "@/lib/queries/crowding";
 import {
   computeBatchHash,
@@ -55,7 +56,11 @@ function buildInitialHomeState({
   initialSpecs: SavedTripSpec[];
   frecencyEntries: ReturnType<typeof parseFrecencyCookie>;
   commuteCookie: ReturnType<typeof parseHomeCommuteCookie>;
-}): { serverNowMs: number; initialCorridors: HomeCorridorEntry[] } {
+}): {
+  serverNowMs: number;
+  initialCorridors: HomeCorridorEntry[];
+  visited: VisitedRailEntry[];
+} {
   const serverNowMs = Date.now();
   const saved: SavedRailItem[] = [];
   const visited: VisitedRailEntry[] = [];
@@ -122,7 +127,7 @@ function buildInitialHomeState({
     nowMs: serverNowMs,
   });
 
-  return { serverNowMs, initialCorridors };
+  return { serverNowMs, initialCorridors, visited };
 }
 
 async function HomeDashboardAsync({
@@ -131,6 +136,7 @@ async function HomeDashboardAsync({
   initialCorridorSpec,
   initialSelectedCorridorKey,
   initialSelectedCorridorReversed,
+  initialAutoReversed,
   serverNowMs,
   initialCityId,
 }: {
@@ -139,6 +145,7 @@ async function HomeDashboardAsync({
   initialCorridorSpec: HomeCorridorEntry | null;
   initialSelectedCorridorKey: string | null;
   initialSelectedCorridorReversed: boolean;
+  initialAutoReversed: boolean;
   serverNowMs: number;
   initialCityId: string;
 }) {
@@ -179,6 +186,7 @@ async function HomeDashboardAsync({
       initialCorridors={initialCorridors}
       initialSelectedCorridorKey={initialSelectedCorridorKey}
       initialSelectedCorridorReversed={initialSelectedCorridorReversed}
+      initialAutoReversed={initialAutoReversed}
       initialNowMs={serverNowMs}
       initialCityId={initialCityId}
     />
@@ -205,11 +213,12 @@ export default async function HomePage() {
   const selectedCorridorSlots = parseSelectedCorridorSlots(
     cookieStore.get(SELECTED_CORRIDOR_SLOTS_COOKIE_NAME)?.value,
   );
-  const { serverNowMs, initialCorridors } = buildInitialHomeState({
-    initialSpecs,
-    frecencyEntries,
-    commuteCookie,
-  });
+  const { serverNowMs, initialCorridors, visited: initialVisited } =
+    buildInitialHomeState({
+      initialSpecs,
+      frecencyEntries,
+      commuteCookie,
+    });
 
   const selectedPref = resolveSelectedCorridorPrefForSlot(
     selectedCorridorSlots,
@@ -221,11 +230,20 @@ export default async function HomePage() {
     initialCorridors,
     initialSelectedCorridorKey,
   );
-  const initialSelectedCorridorReversed = Boolean(
+  const explicitReversed = Boolean(
     selectedPref?.reversed &&
       initialCorridorSpec &&
       initialCorridorSpec.key.toUpperCase() === selectedPref.key.toUpperCase(),
   );
+  const initialAutoReversed = explicitReversed
+    ? false
+    : inferEveningReturnPref({
+        slots: selectedCorridorSlots,
+        baseCorridor: initialCorridorSpec,
+        visited: initialVisited,
+        nowMs: serverNowMs,
+      }).autoReversed;
+  const initialSelectedCorridorReversed = explicitReversed || initialAutoReversed;
 
   const websiteLd = {
     "@context": "https://schema.org",
@@ -273,6 +291,7 @@ export default async function HomePage() {
             initialCorridorSpec={initialCorridorSpec}
             initialSelectedCorridorKey={initialSelectedCorridorKey}
             initialSelectedCorridorReversed={initialSelectedCorridorReversed}
+            initialAutoReversed={initialAutoReversed}
             serverNowMs={serverNowMs}
             initialCityId={initialCityId}
           />
@@ -286,6 +305,7 @@ export default async function HomePage() {
           initialCorridors={initialCorridors}
           initialSelectedCorridorKey={initialSelectedCorridorKey}
           initialSelectedCorridorReversed={initialSelectedCorridorReversed}
+          initialAutoReversed={initialAutoReversed}
           initialNowMs={serverNowMs}
           initialCityId={initialCityId}
           initialPreviewTrains={initialPreviewTrains}

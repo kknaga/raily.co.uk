@@ -1,6 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import {
+  findQuietestStandardCoach,
+  formatShortFormationCue,
+  isLiveTripDelayRepayLikely,
+  type TripComparisonCue,
+} from "@/lib/commuter-cues";
 import { formatTimeHm } from "@/lib/format";
 import {
   formatDepartureCountdown,
@@ -310,6 +316,7 @@ export function LiveTrainView({
   if (trip.status === "live" && trip.liveCoaches.length > 0) {
     const locText = formatLocationText(trip.currentLocation) ?? "Live";
     const updatedText = formatRelativeUpdated(trip.liveUpdatedAt, nowMs);
+    const quietest = findQuietestStandardCoach(trip.liveCoaches);
     return (
       <div className="space-y-2.5">
         <TrainStatusBar
@@ -323,6 +330,7 @@ export function LiveTrainView({
           overallPct={null}
           palette="capacity"
           size={size}
+          highlightCoachIndex={quietest?.coachIndex ?? null}
           ariaLabel={`Live crowding across ${trip.liveCoaches.length} carriages`}
         />
       </div>
@@ -625,12 +633,14 @@ export function LiveTrainView({
 export function LiveTripCard({
   trip,
   nowMs,
+  cue,
   showRouteTitle = true,
   showSaveButton = true,
   compact = false,
 }: {
   trip: LiveTripSnapshot;
   nowMs?: number;
+  cue?: TripComparisonCue;
   showRouteTitle?: boolean;
   showSaveButton?: boolean;
   compact?: boolean;
@@ -638,6 +648,23 @@ export function LiveTripCard({
   const dep = resolveDepartureDisplay(trip);
   const countdown = formatDepartureCountdown(trip, nowMs);
   const anchorId = getTripAnchorId(trip);
+  const quietestCue =
+    trip.status === "live" && trip.liveCoaches.length > 0
+      ? findQuietestStandardCoach(trip.liveCoaches)
+      : null;
+  const shortFormCue = formatShortFormationCue(
+    trip.carriageCount,
+    trip.usualCarriages,
+  );
+  const showDelayRepayLink = isLiveTripDelayRepayLikely(trip);
+  const isCancelledTrip = trip.isCancelled || trip.status === "cancelled";
+  const comparisonNote = cue?.overtakeLabel ?? cue?.quieterWaitLabel ?? null;
+  const hasFooterCues = Boolean(
+    (isCancelledTrip && cue?.nextRunning) ||
+      (!isCancelledTrip && quietestCue) ||
+      (!isCancelledTrip && comparisonNote) ||
+      showDelayRepayLink,
+  );
 
   const tripId = trip.rid ?? trip.uid;
   const tripHref = `/train/${encodeURIComponent(tripId)}?from=${encodeURIComponent(trip.from.code)}&to=${encodeURIComponent(trip.to.code)}`;
@@ -711,7 +738,7 @@ export function LiveTripCard({
             ) : null}
           </div>
 
-          {hasDest || hasOperator ? (
+          {hasDest || hasOperator || shortFormCue ? (
             <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs">
               {hasDest ? (
                 <span className="truncate font-medium text-[var(--text-primary)]">
@@ -727,6 +754,18 @@ export function LiveTripCard({
                 <span className="truncate text-[var(--text-muted)]">
                   {trip.operatorShortName}
                 </span>
+              ) : null}
+              {shortFormCue ? (
+                <>
+                  {hasDest || hasOperator ? (
+                    <span aria-hidden="true" className="text-[var(--text-muted)]">
+                      ·
+                    </span>
+                  ) : null}
+                  <span className="font-mono text-[11px] font-medium text-[var(--signal-amber)]">
+                    {shortFormCue}
+                  </span>
+                </>
               ) : null}
             </p>
           ) : null}
@@ -768,6 +807,43 @@ export function LiveTripCard({
           hideScheduleSummary
         />
       </div>
+
+      {hasFooterCues ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] leading-snug text-[var(--text-muted)]">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            {isCancelledTrip && cue?.nextRunning ? (
+              <Link
+                href={cue.nextRunning.href}
+                className="relative z-10 font-medium text-[var(--text-primary)] hover:underline"
+              >
+                Next running: {cue.nextRunning.depHm}
+                {cue.nextRunning.delayLabel ? ` ${cue.nextRunning.delayLabel}` : ""}
+                {cue.nextRunning.platform ? ` · Plat ${cue.nextRunning.platform}` : ""} →
+              </Link>
+            ) : (
+              <>
+                {quietestCue ? <span>{quietestCue.label}</span> : null}
+                {quietestCue && comparisonNote ? (
+                  <span aria-hidden="true">·</span>
+                ) : null}
+                {comparisonNote ? (
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {comparisonNote}
+                  </span>
+                ) : null}
+              </>
+            )}
+          </div>
+          {showDelayRepayLink ? (
+            <Link
+              href={`/delay-repay?from=${encodeURIComponent(trip.from.code)}&to=${encodeURIComponent(trip.to.code)}&date=${encodeURIComponent(trip.serviceDate)}`}
+              className="relative z-10 shrink-0 font-medium text-[var(--rail-blue)] hover:underline"
+            >
+              Delay Repay →
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
     </article>
   );
 }

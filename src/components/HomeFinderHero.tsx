@@ -12,6 +12,7 @@ import {
   Route,
 } from "lucide-react";
 import { offsetUkDateStr } from "@/lib/rail/operators";
+import { parseCorridorQueryPair } from "@/lib/commuter-cues";
 import { startNavigationProgress } from "./NavigationProgress";
 import { StationCombobox, type StationOption } from "./StationCombobox";
 
@@ -104,8 +105,16 @@ export function JourneyFinderForm({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const rawFrom = fromQuery.trim();
-    const rawTo = toQuery.trim();
+    let rawFrom = fromQuery.trim();
+    let rawTo = toQuery.trim();
+
+    if (!rawTo && rawFrom) {
+      const pair = parseCorridorQueryPair(rawFrom);
+      if (pair) {
+        rawFrom = pair.fromRaw;
+        rawTo = pair.toRaw;
+      }
+    }
 
     if (!rawFrom) {
       setFromError("Choose a departure station.");
@@ -209,6 +218,29 @@ export function JourneyFinderForm({
               onSelect={(st) => {
                 setFromStation(st);
                 setFromError(null);
+                if (st && !toStation && !toQuery.trim()) {
+                  requestAnimationFrame(() => toRef.current?.focus());
+                }
+              }}
+              onPasteCorridorPair={async (pair) => {
+                setFromQuery(pair.fromRaw);
+                setToQuery(pair.toRaw);
+                setFromStation(null);
+                setToStation(null);
+                setFromError(null);
+                setToError(null);
+                const [rFrom, rTo] = await Promise.all([
+                  resolveFirstStationMatch(pair.fromRaw),
+                  resolveFirstStationMatch(pair.toRaw),
+                ]);
+                if (rFrom) {
+                  setFromStation(rFrom);
+                  setFromQuery(rFrom.name);
+                }
+                if (rTo) {
+                  setToStation(rTo);
+                  setToQuery(rTo.name);
+                }
               }}
               popularStations={popularStations}
               error={fromError}
@@ -247,7 +279,13 @@ export function JourneyFinderForm({
                 setToStation(st);
                 setToError(null);
               }}
-              popularStations={popularStations}
+              popularStations={
+                fromStation
+                  ? popularStations.filter(
+                      (s) => s.code.toUpperCase() !== fromStation.code.toUpperCase(),
+                    )
+                  : popularStations
+              }
               error={toError}
               enterKeyHint="go"
               inputRef={toRef}

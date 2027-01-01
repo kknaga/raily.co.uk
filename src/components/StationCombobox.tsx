@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { MapPin, X } from "lucide-react";
+import { parseCorridorQueryPair } from "@/lib/commuter-cues";
 
 export interface StationOption {
   code: string;
@@ -28,6 +29,7 @@ interface StationComboboxProps {
   compact?: boolean;
   heightClass?: string;
   autoFocus?: boolean;
+  onPasteCorridorPair?: (pair: { fromRaw: string; toRaw: string }) => void;
 }
 
 export function StationCombobox({
@@ -49,6 +51,7 @@ export function StationCombobox({
   compact = false,
   heightClass,
   autoFocus = false,
+  onPasteCorridorPair,
 }: StationComboboxProps) {
   const generatedId = useId();
   const inputId = id ?? `${generatedId}-input`;
@@ -195,6 +198,17 @@ export function StationCombobox({
               blurTimerRef.current = null;
               setOpen(false);
             }, 160);
+          }}
+          onPaste={(e) => {
+            if (!onPasteCorridorPair) return;
+            const pasted = e.clipboardData?.getData("text") ?? "";
+            const pair = parseCorridorQueryPair(pasted);
+            if (!pair) return;
+            e.preventDefault();
+            cancelBlurClose();
+            setOpen(false);
+            setActiveIndex(-1);
+            onPasteCorridorPair(pair);
           }}
           onChange={(e) => {
             const nextVal = e.target.value;

@@ -80,6 +80,7 @@ export function TrainSilhouette({
   pctPrefix,
   tooltipSuffix,
   ariaLabel,
+  highlightCoachIndex = null,
 }: {
   coaches: TrainSilhouetteCoach[];
   overallPct?: number | null;
@@ -96,6 +97,7 @@ export function TrainSilhouette({
   pctPrefix?: string;
   tooltipSuffix?: string;
   ariaLabel?: string;
+  highlightCoachIndex?: number | null;
 }) {
   const isXs = size === "xs";
   const resolvedShowDirection = showDirection ?? !isXs;
@@ -560,10 +562,18 @@ export function TrainSilhouette({
                   : "text-[var(--text-primary)]";
             const fontSize =
               palette === "monochrome" ? "text-[11px]" : "text-xs";
+            const isHighlighted =
+              hasReading &&
+              palette === "capacity" &&
+              highlightCoachIndex === idx;
             return (
               <span
                 key={`pct-${c.coachNumber}-${idx}`}
-                className={`text-center font-mono ${fontSize} ${isCoachCrush ? "font-bold" : "font-semibold"} leading-none tabular-nums ${numColor}`}
+                className={`text-center font-mono ${fontSize} ${isCoachCrush ? "font-bold" : "font-semibold"} leading-none tabular-nums ${numColor}${
+                  isHighlighted
+                    ? " underline decoration-[var(--live-ink)] decoration-2 underline-offset-2"
+                    : ""
+                }`}
               >
                 {hasReading ? `${clamped}%` : "—"}
               </span>

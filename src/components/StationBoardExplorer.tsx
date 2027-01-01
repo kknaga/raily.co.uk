@@ -1,10 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
+import { deriveStationBoardQuickDestinations } from "@/lib/commuter-cues";
 import { formatTimeHm, trainClassToSlug } from "@/lib/format";
 import type { StationBoardData, StationBoardRow } from "@/lib/queries/board";
+import {
+  getClientSavedStateSnapshot,
+  getServerSavedStateSnapshot,
+  subscribeSavedStore,
+} from "@/lib/saved-rail";
 import { replaceUrlParams } from "@/lib/url-state";
 import { matchesSearchFields } from "@/lib/search-engine";
 import { FormationBadge, PlatformTag, StatusBadge } from "./Badges";
@@ -60,6 +66,34 @@ export function StationBoardExplorer({
     return defaultFilter;
   });
   const [query, setQuery] = useState(initialQuery);
+  const savedStore = useSyncExternalStore(
+    subscribeSavedStore,
+    getClientSavedStateSnapshot,
+    getServerSavedStateSnapshot,
+  );
+  const quickDestinations = useMemo(
+    () =>
+      savedStore.mounted
+        ? deriveStationBoardQuickDestinations({
+            stationCode: board.station.crs ?? board.station.code,
+            boardType: board.boardType,
+            savedTrips: savedStore.trips,
+            savedItems: savedStore.saved,
+            visited: savedStore.visited,
+            rows: board.rows,
+          })
+        : [],
+    [
+      board.boardType,
+      board.rows,
+      board.station.code,
+      board.station.crs,
+      savedStore.mounted,
+      savedStore.saved,
+      savedStore.trips,
+      savedStore.visited,
+    ],
+  );
 
   function syncUrl(nextFilter: BoardFilter, nextQuery: string) {
     replaceUrlParams({
@@ -349,6 +383,46 @@ export function StationBoardExplorer({
           />
         </div>
       </div>
+
+      {quickDestinations.length > 0 || query.trim() ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {quickDestinations.map((dest) => {
+            const isSelected =
+              query.trim().toLowerCase() === dest.name.toLowerCase();
+            return (
+              <button
+                key={dest.code}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => {
+                  const next = isSelected ? "" : dest.name;
+                  setQuery(next);
+                  syncUrl(filter, next);
+                }}
+                className={
+                  isSelected
+                    ? "inline-flex min-h-8 cursor-pointer items-center rounded-[3px] border border-[var(--train-ink)] bg-[var(--train-ink)] px-2.5 font-medium text-[var(--bg-page)] sm:min-h-7"
+                    : "inline-flex min-h-8 cursor-pointer items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--train-border)] hover:text-[var(--text-primary)] sm:min-h-7"
+                }
+              >
+                {dest.label}
+              </button>
+            );
+          })}
+          {query.trim() ? (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                syncUrl(filter, "");
+              }}
+              className="inline-flex min-h-8 cursor-pointer items-center px-2 font-medium text-[var(--text-muted)] underline underline-offset-2 hover:text-[var(--text-primary)] sm:min-h-7"
+            >
+              Clear filter
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <SortableTable
         caption={`${board.station.name} ${board.boardType} on ${board.selectedDate}`}

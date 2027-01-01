@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type ReactNode,
 } from "react";
@@ -17,6 +18,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, ArrowRight, Calendar, Check, Copy } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
+import {
+  computeDelayRepayDeadline,
+  getPairedDestinationStations,
+  parseCorridorQueryPair,
+  readSavedDelayRepayFare,
+  writeSavedDelayRepayFare,
+} from "@/lib/commuter-cues";
 import { formatTimeHm } from "@/lib/format";
 import type { JourneyLookupResult, JourneyServiceRow } from "@/lib/queries/journey";
 import {
@@ -25,6 +33,12 @@ import {
   type TicketType,
 } from "@/lib/rail/intelligence";
 import { offsetUkDateStr } from "@/lib/rail/operators";
+import {
+  getClientSavedStateSnapshot,
+  getServerSavedStateSnapshot,
+  rankHomeCorridors,
+  subscribeSavedStore,
+} from "@/lib/saved-rail";
 import { replaceUrlParams } from "@/lib/url-state";
 import { DelayRepayBadge, StatusBadge } from "./Badges";
 import { startNavigationProgress } from "./NavigationProgress";
@@ -54,12 +68,14 @@ function formatTierLabel(row: JourneyServiceRow): string {
 
 export function DelayRepayResults({
   lookup,
+  todayUk,
   parsedFare: parsedFareProp,
   ticketType: ticketTypeProp,
   initialView,
   onViewChange,
 }: {
   lookup: JourneyLookupResult;
+  todayUk?: string;
   parsedFare?: number | null;
   ticketType?: TicketType;
   initialView?: "claimable" | "all";
@@ -213,6 +229,10 @@ export function DelayRepayResults({
           ticketPriceGbp: parsedFare,
           ticketType,
         });
+        const deadline =
+          r.delayRepayEligible && todayUk
+            ? computeDelayRepayDeadline(r.serviceDate, todayUk)
+            : null;
         return (
           <div className="flex flex-col items-end gap-1">
             <div className="flex items-center gap-1.5">
@@ -234,6 +254,17 @@ export function DelayRepayResults({
             {est.note ? (
               <span className="max-w-[220px] text-right text-[11px] text-[var(--text-muted)]">
                 {est.note}
+              </span>
+            ) : null}
+            {deadline ? (
+              <span
+                className={`text-[11px] ${
+                  deadline.isExpired
+                    ? "text-[var(--signal-crimson)]"
+                    : "text-[var(--text-muted)]"
+                }`}
+              >
+                {deadline.summary}
               </span>
             ) : null}
           </div>
@@ -353,6 +384,7 @@ export function DelayRepayChecker({
   initialDate = "",
   initialFare = "",
   initialTicketType = "single",
+  todayUk,
   hasActiveLookup = false,
   popularStations = [],
   lookup = null,
@@ -363,6 +395,7 @@ export function DelayRepayChecker({
   initialDate?: string;
   initialFare?: string;
   initialTicketType?: TicketType;
+  todayUk?: string;
   hasActiveLookup?: boolean;
   popularStations?: StationOption[];
   lookup?: JourneyLookupResult | null;
@@ -397,6 +430,53 @@ export function DelayRepayChecker({
   const [fromError, setFromError] = useState<string | null>(null);
   const [toError, setToError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [mountNowMs] = useState<number>(() => Date.now());
+  const [fareTouched, setFareTouched] = useState(Boolean(initialFare.trim()));
+
+  const savedStore = useSyncExternalStore(
+    subscribeSavedStore,
+    getClientSavedStateSnapshot,
+    getServerSavedStateSnapshot,
+  );
+
+  const savedCorridors = useMemo(
+    () =>
+      savedStore.mounted
+        ? rankHomeCorridors({
+            saved: savedStore.saved,
+            savedTrips: savedStore.trips,
+            visited: savedStore.visited,
+            maxCorridors: 3,
+            nowMs: mountNowMs,
+          })
+        : [],
+    [mountNowMs, savedStore.mounted, savedStore.saved, savedStore.trips, savedStore.visited],
+  );
+
+  const pairedTo = useMemo(
+    () =>
+      getPairedDestinationStations({
+        fromCode: fromStation?.code ?? null,
+        fromName: fromStation?.name ?? null,
+        savedTrips: savedStore.trips,
+        savedItems: savedStore.saved,
+        visited: savedStore.visited,
+        fallbackStations: popularStations,
+        defaultLabel: "Popular stations",
+      }),
+    [fromStation, popularStations, savedStore.saved, savedStore.trips, savedStore.visited],
+  );
+
+  const rememberedFare = useMemo(() => {
+    if (!savedStore.mounted || fareTouched || initialFare.trim()) return null;
+    if (!fromStation || !toStation) return null;
+    return readSavedDelayRepayFare(fromStation.code, toStation.code);
+  }, [fareTouched, fromStation, initialFare, savedStore.mounted, toStation]);
+
+  const effectiveFareStr = fareTouched ? fareStr : (rememberedFare?.fare ?? fareStr);
+  const effectiveTicketType: TicketType = fareTouched
+    ? ticketType
+    : (rememberedFare?.ticketType ?? ticketType);
 
   // Sync route/date fields only when route/date URL params actually change
   // (e.g. submit or Back/Forward), NEVER on CitySelector refresh or live fare edits.
@@ -426,11 +506,11 @@ export function DelayRepayChecker({
   }, [fareUrlSig, initialFare, initialTicketType]);
 
   const parsedFare = useMemo(() => {
-    const n = Number.parseFloat(fareStr);
+    const n = Number.parseFloat(effectiveFareStr);
     return Number.isFinite(n) && n > 0 ? n : null;
-  }, [fareStr]);
+  }, [effectiveFareStr]);
   const deferredFare = useDeferredValue(parsedFare);
-  const deferredTicketType = useDeferredValue(ticketType);
+  const deferredTicketType = useDeferredValue(effectiveTicketType);
 
   const estimateValue = useMemo(
     () => ({ parsedFare: deferredFare, ticketType: deferredTicketType }),
@@ -450,8 +530,15 @@ export function DelayRepayChecker({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const rawFrom = fromQuery.trim();
-    const rawTo = toQuery.trim();
+    let rawFrom = fromQuery.trim();
+    let rawTo = toQuery.trim();
+    if (!rawTo && rawFrom) {
+      const pair = parseCorridorQueryPair(rawFrom);
+      if (pair) {
+        rawFrom = pair.fromRaw;
+        rawTo = pair.toRaw;
+      }
+    }
     if (!rawFrom) {
       setFromError("Choose a departure station.");
       fromRef.current?.focus();
@@ -486,13 +573,19 @@ export function DelayRepayChecker({
       sp.set("from", fromParam);
       sp.set("to", toParam);
       if (date.trim()) sp.set("date", date.trim());
-      if (fareStr.trim()) sp.set("fare", fareStr.trim());
-      if (ticketType !== "single") sp.set("ticket", ticketType);
+      if (effectiveFareStr.trim()) {
+        sp.set("fare", effectiveFareStr.trim());
+        writeSavedDelayRepayFare(fromParam, toParam, {
+          fare: effectiveFareStr.trim(),
+          ticketType: effectiveTicketType,
+        });
+      }
+      if (effectiveTicketType !== "single") sp.set("ticket", effectiveTicketType);
       const href = `/delay-repay?${sp.toString()}`;
       trackEvent("delay_repay_check", {
         from: fromParam,
         to: toParam,
-        has_fare: Boolean(fareStr.trim()),
+        has_fare: Boolean(effectiveFareStr.trim()),
       });
       startNavigationProgress(href);
       router.push(href, { scroll: false });
@@ -511,6 +604,57 @@ export function DelayRepayChecker({
           onSubmit={handleSubmit}
           className="space-y-4 rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5"
         >
+          {!isLookupActive && savedCorridors.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="mr-1 text-[var(--text-muted)]">Your routes:</span>
+              {savedCorridors.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => {
+                    const fromOpt: StationOption = {
+                      code: c.fromCode,
+                      name: c.fromName,
+                      crs: c.fromCode.length === 3 ? c.fromCode : null,
+                    };
+                    const toOpt: StationOption = {
+                      code: c.toCode,
+                      name: c.toName,
+                      crs: c.toCode.length === 3 ? c.toCode : null,
+                    };
+                    setFromStation(fromOpt);
+                    setFromQuery(fromOpt.name);
+                    setToStation(toOpt);
+                    setToQuery(toOpt.name);
+                    const remembered = readSavedDelayRepayFare(c.fromCode, c.toCode);
+                    const effectiveFare = fareTouched
+                      ? fareStr.trim()
+                      : remembered?.fare ?? "";
+                    const effectiveTicket = fareTouched
+                      ? ticketType
+                      : remembered?.ticketType ?? "single";
+                    if (effectiveFare && !fareTouched) {
+                      setFareStr(effectiveFare);
+                      setTicketType(effectiveTicket);
+                    }
+                    const sp = new URLSearchParams();
+                    sp.set("from", c.fromCode);
+                    sp.set("to", c.toCode);
+                    if (date.trim()) sp.set("date", date.trim());
+                    if (effectiveFare) sp.set("fare", effectiveFare);
+                    if (effectiveTicket !== "single") sp.set("ticket", effectiveTicket);
+                    const href = `/delay-repay?${sp.toString()}`;
+                    startNavigationProgress(href);
+                    router.push(href, { scroll: false });
+                  }}
+                  className="inline-flex min-h-8 cursor-pointer items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-page)] px-2.5 font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] sm:min-h-7"
+                >
+                  {c.fromName} → {c.toName}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
           <div className="grid gap-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-start">
             <StationCombobox
               name="from"
@@ -525,6 +669,29 @@ export function DelayRepayChecker({
               onSelect={(st) => {
                 setFromStation(st);
                 setFromError(null);
+                if (st && !toStation && !toQuery.trim()) {
+                  requestAnimationFrame(() => toRef.current?.focus());
+                }
+              }}
+              onPasteCorridorPair={async (pair) => {
+                setFromQuery(pair.fromRaw);
+                setToQuery(pair.toRaw);
+                setFromStation(null);
+                setToStation(null);
+                setFromError(null);
+                setToError(null);
+                const [rFrom, rTo] = await Promise.all([
+                  resolveFirstStationMatch(pair.fromRaw),
+                  resolveFirstStationMatch(pair.toRaw),
+                ]);
+                if (rFrom) {
+                  setFromStation(rFrom);
+                  setFromQuery(rFrom.name);
+                }
+                if (rTo) {
+                  setToStation(rTo);
+                  setToQuery(rTo.name);
+                }
               }}
               popularStations={popularStations}
               error={fromError}
@@ -559,7 +726,8 @@ export function DelayRepayChecker({
                 setToStation(st);
                 setToError(null);
               }}
-              popularStations={popularStations}
+              popularStations={pairedTo.options}
+              recentLabel={pairedTo.label}
               error={toError}
               enterKeyHint="go"
               inputRef={toRef}
@@ -625,18 +793,25 @@ export function DelayRepayChecker({
                   inputMode="decimal"
                   step="0.01"
                   min="0"
-                  value={fareStr}
+                  value={effectiveFareStr}
                   onChange={(e) => {
                     const next = e.target.value;
+                    setFareTouched(true);
                     setFareStr(next);
-                    if (isLookupActive) {
-                      if (fareUrlTimerRef.current) {
-                        clearTimeout(fareUrlTimerRef.current);
-                      }
-                      fareUrlTimerRef.current = setTimeout(() => {
-                        replaceUrlParams({ fare: next.trim() || null });
-                      }, 250);
+                    if (fareUrlTimerRef.current) {
+                      clearTimeout(fareUrlTimerRef.current);
                     }
+                    fareUrlTimerRef.current = setTimeout(() => {
+                      if (fromStation && toStation && next.trim()) {
+                        writeSavedDelayRepayFare(fromStation.code, toStation.code, {
+                          fare: next.trim(),
+                          ticketType: effectiveTicketType,
+                        });
+                      }
+                      if (isLookupActive) {
+                        replaceUrlParams({ fare: next.trim() || null });
+                      }
+                    }, 250);
                   }}
                   placeholder="e.g. 24.50"
                   className="min-h-10 w-28 rounded-[3px] border border-[var(--border-control)] bg-[var(--bg-page)] px-3 text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--train-border)] focus:outline-none focus:ring-1 focus:ring-[var(--train-ink)] sm:min-h-9 sm:text-xs"
@@ -654,15 +829,23 @@ export function DelayRepayChecker({
                 >
                   <button
                     type="button"
-                    aria-pressed={ticketType === "single"}
+                    aria-pressed={effectiveTicketType === "single"}
                     onClick={() => {
+                      setFareTouched(true);
+                      setFareStr(effectiveFareStr);
                       setTicketType("single");
+                      if (fromStation && toStation && effectiveFareStr.trim()) {
+                        writeSavedDelayRepayFare(fromStation.code, toStation.code, {
+                          fare: effectiveFareStr.trim(),
+                          ticketType: "single",
+                        });
+                      }
                       if (isLookupActive) {
                         replaceUrlParams({ ticket: null });
                       }
                     }}
                     className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
-                      ticketType === "single"
+                      effectiveTicketType === "single"
                         ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
@@ -671,15 +854,23 @@ export function DelayRepayChecker({
                   </button>
                   <button
                     type="button"
-                    aria-pressed={ticketType === "return"}
+                    aria-pressed={effectiveTicketType === "return"}
                     onClick={() => {
+                      setFareTouched(true);
+                      setFareStr(effectiveFareStr);
                       setTicketType("return");
+                      if (fromStation && toStation && effectiveFareStr.trim()) {
+                        writeSavedDelayRepayFare(fromStation.code, toStation.code, {
+                          fare: effectiveFareStr.trim(),
+                          ticketType: "return",
+                        });
+                      }
                       if (isLookupActive) {
                         replaceUrlParams({ ticket: "return" });
                       }
                     }}
                     className={`min-h-8 rounded-[2px] px-2.5 text-xs font-medium ${
-                      ticketType === "return"
+                      effectiveTicketType === "return"
                         ? "bg-[var(--train-ink)] text-[var(--bg-page)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
@@ -705,6 +896,7 @@ export function DelayRepayChecker({
           <DelayRepayResults
             key={`${lookup.from.code}:${lookup.to.code}:${lookup.date}`}
             lookup={lookup}
+            todayUk={todayUk}
           />
         ) : (
           children

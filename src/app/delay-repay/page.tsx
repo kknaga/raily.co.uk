@@ -10,7 +10,7 @@ import { parseDateParam } from "@/lib/rail/cadence";
 import { getSiteCityById } from "@/lib/rail/cities";
 import { getServerSiteCityId } from "@/lib/rail/city-cookie";
 import type { TicketType } from "@/lib/rail/intelligence";
-import { getCanonicalOperators } from "@/lib/rail/operators";
+import { getCanonicalOperators, offsetUkDateStr } from "@/lib/rail/operators";
 import { resolveStationFromQuery } from "@/lib/rail/stations";
 import { buildSocialMetadata } from "@/lib/seo";
 
@@ -62,11 +62,13 @@ async function DelayRepayResultsSection({
   rawFrom,
   rawTo,
   validDate,
+  todayUk,
   initialView,
 }: {
   rawFrom: string;
   rawTo: string;
   validDate: string | null;
+  todayUk: string;
   initialView?: "claimable" | "all";
 }) {
   const lookup = await getJourneyLookup({
@@ -85,6 +87,7 @@ async function DelayRepayResultsSection({
     <DelayRepayResults
       key={`${lookup.from.code}:${lookup.to.code}:${lookup.date}`}
       lookup={lookup}
+      todayUk={todayUk}
       initialView={initialView}
     />
   );
@@ -115,6 +118,7 @@ export default async function DelayRepayPage({
   ] = await Promise.all([searchParams, getServerSiteCityId()]);
 
   const activeCity = getSiteCityById(cityId);
+  const todayUk = offsetUkDateStr(0);
   const validDate = parseDateParam(rawDate);
   const ticketType: TicketType = rawTicket === "return" ? "return" : "single";
   const initialView: "claimable" | "all" | undefined =
@@ -168,6 +172,7 @@ export default async function DelayRepayPage({
         initialDate={validDate ?? ""}
         initialFare={rawFare}
         initialTicketType={ticketType}
+        todayUk={todayUk}
         hasActiveLookup={hasLookupParams}
         popularStations={safePopularStations}
       >
@@ -180,6 +185,7 @@ export default async function DelayRepayPage({
               rawFrom={rawFrom}
               rawTo={rawTo}
               validDate={validDate ?? null}
+              todayUk={todayUk}
               initialView={initialView}
             />
           </Suspense>

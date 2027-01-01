@@ -1,14 +1,20 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { CrowdingLegendPopover } from "./CrowdingLegendPopover";
 import { trackEvent } from "@/lib/analytics";
+import { shouldSuggestEveningReturnOnCorridor } from "@/lib/commuter-cues";
 import { markCorridorReturnHandoff } from "@/lib/corridor-view-state";
 import type { TimeWindow } from "@/lib/queries/leaderboards";
+import {
+  getClientSavedStateSnapshot,
+  getServerSavedStateSnapshot,
+  subscribeSavedStore,
+} from "@/lib/saved-rail";
 import { buildPathWithParams, replaceUrlParams } from "@/lib/url-state";
 import { CorridorReliabilityBodySkeleton } from "./PageSkeletons";
 import { PinButton } from "./PinButton";
@@ -89,6 +95,24 @@ export function CorridorShell({
 
   const [localTab, setLocalTab] = useState<"live" | "reliability">("live");
   const [reliabilityMounted, setReliabilityMounted] = useState(false);
+  const [mountNowMs] = useState<number>(() => Date.now());
+  const savedStore = useSyncExternalStore(
+    subscribeSavedStore,
+    getClientSavedStateSnapshot,
+    getServerSavedStateSnapshot,
+  );
+  const suggestReturn = useMemo(
+    () =>
+      !isHistory &&
+      savedStore.mounted &&
+      shouldSuggestEveningReturnOnCorridor(
+        fromCode,
+        toCode,
+        savedStore.visited,
+        mountNowMs,
+      ),
+    [fromCode, isHistory, mountNowMs, savedStore.mounted, savedStore.visited, toCode],
+  );
   const savedLiveQueryRef = useRef<{
     date: string | null;
     at: string | null;
@@ -224,6 +248,18 @@ export function CorridorShell({
             />
           </div>
         </div>
+
+        {suggestReturn ? (
+          <p className="text-xs text-[var(--text-muted)]">
+            Heading back?{" "}
+            <Link
+              href={reverseHref}
+              className="font-medium text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80"
+            >
+              Switch to {toName} → {fromName}
+            </Link>
+          </p>
+        ) : null}
 
         <nav
           aria-label="Route sections"

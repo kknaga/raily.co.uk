@@ -13,6 +13,10 @@ import {
 import Link from "next/link";
 import { ChevronDown, Pin } from "lucide-react";
 import { addCalendarDays, getTodayUkDateStr } from "@/lib/rail/operators";
+import {
+  computeCorridorComparisonCues,
+  formatAdjacentServiceCue,
+} from "@/lib/commuter-cues";
 import type {
   CorridorLiveTripsResult,
   LiveTripSnapshot,
@@ -970,6 +974,14 @@ export function CorridorLivePicker({
   const visiblePrimaryTrips = isBarFiltered
     ? primaryTrips
     : primaryTrips.slice(0, visibleCount);
+  const comparisonCues = useMemo(
+    () =>
+      computeCorridorComparisonCues(
+        [...pinnedRouteTrips, ...visiblePrimaryTrips],
+        liveClockMs,
+      ),
+    [liveClockMs, pinnedRouteTrips, visiblePrimaryTrips],
+  );
   const hasMorePrimary = !isBarFiltered && primaryTrips.length > visibleCount;
   const canLoadLaterFromList =
     !isBarFiltered &&
@@ -1810,6 +1822,7 @@ export function CorridorLivePicker({
                     key={getTripAnchorId(trip)}
                     trip={trip}
                     nowMs={nowMs}
+                    cue={comparisonCues.get(getTripAnchorId(trip))}
                     showRouteTitle={false}
                     showSaveButton
                   />
@@ -1831,6 +1844,7 @@ export function CorridorLivePicker({
                     key={getTripAnchorId(trip)}
                     trip={trip}
                     nowMs={nowMs}
+                    cue={comparisonCues.get(getTripAnchorId(trip))}
                     showRouteTitle={false}
                     showSaveButton
                   />
@@ -1923,29 +1937,44 @@ export function CorridorLivePicker({
               </div>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-6 text-xs text-[var(--text-muted)]">
-              <span>
-                {activeCorridor.windowStartHm && activeCorridor.windowEndHm
-                  ? pinnedRouteTrips.length > 0
-                    ? `No other departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
-                    : `No departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
-                  : `No departures around ${activeCorridor.atTime} on ${activeCorridor.date}.`}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  void handleBlockChange({
-                    date: tomorrowUk,
-                    atTime: "08:00",
-                    mode: "custom",
-                    anchor: "center",
-                  })
-                }
-                className="inline-flex min-h-9 cursor-pointer items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] sm:min-h-8"
-              >
-                Tomorrow 08:00
-              </button>
-            </div>
+            (() => {
+              const adjacent = activeCorridor.adjacentServices ?? null;
+              const adjacentText = formatAdjacentServiceCue(
+                adjacent,
+                activeCorridor.todayUk,
+                nowMs,
+              );
+              const nextDate = adjacent?.nextDepartureDate ?? tomorrowUk;
+              const nextHm = adjacent?.nextDepartureHm ?? "08:00";
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] py-6 text-xs text-[var(--text-muted)]">
+                  <span>
+                    {adjacentText ??
+                      (activeCorridor.windowStartHm && activeCorridor.windowEndHm
+                        ? pinnedRouteTrips.length > 0
+                          ? `No other departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
+                          : `No departures between ${activeCorridor.windowStartHm} and ${activeCorridor.windowEndHm}.`
+                        : `No departures around ${activeCorridor.atTime} on ${activeCorridor.date}.`)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleBlockChange({
+                        date: nextDate,
+                        atTime: nextHm,
+                        mode: "custom",
+                        anchor: "center",
+                      })
+                    }
+                    className="inline-flex min-h-9 cursor-pointer items-center rounded-[3px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--train-border)] sm:min-h-8"
+                  >
+                    {adjacent?.nextDepartureHm
+                      ? `Next train ${adjacent.nextDepartureHm}`
+                      : "Tomorrow 08:00"}
+                  </button>
+                </div>
+              );
+            })()
           )}
 
           {hasMorePrimary ? (

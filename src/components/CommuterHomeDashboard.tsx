@@ -14,6 +14,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, Pin, Plus, Star, X } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
+import {
+  computeCorridorComparisonCues,
+  formatAdjacentServiceCue,
+  getPairedDestinationStations,
+  inferEveningReturnPref,
+  parseCorridorQueryPair,
+} from "@/lib/commuter-cues";
 import type { HomeLivePreviewTrain } from "@/lib/queries/crowding";
 import type {
   CorridorLiveTripsResult,
@@ -217,6 +224,7 @@ export function CommuterHomeDashboard({
   initialCorridors = [],
   initialSelectedCorridorKey = null,
   initialSelectedCorridorReversed = false,
+  initialAutoReversed = false,
   initialNowMs,
   initialCityId = ALL_UK_CITY_ID,
   initialPreviewTrains = [],
@@ -228,6 +236,7 @@ export function CommuterHomeDashboard({
   initialCorridors?: HomeCorridorEntry[];
   initialSelectedCorridorKey?: string | null;
   initialSelectedCorridorReversed?: boolean;
+  initialAutoReversed?: boolean;
   initialNowMs?: number;
   initialCityId?: string;
   initialPreviewTrains?: HomeLivePreviewTrain[];
@@ -381,6 +390,34 @@ export function CommuterHomeDashboard({
         ? `${activeCity.label} stations`
         : "Recent stations";
 
+  const pairedTo = useMemo(
+    () =>
+      getPairedDestinationStations({
+        fromCode: fromStation?.code ?? null,
+        fromName: fromStation?.name ?? null,
+        savedTrips,
+        savedItems,
+        visited: visitedItems,
+        fallbackStations: comboboxStations,
+        defaultLabel: comboboxLabel,
+      }),
+    [comboboxLabel, comboboxStations, fromStation, savedItems, savedTrips, visitedItems],
+  );
+
+  const addPairedTo = useMemo(
+    () =>
+      getPairedDestinationStations({
+        fromCode: addFromStation?.code ?? null,
+        fromName: addFromStation?.name ?? null,
+        savedTrips,
+        savedItems,
+        visited: visitedItems,
+        fallbackStations: comboboxStations,
+        defaultLabel: comboboxLabel,
+      }),
+    [addFromStation, comboboxLabel, comboboxStations, savedItems, savedTrips, visitedItems],
+  );
+
   const [fetchedBundle, setFetchedBundle] = useState<{
     key: string;
     trips: LiveTripSnapshot[];
@@ -453,12 +490,31 @@ export function CommuterHomeDashboard({
     [effectiveSelectedCorridorKey, homeCorridors],
   );
 
-  const reversed = Boolean(
+  const explicitReversed = Boolean(
     effectiveSelectedPref?.reversed &&
       baseCorridor &&
       baseCorridor.key.toUpperCase() ===
         effectiveSelectedPref.key.toUpperCase(),
   );
+  const autoReversed = useMemo(() => {
+    if (explicitReversed) return false;
+    if (!mounted) return initialAutoReversed;
+    return inferEveningReturnPref({
+      slots: storedSelectedCorridorSlots,
+      baseCorridor,
+      visited: visitedItems,
+      nowMs: mountTimeMs,
+    }).autoReversed;
+  }, [
+    baseCorridor,
+    explicitReversed,
+    initialAutoReversed,
+    mountTimeMs,
+    mounted,
+    storedSelectedCorridorSlots,
+    visitedItems,
+  ]);
+  const reversed = explicitReversed || autoReversed;
 
   const activeCorridorTarget = useMemo<HomeCorridorOption | null>(() => {
     if (!baseCorridor) return null;
@@ -856,6 +912,15 @@ export function CommuterHomeDashboard({
     [regularCorridorTrips, showAllCorridor],
   );
 
+  const corridorCues = useMemo(
+    () =>
+      computeCorridorComparisonCues(
+        [...activeRoutePinnedTrips, ...visibleCorridorTrips],
+        clockNowMs,
+      ),
+    [activeRoutePinnedTrips, clockNowMs, visibleCorridorTrips],
+  );
+
   const otherRoutePinnedTrips = useMemo(
     () =>
       displayedTrips.filter(
@@ -1033,8 +1098,16 @@ export function CommuterHomeDashboard({
 
   async function handleAddRouteSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const rawFrom = addFromQuery.trim();
-    const rawTo = addToQuery.trim();
+    let rawFrom = addFromQuery.trim();
+    let rawTo = addToQuery.trim();
+
+    if (!rawTo && rawFrom) {
+      const pair = parseCorridorQueryPair(rawFrom);
+      if (pair) {
+        rawFrom = pair.fromRaw;
+        rawTo = pair.toRaw;
+      }
+    }
 
     if (!rawFrom) {
       setAddError("Select a departure station");
@@ -1106,8 +1179,16 @@ export function CommuterHomeDashboard({
 
   async function handleSearchSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const rawFrom = fromQuery.trim();
-    const rawTo = toQuery.trim();
+    let rawFrom = fromQuery.trim();
+    let rawTo = toQuery.trim();
+
+    if (!rawTo && rawFrom) {
+      const pair = parseCorridorQueryPair(rawFrom);
+      if (pair) {
+        rawFrom = pair.fromRaw;
+        rawTo = pair.toRaw;
+      }
+    }
 
     if (!rawFrom) {
       setFromError("Select a departure station");
@@ -1246,6 +1327,28 @@ export function CommuterHomeDashboard({
                 onSelect={(st) => {
                   setFromStation(st);
                   setFromError(null);
+                  if (st && !toStation && !toQuery.trim()) {
+                    requestAnimationFrame(() => toInputRef.current?.focus());
+                  }
+                }}
+                onPasteCorridorPair={async (pair) => {
+                  setFromQuery(pair.fromRaw);
+                  setToQuery(pair.toRaw);
+                  setFromStation(null);
+                  setToStation(null);
+                  setFromError(null);
+                  const [rFrom, rTo] = await Promise.all([
+                    resolveFirstStationMatch(pair.fromRaw),
+                    resolveFirstStationMatch(pair.toRaw),
+                  ]);
+                  if (rFrom) {
+                    setFromStation(rFrom);
+                    setFromQuery(rFrom.name);
+                  }
+                  if (rTo) {
+                    setToStation(rTo);
+                    setToQuery(rTo.name);
+                  }
                 }}
                 popularStations={comboboxStations}
                 recentLabel={comboboxLabel}
@@ -1279,8 +1382,8 @@ export function CommuterHomeDashboard({
                 query={toQuery}
                 onQueryChange={setToQuery}
                 onSelect={setToStation}
-                popularStations={comboboxStations}
-                recentLabel={comboboxLabel}
+                popularStations={pairedTo.options}
+                recentLabel={pairedTo.label}
                 enterKeyHint="go"
                 inputRef={toInputRef}
                 heightClass="h-12"
@@ -1420,27 +1523,32 @@ export function CommuterHomeDashboard({
                       {activeVisits >= 2 ? "Frequent" : "Recent"}
                     </span>
                   ) : null}
+                  {autoReversed ? (
+                    <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                      Evening return ·
+                    </span>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => {
                       if (!baseCorridor) return;
                       skipNextAdjustment();
                       writeSelectedHomeCorridorForSlot(baseCorridor.key, {
-                        reversed: !reversed,
+                        reversed: autoReversed ? false : !reversed,
                       });
                       setShowAllForActive(false);
                     }}
-                    aria-pressed={reversed}
-                    aria-label="Reverse direction"
-                    title="Reverse direction"
+                    aria-pressed={reversed && !autoReversed}
+                    aria-label={autoReversed ? "Flip back to morning direction" : "Reverse direction"}
+                    title={autoReversed ? "Flip back to morning direction" : "Reverse direction"}
                     className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-[3px] border px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--train-ink)] ${
-                      reversed
+                      explicitReversed
                         ? "border-[var(--train-ink)] bg-[var(--train-ink)] text-[var(--bg-page)]"
                         : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--train-border)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
-                    <span>Reverse</span>
+                    <span>{autoReversed ? "Flip back" : "Reverse"}</span>
                   </button>
                   <PinButton
                     size="sm"
@@ -1533,6 +1641,7 @@ export function CommuterHomeDashboard({
                             key={getTripAnchorId(trip)}
                             trip={trip}
                             nowMs={nowMs}
+                            cue={corridorCues.get(getTripAnchorId(trip))}
                             showRouteTitle={false}
                             compact
                           />
@@ -1556,6 +1665,7 @@ export function CommuterHomeDashboard({
                             key={getTripAnchorId(trip)}
                             trip={trip}
                             nowMs={nowMs}
+                            cue={corridorCues.get(getTripAnchorId(trip))}
                             showRouteTitle={false}
                             compact
                           />
@@ -1595,17 +1705,35 @@ export function CommuterHomeDashboard({
                       </button>
                     </div>
                   ) : (
-                    <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">
-                      {activeRoutePinnedTrips.length > 0
-                        ? "No other departures found in the next few hours. "
-                        : "No departures found in the next few hours. "}
-                      <Link
-                        href={`/crowding/${encodeURIComponent(activeCorridorSlug)}`}
-                        className="font-medium text-[var(--text-primary)] underline"
-                      >
-                        View full timetable
-                      </Link>
-                    </p>
+                    (() => {
+                      const adjacent = activeCorridor?.adjacentServices ?? null;
+                      const adjacentText = formatAdjacentServiceCue(
+                        adjacent,
+                        activeCorridor?.todayUk ?? getTodayUkDateStr(new Date(nowMs)),
+                        nowMs,
+                      );
+                      const nextHref =
+                        adjacent?.nextDepartureDate && adjacent?.nextDepartureHm
+                          ? `/crowding/${encodeURIComponent(activeCorridorSlug)}?date=${encodeURIComponent(adjacent.nextDepartureDate)}&at=${encodeURIComponent(adjacent.nextDepartureHm)}`
+                          : `/crowding/${encodeURIComponent(activeCorridorSlug)}`;
+                      return (
+                        <p className="border-t border-[var(--border-subtle)] py-4 text-sm text-[var(--text-muted)]">
+                          {adjacentText
+                            ? `${adjacentText} · `
+                            : activeRoutePinnedTrips.length > 0
+                              ? "No other departures found in the next few hours. "
+                              : "No departures found in the next few hours. "}
+                          <Link
+                            href={nextHref}
+                            className="font-medium text-[var(--text-primary)] underline"
+                          >
+                            {adjacent?.nextDepartureHm
+                              ? `View ${adjacent.nextDepartureHm}`
+                              : "View full timetable"}
+                          </Link>
+                        </p>
+                      );
+                    })()
                   )}
                 </div>
               ) : null}
@@ -1858,6 +1986,29 @@ export function CommuterHomeDashboard({
                         setAddError(null);
                         setAddFieldError(null);
                       }
+                      if (st && !addToStation && !addToQuery.trim()) {
+                        requestAnimationFrame(() => addToInputRef.current?.focus());
+                      }
+                    }}
+                    onPasteCorridorPair={async (pair) => {
+                      setAddFromQuery(pair.fromRaw);
+                      setAddToQuery(pair.toRaw);
+                      setAddFromStation(null);
+                      setAddToStation(null);
+                      setAddError(null);
+                      setAddFieldError(null);
+                      const [rFrom, rTo] = await Promise.all([
+                        resolveFirstStationMatch(pair.fromRaw),
+                        resolveFirstStationMatch(pair.toRaw),
+                      ]);
+                      if (rFrom) {
+                        setAddFromStation(rFrom);
+                        setAddFromQuery(rFrom.name);
+                      }
+                      if (rTo) {
+                        setAddToStation(rTo);
+                        setAddToQuery(rTo.name);
+                      }
                     }}
                     popularStations={comboboxStations}
                     recentLabel={comboboxLabel}
@@ -1901,8 +2052,8 @@ export function CommuterHomeDashboard({
                         setAddFieldError(null);
                       }
                     }}
-                    popularStations={comboboxStations}
-                    recentLabel={comboboxLabel}
+                    popularStations={addPairedTo.options}
+                    recentLabel={addPairedTo.label}
                     error={addFieldError === "to" ? addError : null}
                     hideErrorInline
                     enterKeyHint="done"

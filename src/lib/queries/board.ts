@@ -865,7 +865,7 @@ export async function getShortFormedServices(
   );
 }
 
-async function getShortFormedBaselines(
+export async function getShortFormedBaselines(
   targetDate: string,
 ): Promise<Map<string, { usualCarriages: number; carriageSamples: number }>> {
   return cachedQuery(
