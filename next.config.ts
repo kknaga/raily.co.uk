@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  cacheMaxMemorySize: 20 * 1024 * 1024,
+  cacheMaxMemorySize: 64 * 1024 * 1024,
   typedRoutes: process.env.RAILY_TYPED_ROUTES === "1",
   reactCompiler: true,
   images: {
